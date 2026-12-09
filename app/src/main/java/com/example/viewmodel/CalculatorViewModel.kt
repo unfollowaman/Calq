@@ -7,8 +7,14 @@ import androidx.lifecycle.viewModelScope
 import com.example.data.CalculationEntity
 import com.example.data.CalculationRepository
 import com.example.data.CalqDatabase
+import com.example.data.SavedCalculationEntity
+import com.example.data.preferences.AccentColorPreset
+import com.example.data.preferences.DataStorePreferencesRepository
+import com.example.data.preferences.PreferencesRepository
 import com.example.math.AngleUnit
 import com.example.math.MathEngine
+import com.example.math.NumberFormatStyle
+import com.example.math.NumberFormatter
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -26,6 +32,8 @@ data class CalculatorUiState(
     val liveResultPreview: String? = null,
     val mode: CalculatorMode = CalculatorMode.STANDARD,
     val angleUnit: AngleUnit = AngleUnit.DEG,
+    val numberFormat: NumberFormatStyle = NumberFormatStyle.STANDARD,
+    val accentColor: AccentColorPreset = AccentColorPreset.CORAL_SLATE,
     val isInverse: Boolean = false,
     val isDarkTheme: Boolean = false,
     val isSoundEnabled: Boolean = true,
@@ -34,10 +42,33 @@ data class CalculatorUiState(
     val hasError: Boolean = false,
     val errorMessage: String? = null,
     val persistedHistory: List<CalculationEntity> = emptyList()
-)
+) {
+    /** Presentation-only formatted display text; internal state always stays raw/unformatted. */
+    val formattedDisplayValue: String
+        get() = if (hasError) {
+            errorMessage ?: "Error"
+        } else {
+            NumberFormatter.formatRawString(
+                rawValue = displayValue,
+                style = numberFormat,
+                isTypingInProgress = !isNewCalculation
+            )
+        }
+
+    /** Presentation-only formatted live preview text. */
+    val formattedLivePreview: String?
+        get() = liveResultPreview?.let { raw ->
+            NumberFormatter.formatRawString(
+                rawValue = raw,
+                style = numberFormat,
+                isTypingInProgress = false
+            )
+        }
+}
 
 class CalculatorViewModel(
-    private val repository: CalculationRepository? = null
+    private val repository: CalculationRepository? = null,
+    private val preferencesRepository: PreferencesRepository? = null
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(CalculatorUiState())
@@ -48,6 +79,28 @@ class CalculatorViewModel(
             viewModelScope.launch {
                 repo.recentCalculations.collect { list ->
                     _uiState.update { it.copy(persistedHistory = list) }
+                }
+            }
+        }
+        preferencesRepository?.let { prefsRepo ->
+            viewModelScope.launch {
+                prefsRepo.userPreferences.collect { prefs ->
+                    _uiState.update { state ->
+                        val recomputedLive = if (state.expression.isNotEmpty() && !state.isNewCalculation) {
+                            computeLiveResult(state.expression, prefs.angleUnit)
+                        } else {
+                            state.liveResultPreview
+                        }
+                        state.copy(
+                            isDarkTheme = prefs.isDarkTheme,
+                            angleUnit = prefs.angleUnit,
+                            numberFormat = prefs.numberFormat,
+                            isHapticsEnabled = prefs.isHapticsEnabled,
+                            isSoundEnabled = prefs.isSoundEnabled,
+                            accentColor = prefs.accentColor,
+                            liveResultPreview = recomputedLive
+                        )
+                    }
                 }
             }
         }
@@ -124,9 +177,10 @@ class CalculatorViewModel(
         _uiState.update { state ->
             if (state.hasError) return@update state
 
-            var expr = state.expression
-            if (expr.isEmpty()) {
-                expr = state.displayValue
+            var expr = if (state.isNewCalculation || state.expression.isEmpty()) {
+                state.displayValue
+            } else {
+                state.expression
             }
 
             val newExpr = if (expr.isNotEmpty() && (expr.endsWith(" + ") || expr.endsWith(" - ") || expr.endsWith(" × ") || expr.endsWith(" ÷ ") || expr.endsWith("^"))) {
@@ -240,7 +294,11 @@ class CalculatorViewModel(
             }
 
             val newExpr = if (state.isNewCalculation || state.hasError) {
-                toAppend
+                if (resolvedFn == "sqr" || resolvedFn == "pow" || resolvedFn == "fact" || resolvedFn == "reciprocal") {
+                    state.displayValue + toAppend
+                } else {
+                    toAppend
+                }
             } else {
                 state.expression + toAppend
             }
@@ -287,7 +345,6 @@ class CalculatorViewModel(
                     displayValue = "Error"
                 )
             } else {
-                // Save to Room Database (persists up to 10 calculations)
                 repository?.let { repo ->
                     viewModelScope.launch {
                         repo.saveCalculation(exprToEval, result.formatted)
@@ -352,7 +409,15 @@ class CalculatorViewModel(
     }
 
     fun toggleTheme() {
-        _uiState.update { it.copy(isDarkTheme = !it.isDarkTheme) }
+        val next = !_uiState.value.isDarkTheme
+        _uiState.update { it.copy(isDarkTheme = next) }
+        preferencesRepository?.let { repo ->
+            viewModelScope.launch { repo.setDarkTheme(next) }
+        }
+    }
+
+    fun setMode(mode: CalculatorMode) {
+        _uiState.update { it.copy(mode = mode) }
     }
 
     fun toggleMode() {
@@ -364,13 +429,20 @@ class CalculatorViewModel(
     }
 
     fun toggleAngleUnit() {
+        val nextUnit = if (_uiState.value.angleUnit == AngleUnit.DEG) AngleUnit.RAD else AngleUnit.DEG
         _uiState.update { state ->
-            val nextUnit = if (state.angleUnit == AngleUnit.DEG) AngleUnit.RAD else AngleUnit.DEG
-            val live = if (state.expression.isNotEmpty()) computeLiveResult(state.expression, nextUnit) else null
+            val live = if (state.expression.isNotEmpty() && !state.isNewCalculation) {
+                computeLiveResult(state.expression, nextUnit)
+            } else {
+                null
+            }
             state.copy(
                 angleUnit = nextUnit,
                 liveResultPreview = live
             )
+        }
+        preferencesRepository?.let { repo ->
+            viewModelScope.launch { repo.setAngleUnit(nextUnit) }
         }
     }
 
@@ -379,11 +451,19 @@ class CalculatorViewModel(
     }
 
     fun toggleSound() {
-        _uiState.update { it.copy(isSoundEnabled = !it.isSoundEnabled) }
+        val next = !_uiState.value.isSoundEnabled
+        _uiState.update { it.copy(isSoundEnabled = next) }
+        preferencesRepository?.let { repo ->
+            viewModelScope.launch { repo.setSoundEnabled(next) }
+        }
     }
 
     fun toggleHaptics() {
-        _uiState.update { it.copy(isHapticsEnabled = !it.isHapticsEnabled) }
+        val next = !_uiState.value.isHapticsEnabled
+        _uiState.update { it.copy(isHapticsEnabled = next) }
+        preferencesRepository?.let { repo ->
+            viewModelScope.launch { repo.setHapticsEnabled(next) }
+        }
     }
 
     fun recallCalculation(entity: CalculationEntity) {
@@ -391,7 +471,23 @@ class CalculatorViewModel(
             it.copy(
                 expression = entity.expression,
                 displayValue = entity.result,
-                isNewCalculation = true
+                liveResultPreview = null,
+                isNewCalculation = true,
+                hasError = false,
+                errorMessage = null
+            )
+        }
+    }
+
+    fun recallSavedCalculation(entity: SavedCalculationEntity) {
+        _uiState.update {
+            it.copy(
+                expression = entity.expression,
+                displayValue = entity.result,
+                liveResultPreview = null,
+                isNewCalculation = true,
+                hasError = false,
+                errorMessage = null
             )
         }
     }
@@ -441,7 +537,8 @@ class CalculatorViewModel(
                 override fun <T : ViewModel> create(modelClass: Class<T>): T {
                     val db = CalqDatabase.getDatabase(context)
                     val repository = CalculationRepository(db.calculationDao())
-                    return CalculatorViewModel(repository) as T
+                    val prefsRepo = DataStorePreferencesRepository(context)
+                    return CalculatorViewModel(repository, prefsRepo) as T
                 }
             }
     }

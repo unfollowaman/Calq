@@ -6,72 +6,91 @@ import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.remember
+import androidx.compose.ui.graphics.Color
+import com.example.data.preferences.AccentColorPreset
 
-private val CalqLightPalette = CalqThemeColors(
-    chassisBg = CalqSandChassisLight,
-    chassisBorder = CalqChassisBorderLight,
-    screenBg = CalqScreenBgLight,
-    screenText = CalqScreenTextLight,
-    screenSubtext = CalqScreenSubtextLight,
-    keyNumBg = CalqKeyNumBgLight,
-    keyNumText = CalqKeyNumTextLight,
-    keyOpBg = CalqKeyOpBgLight,
-    keyOpText = CalqKeyOpTextLight,
-    keyUtilBg = CalqKeyUtilBgLight,
-    keyUtilText = CalqKeyUtilTextLight,
-    bevelHighlight = CalqBevelHighlightLight,
-    bevelShadow = CalqBevelShadowLight,
-    isDark = false
-)
+private fun buildCalqPalette(
+    darkTheme: Boolean,
+    accentPreset: AccentColorPreset
+): CalqThemeColors {
+    val primaryKey = Color(accentPreset.primaryHex)
+    val operatorKey = Color(accentPreset.secondaryHex)
 
-private val CalqDarkPalette = CalqThemeColors(
-    chassisBg = CalqCharcoalChassisDark,
-    chassisBorder = CalqChassisBorderDark,
-    screenBg = CalqScreenBgDark,
-    screenText = CalqScreenTextDark,
-    screenSubtext = CalqScreenSubtextDark,
-    keyNumBg = CalqKeyNumBgDark,
-    keyNumText = CalqKeyNumTextDark,
-    keyOpBg = CalqKeyOpBgDark,
-    keyOpText = CalqKeyOpTextDark,
-    keyUtilBg = CalqKeyUtilBgDark,
-    keyUtilText = CalqKeyUtilTextDark,
-    bevelHighlight = CalqBevelHighlightDark,
-    bevelShadow = CalqBevelShadowDark,
-    isDark = true
-)
-
-private val LightColorScheme = lightColorScheme(
-    primary = CalqKeyNumBgLight,
-    secondary = CalqKeyOpBgLight,
-    tertiary = CalqKeyUtilBgLight,
-    background = CalqSandChassisLight,
-    surface = CalqScreenBgLight,
-    onPrimary = CalqKeyNumTextLight,
-    onSecondary = CalqKeyOpTextLight,
-    onBackground = CalqScreenBgLight,
-    onSurface = CalqScreenTextLight
-)
-
-private val DarkColorScheme = darkColorScheme(
-    primary = CalqKeyNumBgDark,
-    secondary = CalqKeyOpBgDark,
-    tertiary = CalqKeyUtilBgDark,
-    background = CalqCharcoalChassisDark,
-    surface = CalqScreenBgDark,
-    onPrimary = CalqKeyNumTextDark,
-    onSecondary = CalqKeyOpTextDark,
-    onBackground = CalqScreenBgDark,
-    onSurface = CalqScreenTextDark
-)
+    return if (darkTheme) {
+        CalqThemeColors(
+            chassisBg = CalqCharcoalChassisDark,
+            chassisBorder = CalqChassisBorderDark,
+            screenBg = CalqScreenBgDark,
+            screenText = CalqScreenTextDark,
+            screenSubtext = CalqScreenSubtextDark,
+            keyNumBg = primaryKey,
+            keyNumText = CalqKeyNumTextDark,
+            keyOpBg = operatorKey,
+            keyOpText = CalqKeyOpTextDark,
+            keyUtilBg = CalqKeyUtilBgDark,
+            keyUtilText = CalqKeyUtilTextDark,
+            bevelHighlight = CalqBevelHighlightDark,
+            bevelShadow = CalqBevelShadowDark,
+            isDark = true
+        )
+    } else {
+        CalqThemeColors(
+            chassisBg = CalqSandChassisLight,
+            chassisBorder = CalqChassisBorderLight,
+            screenBg = CalqScreenBgLight,
+            screenText = CalqScreenTextLight,
+            screenSubtext = CalqScreenSubtextLight,
+            keyNumBg = primaryKey,
+            keyNumText = CalqKeyNumTextLight,
+            keyOpBg = operatorKey,
+            keyOpText = CalqKeyOpTextLight,
+            keyUtilBg = CalqKeyUtilBgLight,
+            keyUtilText = CalqKeyUtilTextLight,
+            bevelHighlight = CalqBevelHighlightLight,
+            bevelShadow = CalqBevelShadowLight,
+            isDark = false
+        )
+    }
+}
 
 @Composable
 fun CalqTheme(
     darkTheme: Boolean = isSystemInDarkTheme(),
+    accentPreset: AccentColorPreset = AccentColorPreset.CORAL_SLATE,
     content: @Composable () -> Unit
 ) {
-    val calqColors = if (darkTheme) CalqDarkPalette else CalqLightPalette
-    val colorScheme = if (darkTheme) DarkColorScheme else LightColorScheme
+    val calqColors = remember(darkTheme, accentPreset) {
+        buildCalqPalette(darkTheme, accentPreset)
+    }
+
+    val colorScheme = remember(calqColors) {
+        if (calqColors.isDark) {
+            darkColorScheme(
+                primary = calqColors.keyNumBg,
+                secondary = calqColors.keyOpBg,
+                tertiary = calqColors.keyUtilBg,
+                background = calqColors.chassisBg,
+                surface = calqColors.screenBg,
+                onPrimary = calqColors.keyNumText,
+                onSecondary = calqColors.keyOpText,
+                onBackground = calqColors.screenBg,
+                onSurface = calqColors.screenText
+            )
+        } else {
+            lightColorScheme(
+                primary = calqColors.keyNumBg,
+                secondary = calqColors.keyOpBg,
+                tertiary = calqColors.keyUtilBg,
+                background = calqColors.chassisBg,
+                surface = calqColors.screenBg,
+                onPrimary = calqColors.keyNumText,
+                onSecondary = calqColors.keyOpText,
+                onBackground = calqColors.screenBg,
+                onSurface = calqColors.screenText
+            )
+        }
+    }
 
     CompositionLocalProvider(
         LocalCalqColors provides calqColors

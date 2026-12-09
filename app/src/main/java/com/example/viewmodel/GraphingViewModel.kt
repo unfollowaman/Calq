@@ -1,0 +1,159 @@
+package com.example.viewmodel
+
+import androidx.lifecycle.ViewModel
+import com.example.math.AngleUnit
+import com.example.math.CompiledGraphFunction
+import com.example.math.GraphCompileResult
+import com.example.math.GraphEvaluator
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import java.util.UUID
+
+data class PlottedFunction(
+    val id: String = UUID.randomUUID().toString(),
+    val expression: String,
+    val colorArgb: Long,
+    val isEnabled: Boolean = true,
+    val compiled: CompiledGraphFunction? = null,
+    val error: String? = null
+)
+
+data class GraphViewport(
+    val centerX: Double = 0.0,
+    val centerY: Double = 0.0,
+    /** Horizontal span from left edge to right edge in mathematical units. */
+    val xSpan: Double = 20.0
+)
+
+data class GraphingUiState(
+    val functions: List<PlottedFunction> = emptyList(),
+    val inputExpression: String = "",
+    val inputError: String? = null,
+    val viewport: GraphViewport = GraphViewport(),
+    val angleUnit: AngleUnit = AngleUnit.RAD
+)
+
+class GraphingViewModel : ViewModel() {
+
+    private val palette = listOf(
+        0xFFE75A4D, // Coral Red
+        0xFF3A7BD5, // Cobalt Blue
+        0xFF2E9E6E, // Emerald Green
+        0xFFD9822B, // Amber Orange
+        0xFF8E44AD, // Amethyst Purple
+        0xFF00ACC1  // Cyan Teal
+    )
+    private var colorCursor = 0
+
+    private val _uiState = MutableStateFlow(
+        GraphingUiState(
+            functions = listOf(
+                createPlottedFunction("sin(x)"),
+                createPlottedFunction("0.2x^2 - 2")
+            )
+        )
+    )
+    val uiState: StateFlow<GraphingUiState> = _uiState.asStateFlow()
+
+    fun onInputChanged(text: String) {
+        _uiState.update { it.copy(inputExpression = text, inputError = null) }
+    }
+
+    fun appendSnippet(snippet: String) {
+        _uiState.update { it.copy(inputExpression = it.inputExpression + snippet, inputError = null) }
+    }
+
+    fun addFunction() {
+        val raw = _uiState.value.inputExpression.trim()
+        when (val result = GraphEvaluator.compile(raw)) {
+            is GraphCompileResult.Success -> {
+                val fn = PlottedFunction(
+                    expression = result.compiled.sourceExpression,
+                    colorArgb = nextColor(),
+                    isEnabled = true,
+                    compiled = result.compiled,
+                    error = null
+                )
+                _uiState.update {
+                    it.copy(
+                        functions = it.functions + fn,
+                        inputExpression = "",
+                        inputError = null
+                    )
+                }
+            }
+            is GraphCompileResult.Error -> {
+                _uiState.update { it.copy(inputError = result.message) }
+            }
+        }
+    }
+
+    fun toggleFunctionEnabled(id: String) {
+        _uiState.update { state ->
+            state.copy(
+                functions = state.functions.map { fn ->
+                    if (fn.id == id) fn.copy(isEnabled = !fn.isEnabled) else fn
+                }
+            )
+        }
+    }
+
+    fun removeFunction(id: String) {
+        _uiState.update { state ->
+            state.copy(functions = state.functions.filterNot { it.id == id })
+        }
+    }
+
+    fun zoom(factor: Double) {
+        _uiState.update { state ->
+            val newSpan = (state.viewport.xSpan * factor).coerceIn(0.2, 2000.0)
+            state.copy(viewport = state.viewport.copy(xSpan = newSpan))
+        }
+    }
+
+    fun pan(deltaXUnits: Double, deltaYUnits: Double) {
+        _uiState.update { state ->
+            state.copy(
+                viewport = state.viewport.copy(
+                    centerX = (state.viewport.centerX - deltaXUnits).coerceIn(-10_000.0, 10_000.0),
+                    centerY = (state.viewport.centerY + deltaYUnits).coerceIn(-10_000.0, 10_000.0)
+                )
+            )
+        }
+    }
+
+    fun resetViewport() {
+        _uiState.update { it.copy(viewport = GraphViewport()) }
+    }
+
+    fun toggleAngleUnit() {
+        _uiState.update {
+            it.copy(angleUnit = if (it.angleUnit == AngleUnit.RAD) AngleUnit.DEG else AngleUnit.RAD)
+        }
+    }
+
+    private fun createPlottedFunction(expr: String): PlottedFunction {
+        return when (val result = GraphEvaluator.compile(expr)) {
+            is GraphCompileResult.Success -> PlottedFunction(
+                expression = result.compiled.sourceExpression,
+                colorArgb = nextColor(),
+                isEnabled = true,
+                compiled = result.compiled
+            )
+            is GraphCompileResult.Error -> PlottedFunction(
+                expression = expr,
+                colorArgb = nextColor(),
+                isEnabled = false,
+                error = result.message
+            )
+        }
+    }
+
+    private fun nextColor(): Long {
+        val color = palette[colorCursor % palette.size]
+        colorCursor++
+        return color
+    }
+}

@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.outlined.VolumeOff
 import androidx.compose.material.icons.automirrored.outlined.VolumeUp
 import androidx.compose.material.icons.filled.*
@@ -344,7 +345,7 @@ fun StatusBadge(
 }
 
 /**
- * Top Segmented Bar with modern tactile pills for controlling Theme, Mode, Angle Unit, and Sound.
+ * Top Segmented Bar with hamburger navigation button and quick calculator controls.
  */
 @Composable
 fun CalqTopBar(
@@ -353,12 +354,14 @@ fun CalqTopBar(
     angleUnit: AngleUnit,
     soundEnabled: Boolean,
     hapticsEnabled: Boolean,
+    canSaveCalculation: Boolean,
+    onOpenMenu: () -> Unit,
     onToggleTheme: () -> Unit,
     onToggleMode: () -> Unit,
     onToggleAngleUnit: () -> Unit,
     onToggleSound: () -> Unit,
     onToggleHaptics: () -> Unit,
-    onOpenHistory: () -> Unit,
+    onSaveCalculation: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val colors = LocalCalqColors.current
@@ -366,15 +369,29 @@ fun CalqTopBar(
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 6.dp),
+            .padding(horizontal = 8.dp, vertical = 4.dp),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically
     ) {
-        // Mode & Angle Toggle Segmented Controls
+        // Leading Hamburger Menu + Mode & Angle Segmented Controls
         Row(
             horizontalArrangement = Arrangement.spacedBy(6.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
+            IconButton(
+                onClick = onOpenMenu,
+                modifier = Modifier
+                    .size(48.dp)
+                    .testTag("hamburger_menu_button")
+            ) {
+                Icon(
+                    imageVector = Icons.Default.Menu,
+                    contentDescription = "Open Navigation Menu",
+                    tint = if (colors.isDark) colors.screenBg else colors.screenBg,
+                    modifier = Modifier.size(24.dp)
+                )
+            }
+
             // Mode toggle (STD / SCI)
             SegmentedPill(
                 label = if (mode == CalculatorMode.STANDARD) "STD" else "SCI",
@@ -394,16 +411,32 @@ fun CalqTopBar(
             )
         }
 
-        // Secondary Utilities (Theme, Sound, History)
+        // Secondary Quick Utilities (Save, Sound, Haptics, Theme)
         Row(
-            horizontalArrangement = Arrangement.spacedBy(4.dp),
+            horizontalArrangement = Arrangement.spacedBy(0.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
+            // Save / Bookmark current calculation
+            IconButton(
+                onClick = onSaveCalculation,
+                enabled = canSaveCalculation,
+                modifier = Modifier
+                    .size(40.dp)
+                    .testTag("save_calculation_button")
+            ) {
+                Icon(
+                    imageVector = Icons.Outlined.BookmarkAdd,
+                    contentDescription = "Save Calculation",
+                    tint = if (canSaveCalculation) colors.keyOpBg else colors.screenSubtext.copy(alpha = 0.4f),
+                    modifier = Modifier.size(20.dp)
+                )
+            }
+
             // Sound toggle
             IconButton(
                 onClick = onToggleSound,
                 modifier = Modifier
-                    .size(38.dp)
+                    .size(40.dp)
                     .testTag("toggle_sound_button")
             ) {
                 Icon(
@@ -418,7 +451,7 @@ fun CalqTopBar(
             IconButton(
                 onClick = onToggleHaptics,
                 modifier = Modifier
-                    .size(38.dp)
+                    .size(40.dp)
                     .testTag("toggle_haptics_button")
             ) {
                 Icon(
@@ -429,26 +462,11 @@ fun CalqTopBar(
                 )
             }
 
-            // History dialog button
-            IconButton(
-                onClick = onOpenHistory,
-                modifier = Modifier
-                    .size(38.dp)
-                    .testTag("open_history_button")
-            ) {
-                Icon(
-                    imageVector = Icons.Outlined.History,
-                    contentDescription = "Calculation History",
-                    tint = colors.keyOpBg,
-                    modifier = Modifier.size(20.dp)
-                )
-            }
-
             // Theme toggle (Light/Dark inverted theme)
             IconButton(
                 onClick = onToggleTheme,
                 modifier = Modifier
-                    .size(38.dp)
+                    .size(40.dp)
                     .testTag("toggle_theme_button")
             ) {
                 Icon(
@@ -459,6 +477,89 @@ fun CalqTopBar(
                 )
             }
         }
+    }
+}
+
+/**
+ * Consistent top app bar for secondary CALQ sections with hamburger menu and optional back button.
+ */
+@Composable
+fun CalqSectionTopBar(
+    title: String,
+    subtitle: String? = null,
+    onOpenMenu: () -> Unit,
+    onNavigateBack: (() -> Unit)? = null,
+    actions: @Composable RowScope.() -> Unit = {},
+    modifier: Modifier = Modifier
+) {
+    val colors = LocalCalqColors.current
+    val titleColor = if (colors.isDark) colors.screenBg else colors.screenBg
+
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(horizontal = 8.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        if (onNavigateBack != null) {
+            IconButton(
+                onClick = onNavigateBack,
+                modifier = Modifier
+                    .size(48.dp)
+                    .testTag("section_back_button")
+            ) {
+                Icon(
+                    imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                    contentDescription = "Navigate Back",
+                    tint = titleColor
+                )
+            }
+        } else {
+            IconButton(
+                onClick = onOpenMenu,
+                modifier = Modifier
+                    .size(48.dp)
+                    .testTag("hamburger_menu_button")
+            ) {
+                Icon(
+                    imageVector = Icons.Default.Menu,
+                    contentDescription = "Open Navigation Menu",
+                    tint = titleColor
+                )
+            }
+        }
+
+        Column(
+            modifier = Modifier
+                .weight(1f)
+                .padding(horizontal = 4.dp)
+        ) {
+            Text(
+                text = title.uppercase(),
+                fontFamily = ChakraPetchFontFamily,
+                fontWeight = FontWeight.Bold,
+                fontSize = 18.sp,
+                letterSpacing = 1.2.sp,
+                color = titleColor,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            if (!subtitle.isNullOrBlank()) {
+                Text(
+                    text = subtitle,
+                    fontFamily = InterFontFamily,
+                    fontSize = 11.sp,
+                    color = colors.screenSubtext,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
+
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            content = actions
+        )
     }
 }
 
@@ -504,7 +605,7 @@ fun SegmentedPill(
                 fontWeight = FontWeight.Bold,
                 fontSize = 11.sp,
                 letterSpacing = 1.sp,
-                color = if (isActive) Color.White else colors.screenText
+                color = if (isActive) Color.White else colors.screenBg
             )
         }
     }

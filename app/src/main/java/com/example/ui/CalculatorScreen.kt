@@ -1,40 +1,24 @@
 package com.example.ui
 
-import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.Delete
-import androidx.compose.material.icons.filled.DeleteSweep
-import androidx.compose.material.icons.outlined.History
-import androidx.compose.material.icons.outlined.Restore
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.audio.SoundKeyType
 import com.example.audio.TactileFeedbackManager
-import com.example.data.CalculationEntity
 import com.example.ui.components.CalqDisplay
 import com.example.ui.components.CalqKeycap
 import com.example.ui.components.CalqTopBar
@@ -44,419 +28,166 @@ import com.example.ui.theme.LocalCalqColors
 import com.example.viewmodel.CalculatorMode
 import com.example.viewmodel.CalculatorUiState
 import com.example.viewmodel.CalculatorViewModel
-import kotlinx.coroutines.launch
-import java.text.SimpleDateFormat
-import java.util.Date
-import java.util.Locale
 
 @Composable
 fun CalculatorScreen(
     viewModel: CalculatorViewModel,
+    soundManager: TactileFeedbackManager,
+    onOpenMenu: () -> Unit,
+    onSaveCalculation: (expression: String, result: String, title: String) -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val uiState by viewModel.uiState.collectAsState()
-    val context = LocalContext.current
+    val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val colors = LocalCalqColors.current
 
-    val drawerState = rememberDrawerState(initialValue = DrawerValue.Closed)
-    val scope = rememberCoroutineScope()
+    var showSaveDialog by remember { mutableStateOf(false) }
+    var saveTitle by remember { mutableStateOf("") }
 
-    val soundManager = remember { TactileFeedbackManager(context) }
-    DisposableEffect(Unit) {
-        onDispose {
-            soundManager.release()
-        }
-    }
+    val canSave = !uiState.hasError &&
+        (uiState.expression.isNotBlank() || (uiState.displayValue.isNotBlank() && uiState.displayValue != "0"))
 
-    // Keep sound and haptic preferences updated
-    LaunchedEffect(uiState.isSoundEnabled, uiState.isHapticsEnabled) {
-        soundManager.isSoundEnabled = uiState.isSoundEnabled
-        soundManager.isHapticsEnabled = uiState.isHapticsEnabled
-    }
-
-    // Intercept back button when slide-out drawer is open
-    BackHandler(enabled = drawerState.isOpen) {
-        scope.launch { drawerState.close() }
-    }
-
-    ModalNavigationDrawer(
-        drawerState = drawerState,
-        gesturesEnabled = true,
-        drawerContent = {
-            ModalDrawerSheet(
-                drawerContainerColor = colors.chassisBg,
-                drawerContentColor = colors.screenText,
-                modifier = Modifier
-                    .widthIn(max = 340.dp)
-                    .fillMaxHeight()
-                    .testTag("history_drawer")
-            ) {
-                HistoryDrawerContent(
-                    history = uiState.persistedHistory,
-                    onSelect = { entity ->
-                        soundManager.playClickSound(SoundKeyType.EQUALS)
-                        soundManager.performHaptic()
-                        viewModel.recallCalculation(entity)
-                        scope.launch { drawerState.close() }
-                    },
-                    onDelete = { id ->
-                        soundManager.playClickSound(SoundKeyType.UTILITY)
-                        soundManager.performHaptic()
-                        viewModel.deleteHistoryItem(id)
-                    },
-                    onClear = {
-                        soundManager.playClickSound(SoundKeyType.UTILITY)
-                        soundManager.performHaptic()
-                        viewModel.clearHistory()
-                    },
-                    onClose = {
-                        scope.launch { drawerState.close() }
-                    }
-                )
-            }
-        }
+    Box(
+        modifier = modifier
+            .fillMaxSize()
+            .background(colors.chassisBg)
+            .statusBarsPadding()
+            .navigationBarsPadding(),
+        contentAlignment = Alignment.Center
     ) {
-        Box(
-            modifier = modifier
+        Column(
+            modifier = Modifier
+                .widthIn(max = 460.dp)
                 .fillMaxSize()
-                .background(colors.chassisBg)
-                .statusBarsPadding()
-                .navigationBarsPadding(),
-            contentAlignment = Alignment.Center
+                .padding(horizontal = 12.dp, vertical = 6.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.SpaceBetween
         ) {
-            // Handheld Chassis Enclosure
+            // 1. Top Control Bar (Hamburger Menu + Mode, Angle, Save, Sound, Haptics, Theme)
+            CalqTopBar(
+                isDarkTheme = uiState.isDarkTheme,
+                mode = uiState.mode,
+                angleUnit = uiState.angleUnit,
+                soundEnabled = uiState.isSoundEnabled,
+                hapticsEnabled = uiState.isHapticsEnabled,
+                canSaveCalculation = canSave,
+                onOpenMenu = onOpenMenu,
+                onToggleTheme = { viewModel.toggleTheme() },
+                onToggleMode = { viewModel.toggleMode() },
+                onToggleAngleUnit = { viewModel.toggleAngleUnit() },
+                onToggleSound = { viewModel.toggleSound() },
+                onToggleHaptics = { viewModel.toggleHaptics() },
+                onSaveCalculation = {
+                    saveTitle = ""
+                    showSaveDialog = true
+                }
+            )
+
+            // 2. LCD Display Screen Window (presentation formatting decoupled from internal state)
+            CalqDisplay(
+                expression = uiState.expression,
+                displayValue = uiState.formattedDisplayValue,
+                livePreview = uiState.formattedLivePreview,
+                hasError = uiState.hasError,
+                errorMessage = uiState.errorMessage,
+                angleUnit = uiState.angleUnit,
+                mode = uiState.mode,
+                isInverse = uiState.isInverse,
+                soundEnabled = uiState.isSoundEnabled,
+                onBackspace = { viewModel.onBackspace() },
+                modifier = Modifier.weight(1f, fill = false)
+            )
+
+            Spacer(modifier = Modifier.height(6.dp))
+
+            // 3. Keypad Enclosure
             Column(
                 modifier = Modifier
-                    .widthIn(max = 460.dp)
-                    .fillMaxSize()
-                    .padding(horizontal = 12.dp, vertical = 6.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.SpaceBetween
+                    .fillMaxWidth()
+                    .padding(bottom = 8.dp),
+                verticalArrangement = Arrangement.spacedBy(2.dp)
             ) {
-                // 1. Top Control Bar (Pills for mode, deg/rad, sound, theme, history drawer toggle)
-                CalqTopBar(
-                    isDarkTheme = uiState.isDarkTheme,
-                    mode = uiState.mode,
-                    angleUnit = uiState.angleUnit,
-                    soundEnabled = uiState.isSoundEnabled,
-                    hapticsEnabled = uiState.isHapticsEnabled,
-                    onToggleTheme = { viewModel.toggleTheme() },
-                    onToggleMode = { viewModel.toggleMode() },
-                    onToggleAngleUnit = { viewModel.toggleAngleUnit() },
-                    onToggleSound = { viewModel.toggleSound() },
-                    onToggleHaptics = { viewModel.toggleHaptics() },
-                    onOpenHistory = {
-                        scope.launch {
-                            if (drawerState.isClosed) drawerState.open() else drawerState.close()
-                        }
-                    }
-                )
-
-                // 2. LCD Display Screen Window
-                CalqDisplay(
-                    expression = uiState.expression,
-                    displayValue = uiState.displayValue,
-                    livePreview = uiState.liveResultPreview,
-                    hasError = uiState.hasError,
-                    errorMessage = uiState.errorMessage,
-                    angleUnit = uiState.angleUnit,
-                    mode = uiState.mode,
-                    isInverse = uiState.isInverse,
-                    soundEnabled = uiState.isSoundEnabled,
-                    onBackspace = { viewModel.onBackspace() },
-                    modifier = Modifier.weight(1f, fill = false)
-                )
-
-                Spacer(modifier = Modifier.height(6.dp))
-
-                // 3. Keypad Enclosure
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(bottom = 8.dp),
-                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                AnimatedVisibility(
+                    visible = uiState.mode == CalculatorMode.SCIENTIFIC,
+                    enter = expandVertically() + fadeIn(),
+                    exit = shrinkVertically() + fadeOut()
                 ) {
-                    // Animated Scientific Section (Visible when mode is SCIENTIFIC)
-                    AnimatedVisibility(
-                        visible = uiState.mode == CalculatorMode.SCIENTIFIC,
-                        enter = expandVertically() + fadeIn(),
-                        exit = shrinkVertically() + fadeOut()
-                    ) {
-                        ScientificKeypad(
-                            uiState = uiState,
-                            soundManager = soundManager,
-                            viewModel = viewModel
-                        )
-                    }
-
-                    // Standard Keypad (Matching the reference design)
-                    StandardKeypad(
+                    ScientificKeypad(
                         uiState = uiState,
                         soundManager = soundManager,
                         viewModel = viewModel
                     )
                 }
+
+                StandardKeypad(
+                    uiState = uiState,
+                    soundManager = soundManager,
+                    viewModel = viewModel
+                )
             }
         }
     }
-}
 
-/**
- * Slide-Out Drawer Content displaying the last 10 calculations from the Room database
- */
-@Composable
-fun HistoryDrawerContent(
-    history: List<CalculationEntity>,
-    onSelect: (CalculationEntity) -> Unit,
-    onDelete: (Long) -> Unit,
-    onClear: () -> Unit,
-    onClose: () -> Unit,
-    modifier: Modifier = Modifier
-) {
-    val colors = LocalCalqColors.current
-    val timeFormatter = remember { SimpleDateFormat("HH:mm:ss", Locale.getDefault()) }
-
-    Column(
-        modifier = modifier
-            .fillMaxSize()
-            .padding(16.dp)
-    ) {
-        // Drawer Header with vintage memory label & controls
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Column {
+    if (showSaveDialog) {
+        val exprToSave = uiState.expression.ifBlank { uiState.displayValue }
+        val resultToSave = uiState.liveResultPreview ?: uiState.displayValue
+        AlertDialog(
+            onDismissRequest = { showSaveDialog = false },
+            containerColor = colors.chassisBg,
+            titleContentColor = colors.screenBg,
+            textContentColor = colors.screenBg,
+            title = {
                 Text(
-                    text = "MEMORY LOG",
+                    text = "Save Calculation",
                     fontFamily = ChakraPetchFontFamily,
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 18.sp,
-                    letterSpacing = 1.5.sp,
-                    color = colors.screenText
+                    fontWeight = FontWeight.Bold
                 )
-                Text(
-                    text = "ROOM PERSISTENCE [LAST 10]",
-                    fontFamily = InterFontFamily,
-                    fontWeight = FontWeight.Medium,
-                    fontSize = 10.sp,
-                    letterSpacing = 0.5.sp,
-                    color = colors.keyOpBg
-                )
-            }
-
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                if (history.isNotEmpty()) {
-                    IconButton(
-                        onClick = onClear,
+            },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(
+                        text = "$exprToSave = $resultToSave",
+                        fontFamily = ChakraPetchFontFamily,
+                        fontSize = 14.sp,
+                        color = colors.keyOpBg
+                    )
+                    OutlinedTextField(
+                        value = saveTitle,
+                        onValueChange = { saveTitle = it },
+                        label = { Text("Custom Title (Optional)", fontFamily = InterFontFamily) },
+                        singleLine = true,
                         modifier = Modifier
-                            .size(36.dp)
-                            .testTag("drawer_clear_history_button")
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.DeleteSweep,
-                            contentDescription = "Clear all calculations",
-                            tint = colors.keyNumBg,
-                            modifier = Modifier.size(20.dp)
-                        )
-                    }
+                            .fillMaxWidth()
+                            .testTag("save_calculation_title_input")
+                    )
                 }
-
-                IconButton(
-                    onClick = onClose,
-                    modifier = Modifier
-                        .size(36.dp)
-                        .testTag("drawer_close_button")
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        onSaveCalculation(exprToSave, resultToSave, saveTitle)
+                        showSaveDialog = false
+                    },
+                    modifier = Modifier.testTag("confirm_save_calculation_button")
                 ) {
-                    Icon(
-                        imageVector = Icons.Default.Close,
-                        contentDescription = "Close Drawer",
-                        tint = colors.screenSubtext,
-                        modifier = Modifier.size(20.dp)
-                    )
+                    Text("Save", fontFamily = InterFontFamily)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showSaveDialog = false }) {
+                    Text("Cancel", fontFamily = InterFontFamily, color = colors.screenBg)
                 }
             }
-        }
-
-        Spacer(modifier = Modifier.height(14.dp))
-        HorizontalDivider(color = colors.chassisBorder, thickness = 1.dp)
-        Spacer(modifier = Modifier.height(12.dp))
-
-        if (history.isEmpty()) {
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .weight(1f),
-                contentAlignment = Alignment.Center
-            ) {
-                Column(
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.Center,
-                    modifier = Modifier.padding(24.dp)
-                ) {
-                    Icon(
-                        imageVector = Icons.Outlined.History,
-                        contentDescription = null,
-                        tint = colors.screenSubtext.copy(alpha = 0.6f),
-                        modifier = Modifier.size(48.dp)
-                    )
-                    Spacer(modifier = Modifier.height(12.dp))
-                    Text(
-                        text = "NO CALCULATIONS IN LOG",
-                        fontFamily = ChakraPetchFontFamily,
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 13.sp,
-                        letterSpacing = 1.sp,
-                        color = colors.screenSubtext
-                    )
-                    Spacer(modifier = Modifier.height(4.dp))
-                    Text(
-                        text = "Press = on any calculation to record it in local Room storage.",
-                        fontFamily = InterFontFamily,
-                        fontSize = 12.sp,
-                        color = colors.screenSubtext.copy(alpha = 0.8f),
-                        textAlign = TextAlign.Center
-                    )
-                }
-            }
-        } else {
-            LazyColumn(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .weight(1f)
-                    .testTag("history_list"),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                items(history, key = { it.id }) { item ->
-                    HistoryItemCard(
-                        item = item,
-                        formattedTime = timeFormatter.format(Date(item.timestamp)),
-                        onSelect = { onSelect(item) },
-                        onDelete = { onDelete(item.id) }
-                    )
-                }
-            }
-        }
-
-        // Drawer Footer Status
-        Spacer(modifier = Modifier.height(8.dp))
-        HorizontalDivider(color = colors.chassisBorder, thickness = 1.dp)
-        Spacer(modifier = Modifier.height(8.dp))
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Text(
-                text = "ENTRIES: ${history.size}/10",
-                fontFamily = ChakraPetchFontFamily,
-                fontWeight = FontWeight.Medium,
-                fontSize = 11.sp,
-                color = colors.screenSubtext
-            )
-            Text(
-                text = "TAP TO RECALL",
-                fontFamily = InterFontFamily,
-                fontWeight = FontWeight.SemiBold,
-                fontSize = 10.sp,
-                letterSpacing = 0.5.sp,
-                color = colors.keyOpBg
-            )
-        }
+        )
     }
 }
 
 /**
- * Individual Calculation Card in the History Drawer
- */
-@Composable
-fun HistoryItemCard(
-    item: CalculationEntity,
-    formattedTime: String,
-    onSelect: () -> Unit,
-    onDelete: () -> Unit,
-    modifier: Modifier = Modifier
-) {
-    val colors = LocalCalqColors.current
-    val cardShape = RoundedCornerShape(14.dp)
-
-    Surface(
-        onClick = onSelect,
-        shape = cardShape,
-        color = colors.screenBg,
-        border = BorderStroke(1.dp, colors.chassisBorder),
-        modifier = modifier
-            .fillMaxWidth()
-            .testTag("history_item_${item.id}")
-    ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 12.dp, vertical = 10.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Column(modifier = Modifier.weight(1f)) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(
-                        text = item.expression,
-                        fontFamily = ChakraPetchFontFamily,
-                        fontSize = 13.sp,
-                        color = colors.screenSubtext,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                    Text(
-                        text = formattedTime,
-                        fontFamily = InterFontFamily,
-                        fontSize = 10.sp,
-                        color = colors.screenSubtext.copy(alpha = 0.7f)
-                    )
-                }
-
-                Spacer(modifier = Modifier.height(3.dp))
-
-                Text(
-                    text = "= ${item.result}",
-                    fontFamily = ChakraPetchFontFamily,
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 20.sp,
-                    color = colors.screenText,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
-
-            Spacer(modifier = Modifier.width(6.dp))
-
-            IconButton(
-                onClick = onDelete,
-                modifier = Modifier
-                    .size(28.dp)
-                    .testTag("delete_item_${item.id}")
-            ) {
-                Icon(
-                    imageVector = Icons.Default.Delete,
-                    contentDescription = "Delete entry",
-                    tint = colors.screenSubtext.copy(alpha = 0.5f),
-                    modifier = Modifier.size(16.dp)
-                )
-            }
-        }
-    }
-}
-
-/**
- * Standard Keypad Grid strictly following the layout from the design image:
- * Row 1: AC, +/-, %, ÷ (Utility keys in warm gray, operator in slate blue)
- * Row 2: 7, 8, 9, × (Coral red numbers, slate blue operator)
- * Row 3: 4, 5, 6, - (Coral red numbers, slate blue operator)
- * Row 4: 1, 2, 3, + (Coral red numbers, slate blue operator)
- * Row 5: 0 (double-width), ., = (Coral red 0 and ., slate blue =)
+ * Standard Keypad Grid preserving tactile industrial design:
+ * Row 1: AC/C, +/-, %, ÷
+ * Row 2: 7, 8, 9, ×
+ * Row 3: 4, 5, 6, -
+ * Row 4: 1, 2, 3, +
+ * Row 5: 0 (double-width), ., =
  */
 @Composable
 fun StandardKeypad(
@@ -653,7 +384,6 @@ fun StandardKeypad(
 
         // Row 5: 0 (double width keycap), ., =
         Row(modifier = Modifier.fillMaxWidth().height(68.dp)) {
-            // Double width 0 keycap
             CalqKeycap(
                 text = "0",
                 modifier = Modifier.weight(2f).fillMaxHeight(),

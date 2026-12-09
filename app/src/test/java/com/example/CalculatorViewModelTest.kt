@@ -3,13 +3,17 @@ package com.example
 import com.example.data.CalculationDao
 import com.example.data.CalculationEntity
 import com.example.data.CalculationRepository
+import com.example.data.SavedCalculationEntity
+import com.example.data.preferences.InMemoryPreferencesRepository
 import com.example.math.AngleUnit
+import com.example.math.NumberFormatStyle
 import com.example.viewmodel.CalculatorMode
 import com.example.viewmodel.CalculatorViewModel
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.test.*
 import org.junit.After
 import org.junit.Assert.*
@@ -18,21 +22,26 @@ import org.junit.Test
 
 class FakeCalculationDao : CalculationDao {
     private val items = mutableListOf<CalculationEntity>()
+    private var nextId = 1L
     private val flow = MutableStateFlow<List<CalculationEntity>>(emptyList())
 
-    override fun getLastTenCalculations(): Flow<List<CalculationEntity>> = flow
+    override fun getRecentCalculations(limit: Int): Flow<List<CalculationEntity>> =
+        flow.map { it.take(limit) }
+
+    override fun getLastTenCalculations(): Flow<List<CalculationEntity>> =
+        flow.map { it.take(10) }
 
     override suspend fun insertCalculation(calculation: CalculationEntity): Long {
-        val id = (items.size + 1).toLong()
+        val id = nextId++
         val saved = calculation.copy(id = id)
         items.add(0, saved)
-        flow.value = items.take(10)
+        flow.value = items.toList()
         return id
     }
 
-    override suspend fun trimOldCalculations() {
-        if (items.size > 10) {
-            val trimmed = items.take(10).toMutableList()
+    override suspend fun trimOldCalculations(limit: Int) {
+        if (items.size > limit) {
+            val trimmed = items.take(limit).toMutableList()
             items.clear()
             items.addAll(trimmed)
             flow.value = items.toList()
@@ -41,7 +50,7 @@ class FakeCalculationDao : CalculationDao {
 
     override suspend fun deleteCalculationById(id: Long) {
         items.removeAll { it.id == id }
-        flow.value = items.take(10)
+        flow.value = items.toList()
     }
 
     override suspend fun clearAllCalculations() {
@@ -58,6 +67,7 @@ class CalculatorViewModelTest {
     private val testDispatcher = StandardTestDispatcher()
     private lateinit var fakeDao: FakeCalculationDao
     private lateinit var repository: CalculationRepository
+    private lateinit var prefsRepository: InMemoryPreferencesRepository
     private lateinit var viewModel: CalculatorViewModel
 
     @Before
@@ -65,7 +75,8 @@ class CalculatorViewModelTest {
         Dispatchers.setMain(testDispatcher)
         fakeDao = FakeCalculationDao()
         repository = CalculationRepository(fakeDao)
-        viewModel = CalculatorViewModel(repository)
+        prefsRepository = InMemoryPreferencesRepository()
+        viewModel = CalculatorViewModel(repository, prefsRepository)
         testDispatcher.scheduler.advanceUntilIdle()
     }
 
@@ -104,7 +115,6 @@ class CalculatorViewModelTest {
         viewModel.onOperator("-")
         viewModel.onDigit("2")
         viewModel.onDigit("0")
-        // Expression: 28 + 67 - 20
         assertEquals("75", viewModel.uiState.value.liveResultPreview)
 
         viewModel.onEquals()
@@ -117,27 +127,43 @@ class CalculatorViewModelTest {
     }
 
     @Test
-    fun testHistoryCapAtTenCalculations() = runTest(testDispatcher) {
-        // Perform 12 calculations
-        for (i in 1..12) {
+    fun testHistoryStoresMoreThanTenEntriesAndRespectsRetentionLimit() = runTest(testDispatcher) {
+        // Default retention limit (200) keeps more than 10 calculations
+        for (i in 1..15) {
             viewModel.onDigit(i.toString())
             viewModel.onOperator("+")
             viewModel.onDigit("1")
             viewModel.onEquals()
             testScheduler.advanceUntilIdle()
         }
+        assertEquals(15, viewModel.uiState.value.persistedHistory.size)
 
-        val state = viewModel.uiState.value
-        assertEquals(10, state.persistedHistory.size)
+        // Configurable retention cap trims older entries properly
+        val cappedDao = FakeCalculationDao()
+        val cappedRepo = CalculationRepository(cappedDao, retentionLimit = 10)
+        val cappedVm = CalculatorViewModel(cappedRepo, prefsRepository)
+        testScheduler.advanceUntilIdle()
+        for (i in 1..12) {
+            cappedVm.onDigit(i.toString())
+            cappedVm.onOperator("+")
+            cappedVm.onDigit("1")
+            cappedVm.onEquals()
+            testScheduler.advanceUntilIdle()
+        }
+        assertEquals(10, cappedVm.uiState.value.persistedHistory.size)
     }
 
     @Test
-    fun testRecallCalculation() {
+    fun testRecallCalculationAndSavedCalculation() {
         val entity = CalculationEntity(id = 1, expression = "15 × 3", result = "45")
         viewModel.recallCalculation(entity)
-        val state = viewModel.uiState.value
-        assertEquals("15 × 3", state.expression)
-        assertEquals("45", state.displayValue)
+        assertEquals("15 × 3", viewModel.uiState.value.expression)
+        assertEquals("45", viewModel.uiState.value.displayValue)
+
+        val saved = SavedCalculationEntity(id = 2, title = "Hypotenuse", expression = "√(3^2+4^2)", result = "5")
+        viewModel.recallSavedCalculation(saved)
+        assertEquals("√(3^2+4^2)", viewModel.uiState.value.expression)
+        assertEquals("5", viewModel.uiState.value.displayValue)
     }
 
     @Test
@@ -173,20 +199,24 @@ class CalculatorViewModelTest {
     }
 
     @Test
-    fun testToggles() {
+    fun testTogglesPersistToPreferences() = runTest(testDispatcher) {
         viewModel.toggleTheme()
+        testScheduler.advanceUntilIdle()
         assertTrue(viewModel.uiState.value.isDarkTheme)
 
         viewModel.toggleMode()
         assertEquals(CalculatorMode.SCIENTIFIC, viewModel.uiState.value.mode)
 
         viewModel.toggleAngleUnit()
+        testScheduler.advanceUntilIdle()
         assertEquals(AngleUnit.RAD, viewModel.uiState.value.angleUnit)
 
         viewModel.toggleSound()
+        testScheduler.advanceUntilIdle()
         assertFalse(viewModel.uiState.value.isSoundEnabled)
 
         viewModel.toggleHaptics()
+        testScheduler.advanceUntilIdle()
         assertFalse(viewModel.uiState.value.isHapticsEnabled)
     }
 
@@ -201,5 +231,32 @@ class CalculatorViewModelTest {
         // Prevent duplicate decimal
         viewModel.onDecimal()
         assertEquals("3.14", viewModel.uiState.value.displayValue)
+    }
+
+    @Test
+    fun testNumberFormattingDoesNotCorruptInternalCalculation() = runTest(testDispatcher) {
+        prefsRepository.setNumberFormat(NumberFormatStyle.THOUSANDS_SEPARATORS)
+        testScheduler.advanceUntilIdle()
+
+        viewModel.onDigit("1")
+        viewModel.onDigit("0")
+        viewModel.onDigit("0")
+        viewModel.onDigit("0")
+        viewModel.onOperator("×")
+        viewModel.onDigit("2")
+        viewModel.onEquals()
+        testScheduler.advanceUntilIdle()
+
+        // Internal displayValue remains raw unformatted "2000", formattedDisplayValue shows "2,000"
+        assertEquals("2000", viewModel.uiState.value.displayValue)
+        assertEquals("2,000", viewModel.uiState.value.formattedDisplayValue)
+
+        // Chaining an operation after "=" must use the raw internal value safely
+        viewModel.onOperator("+")
+        viewModel.onDigit("500")
+        viewModel.onEquals()
+        testScheduler.advanceUntilIdle()
+        assertEquals("2500", viewModel.uiState.value.displayValue)
+        assertEquals("2,500", viewModel.uiState.value.formattedDisplayValue)
     }
 }

@@ -2,10 +2,13 @@ package com.example.data
 
 import kotlinx.coroutines.flow.Flow
 
-class CalculationRepository(private val calculationDao: CalculationDao) {
+class CalculationRepository(
+    private val calculationDao: CalculationDao,
+    private val retentionLimit: Int = CalculationDao.HISTORY_RETENTION_LIMIT
+) {
 
     val recentCalculations: Flow<List<CalculationEntity>> =
-        calculationDao.getLastTenCalculations()
+        calculationDao.getRecentCalculations(retentionLimit)
 
     suspend fun saveCalculation(expression: String, result: String): Long {
         val entity = CalculationEntity(
@@ -14,8 +17,7 @@ class CalculationRepository(private val calculationDao: CalculationDao) {
             timestamp = System.currentTimeMillis()
         )
         val id = calculationDao.insertCalculation(entity)
-        // Maintain strictly last 10 calculations in persistent storage
-        calculationDao.trimOldCalculations()
+        calculationDao.trimOldCalculations(retentionLimit)
         return id
     }
 
