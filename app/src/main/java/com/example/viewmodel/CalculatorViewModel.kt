@@ -1,0 +1,448 @@
+package com.example.viewmodel
+
+import android.content.Context
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.viewModelScope
+import com.example.data.CalculationEntity
+import com.example.data.CalculationRepository
+import com.example.data.CalqDatabase
+import com.example.math.AngleUnit
+import com.example.math.MathEngine
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+
+enum class CalculatorMode {
+    STANDARD,
+    SCIENTIFIC
+}
+
+data class CalculatorUiState(
+    val expression: String = "",
+    val displayValue: String = "0",
+    val liveResultPreview: String? = null,
+    val mode: CalculatorMode = CalculatorMode.STANDARD,
+    val angleUnit: AngleUnit = AngleUnit.DEG,
+    val isInverse: Boolean = false,
+    val isDarkTheme: Boolean = false,
+    val isSoundEnabled: Boolean = true,
+    val isHapticsEnabled: Boolean = true,
+    val isNewCalculation: Boolean = true,
+    val hasError: Boolean = false,
+    val errorMessage: String? = null,
+    val persistedHistory: List<CalculationEntity> = emptyList()
+)
+
+class CalculatorViewModel(
+    private val repository: CalculationRepository? = null
+) : ViewModel() {
+
+    private val _uiState = MutableStateFlow(CalculatorUiState())
+    val uiState: StateFlow<CalculatorUiState> = _uiState.asStateFlow()
+
+    init {
+        repository?.let { repo ->
+            viewModelScope.launch {
+                repo.recentCalculations.collect { list ->
+                    _uiState.update { it.copy(persistedHistory = list) }
+                }
+            }
+        }
+    }
+
+    fun onDigit(digit: String) {
+        _uiState.update { state ->
+            val newIsNewCalc: Boolean
+            val newExpr: String
+            val newDisplay: String
+
+            if (state.hasError || state.isNewCalculation) {
+                newExpr = digit
+                newDisplay = digit
+                newIsNewCalc = false
+            } else {
+                newExpr = if (state.expression == "0") digit else state.expression + digit
+                newDisplay = getCurrentNumberSegment(newExpr)
+                newIsNewCalc = false
+            }
+
+            val live = computeLiveResult(newExpr, state.angleUnit)
+            state.copy(
+                expression = newExpr,
+                displayValue = newDisplay,
+                liveResultPreview = live,
+                isNewCalculation = newIsNewCalc,
+                hasError = false,
+                errorMessage = null
+            )
+        }
+    }
+
+    fun onDecimal() {
+        _uiState.update { state ->
+            if (state.hasError || state.isNewCalculation) {
+                val newExpr = "0."
+                state.copy(
+                    expression = newExpr,
+                    displayValue = newExpr,
+                    isNewCalculation = false,
+                    hasError = false,
+                    errorMessage = null
+                )
+            } else {
+                val currentSegment = getCurrentNumberSegment(state.expression)
+                if (!currentSegment.contains(".")) {
+                    val newExpr = if (state.expression.isEmpty() || state.expression.endsWith(" ") || state.expression.endsWith("(") || isLastCharOperator(state.expression)) {
+                        state.expression + "0."
+                    } else {
+                        state.expression + "."
+                    }
+                    val newDisplay = getCurrentNumberSegment(newExpr)
+                    state.copy(
+                        expression = newExpr,
+                        displayValue = newDisplay
+                    )
+                } else {
+                    state
+                }
+            }
+        }
+    }
+
+    fun onOperator(op: String) {
+        val opSymbol = when (op) {
+            "+", "-" -> op
+            "×", "*" -> "×"
+            "÷", "/" -> "÷"
+            "^" -> "^"
+            else -> op
+        }
+
+        _uiState.update { state ->
+            if (state.hasError) return@update state
+
+            var expr = state.expression
+            if (expr.isEmpty()) {
+                expr = state.displayValue
+            }
+
+            val newExpr = if (expr.isNotEmpty() && (expr.endsWith(" + ") || expr.endsWith(" - ") || expr.endsWith(" × ") || expr.endsWith(" ÷ ") || expr.endsWith("^"))) {
+                if (expr.endsWith("^")) {
+                    expr.dropLast(1) + " $opSymbol "
+                } else {
+                    expr.dropLast(3) + " $opSymbol "
+                }
+            } else {
+                "$expr $opSymbol "
+            }
+
+            state.copy(
+                expression = newExpr,
+                isNewCalculation = false,
+                hasError = false,
+                errorMessage = null
+            )
+        }
+    }
+
+    fun onPercentage() {
+        _uiState.update { state ->
+            if (state.hasError || state.expression.isEmpty()) return@update state
+            val newExpr = state.expression + "%"
+            val live = computeLiveResult(newExpr, state.angleUnit)
+            state.copy(
+                expression = newExpr,
+                liveResultPreview = live,
+                displayValue = live ?: state.displayValue
+            )
+        }
+    }
+
+    fun onNegate() {
+        _uiState.update { state ->
+            if (state.hasError) return@update state
+            val expr = state.expression
+            if (expr.isEmpty() || state.isNewCalculation) {
+                val v = state.displayValue
+                val toggled = if (v.startsWith("-")) v.removePrefix("-") else "-$v"
+                state.copy(
+                    displayValue = toggled,
+                    expression = toggled,
+                    isNewCalculation = false
+                )
+            } else {
+                val lastOpIndex = expr.lastIndexOfAny(charArrayOf('+', '-', '×', '÷', '('))
+                val newExpr = if (lastOpIndex == -1) {
+                    if (expr.startsWith("-")) expr.removePrefix("-") else "-$expr"
+                } else {
+                    val prefix = expr.substring(0, lastOpIndex + 1)
+                    val suffix = expr.substring(lastOpIndex + 1).trim()
+                    if (suffix.startsWith("(-") && suffix.endsWith(")")) {
+                        prefix + suffix.removePrefix("(-").removeSuffix(")")
+                    } else if (suffix.isNotEmpty()) {
+                        prefix + "(-$suffix)"
+                    } else {
+                        expr
+                    }
+                }
+                state.copy(
+                    expression = newExpr,
+                    displayValue = getCurrentNumberSegment(newExpr)
+                )
+            }
+        }
+    }
+
+    fun onParenthesis(open: Boolean) {
+        _uiState.update { state ->
+            val paren = if (open) "(" else ")"
+            val newExpr = if (state.isNewCalculation || state.hasError) {
+                paren
+            } else {
+                state.expression + paren
+            }
+            val live = computeLiveResult(newExpr, state.angleUnit)
+            state.copy(
+                expression = newExpr,
+                displayValue = if (open) paren else (live ?: state.displayValue),
+                liveResultPreview = live,
+                isNewCalculation = false,
+                hasError = false
+            )
+        }
+    }
+
+    fun onScientificFunction(fnName: String) {
+        _uiState.update { state ->
+            val resolvedFn = when {
+                state.isInverse && fnName == "sin" -> "asin"
+                state.isInverse && fnName == "cos" -> "acos"
+                state.isInverse && fnName == "tan" -> "atan"
+                state.isInverse && fnName == "ln" -> "e^"
+                state.isInverse && fnName == "log" -> "10^"
+                else -> fnName
+            }
+
+            val toAppend = when (resolvedFn) {
+                "sqrt", "√" -> "√("
+                "cbrt" -> "cbrt("
+                "sqr" -> "^2"
+                "pow" -> "^"
+                "fact" -> "!"
+                "inv" -> ""
+                "reciprocal" -> "^(-1)"
+                "e^" -> "e^("
+                "10^" -> "10^("
+                else -> "$resolvedFn("
+            }
+
+            val newExpr = if (state.isNewCalculation || state.hasError) {
+                toAppend
+            } else {
+                state.expression + toAppend
+            }
+
+            val live = computeLiveResult(newExpr, state.angleUnit)
+            state.copy(
+                expression = newExpr,
+                displayValue = getCurrentNumberSegment(newExpr),
+                liveResultPreview = live,
+                isNewCalculation = false,
+                hasError = false
+            )
+        }
+    }
+
+    fun onConstant(constant: String) {
+        _uiState.update { state ->
+            val newExpr = if (state.isNewCalculation || state.hasError) {
+                constant
+            } else {
+                state.expression + constant
+            }
+            val live = computeLiveResult(newExpr, state.angleUnit)
+            state.copy(
+                expression = newExpr,
+                displayValue = constant,
+                liveResultPreview = live,
+                isNewCalculation = false,
+                hasError = false
+            )
+        }
+    }
+
+    fun onEquals() {
+        _uiState.update { state ->
+            val exprToEval = if (state.expression.isEmpty()) state.displayValue else state.expression
+            if (exprToEval.isEmpty() || exprToEval == "0") return@update state
+
+            val result = MathEngine.evaluate(exprToEval, state.angleUnit)
+            if (result.isError) {
+                state.copy(
+                    hasError = true,
+                    errorMessage = result.errorMessage ?: "Error",
+                    displayValue = "Error"
+                )
+            } else {
+                // Save to Room Database (persists up to 10 calculations)
+                repository?.let { repo ->
+                    viewModelScope.launch {
+                        repo.saveCalculation(exprToEval, result.formatted)
+                    }
+                }
+
+                state.copy(
+                    expression = exprToEval,
+                    displayValue = result.formatted,
+                    liveResultPreview = null,
+                    isNewCalculation = true,
+                    hasError = false,
+                    errorMessage = null
+                )
+            }
+        }
+    }
+
+    fun onClear() {
+        _uiState.update { state ->
+            state.copy(
+                displayValue = "0",
+                expression = "",
+                liveResultPreview = null,
+                isNewCalculation = true,
+                hasError = false,
+                errorMessage = null
+            )
+        }
+    }
+
+    fun onBackspace() {
+        _uiState.update { state ->
+            if (state.hasError || state.isNewCalculation) {
+                return@update state.copy(displayValue = "0", expression = "")
+            }
+
+            var expr = state.expression
+            if (expr.isNotEmpty()) {
+                expr = if (expr.endsWith(" ") && expr.length >= 3) {
+                    expr.dropLast(3)
+                } else if (expr.endsWith("sin(") || expr.endsWith("cos(") || expr.endsWith("tan(") || expr.endsWith("log(")) {
+                    expr.dropLast(4)
+                } else if (expr.endsWith("asin(") || expr.endsWith("acos(") || expr.endsWith("atan(") || expr.endsWith("cbrt(")) {
+                    expr.dropLast(5)
+                } else if (expr.endsWith("ln(") || expr.endsWith("√(")) {
+                    expr.dropLast(if (expr.endsWith("√(")) 2 else 3)
+                } else {
+                    expr.dropLast(1)
+                }
+            }
+
+            val newDisplay = if (expr.isEmpty()) "0" else getCurrentNumberSegment(expr)
+            val live = if (expr.isEmpty()) null else computeLiveResult(expr, state.angleUnit)
+
+            state.copy(
+                expression = expr,
+                displayValue = newDisplay,
+                liveResultPreview = live
+            )
+        }
+    }
+
+    fun toggleTheme() {
+        _uiState.update { it.copy(isDarkTheme = !it.isDarkTheme) }
+    }
+
+    fun toggleMode() {
+        _uiState.update {
+            it.copy(
+                mode = if (it.mode == CalculatorMode.STANDARD) CalculatorMode.SCIENTIFIC else CalculatorMode.STANDARD
+            )
+        }
+    }
+
+    fun toggleAngleUnit() {
+        _uiState.update { state ->
+            val nextUnit = if (state.angleUnit == AngleUnit.DEG) AngleUnit.RAD else AngleUnit.DEG
+            val live = if (state.expression.isNotEmpty()) computeLiveResult(state.expression, nextUnit) else null
+            state.copy(
+                angleUnit = nextUnit,
+                liveResultPreview = live
+            )
+        }
+    }
+
+    fun toggleInverse() {
+        _uiState.update { it.copy(isInverse = !it.isInverse) }
+    }
+
+    fun toggleSound() {
+        _uiState.update { it.copy(isSoundEnabled = !it.isSoundEnabled) }
+    }
+
+    fun toggleHaptics() {
+        _uiState.update { it.copy(isHapticsEnabled = !it.isHapticsEnabled) }
+    }
+
+    fun recallCalculation(entity: CalculationEntity) {
+        _uiState.update {
+            it.copy(
+                expression = entity.expression,
+                displayValue = entity.result,
+                isNewCalculation = true
+            )
+        }
+    }
+
+    fun clearHistory() {
+        repository?.let { repo ->
+            viewModelScope.launch {
+                repo.clearHistory()
+            }
+        }
+    }
+
+    fun deleteHistoryItem(id: Long) {
+        repository?.let { repo ->
+            viewModelScope.launch {
+                repo.deleteCalculation(id)
+            }
+        }
+    }
+
+    private fun getCurrentNumberSegment(expr: String): String {
+        if (expr.isEmpty()) return "0"
+        val trimmed = expr.trimEnd()
+        val lastSpace = trimmed.lastIndexOf(' ')
+        val lastToken = if (lastSpace != -1) trimmed.substring(lastSpace + 1) else trimmed
+        return if (lastToken.isEmpty()) "0" else lastToken
+    }
+
+    private fun isLastCharOperator(expr: String): Boolean {
+        val t = expr.trimEnd()
+        return t.endsWith("+") || t.endsWith("-") || t.endsWith("×") || t.endsWith("÷") || t.endsWith("^")
+    }
+
+    private fun computeLiveResult(expr: String, angleUnit: AngleUnit): String? {
+        if (expr.isEmpty()) return null
+        val hasOp = expr.any { it == '+' || it == '-' || it == '×' || it == '÷' || it == '^' || it == '%' || it == '!' || it == '√' || it.isLetter() }
+        if (!hasOp) return null
+
+        val res = MathEngine.evaluate(expr, angleUnit)
+        return if (!res.isError) res.formatted else null
+    }
+
+    companion object {
+        fun provideFactory(context: Context): ViewModelProvider.Factory =
+            object : ViewModelProvider.Factory {
+                @Suppress("UNCHECKED_CAST")
+                override fun <T : ViewModel> create(modelClass: Class<T>): T {
+                    val db = CalqDatabase.getDatabase(context)
+                    val repository = CalculationRepository(db.calculationDao())
+                    return CalculatorViewModel(repository) as T
+                }
+            }
+    }
+}

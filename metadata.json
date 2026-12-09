@@ -1,0 +1,6 @@
+{
+  "name": "Calq",
+  "description": "A premium retro-modern minimalist calculator with physical tactile feel and custom math engine.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
