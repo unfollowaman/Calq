@@ -1,10 +1,20 @@
 package com.example.ui
 
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -45,16 +55,25 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -63,6 +82,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.audio.HapticType
 import com.example.audio.SoundKeyType
 import com.example.audio.TactileFeedbackManager
 import com.example.math.AngleUnit
@@ -74,14 +94,17 @@ import com.example.ui.components.CalqPrimaryButton
 import com.example.ui.components.CalqScientificKey
 import com.example.ui.components.CalqWordmark
 import com.example.ui.theme.CalqMonoTypography
+import com.example.ui.theme.CalqMotion
 import com.example.ui.theme.CalqShapes
 import com.example.ui.theme.CalqSpacing
 import com.example.ui.theme.LocalCalqColors
 import com.example.ui.theme.MulishFontFamily
 import com.example.ui.theme.calqChassisTextFieldColors
+import com.example.ui.theme.rememberReducedMotion
 import com.example.viewmodel.CalculatorMode
 import com.example.viewmodel.CalculatorUiState
 import com.example.viewmodel.CalculatorViewModel
+import kotlinx.coroutines.launch
 
 @Composable
 fun CalculatorScreen(
@@ -95,6 +118,8 @@ fun CalculatorScreen(
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val colors = LocalCalqColors.current
+    val view = LocalView.current
+    val reducedMotion = rememberReducedMotion()
 
     var showSaveDialog by remember { mutableStateOf(false) }
     var saveTitle by remember { mutableStateOf("") }
@@ -102,6 +127,20 @@ fun CalculatorScreen(
 
     val canSave = uiState.canSaveCalculation
     val isScientific = uiState.mode == CalculatorMode.SCIENTIFIC
+
+    val modeChevronRotation by animateFloatAsState(
+        targetValue = if (!reducedMotion && modeDropdownExpanded) 180f else 0f,
+        animationSpec = tween(durationMillis = CalqMotion.exitDurationMs),
+        label = "modeChevronRotation"
+    )
+    val keypadRowHeight by animateDpAsState(
+        targetValue = if (isScientific) 56.dp else 68.dp,
+        animationSpec = tween(
+            durationMillis = if (reducedMotion) 0 else CalqMotion.enterDurationMs,
+            easing = FastOutSlowInEasing
+        ),
+        label = "keypadRowHeight"
+    )
 
     Box(
         modifier = modifier
@@ -175,11 +214,43 @@ fun CalculatorScreen(
                     horizontalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
                     // Angle Unit Toggle (DEG / RAD)
+                    val angleDuration = if (reducedMotion) 0 else CalqMotion.exitDurationMs
+                    val angleBg by animateColorAsState(
+                        targetValue = if (uiState.angleUnit == AngleUnit.RAD && isScientific) {
+                            colors.primaryContainer
+                        } else {
+                            colors.surfaceContainerLow
+                        },
+                        animationSpec = tween(angleDuration),
+                        label = "angleBg"
+                    )
+                    val angleBorder by animateColorAsState(
+                        targetValue = if (uiState.angleUnit == AngleUnit.RAD && isScientific) {
+                            colors.primary
+                        } else {
+                            colors.outlineVariant
+                        },
+                        animationSpec = tween(angleDuration),
+                        label = "angleBorder"
+                    )
+                    val angleTextColor by animateColorAsState(
+                        targetValue = when {
+                            isScientific && uiState.angleUnit == AngleUnit.RAD -> colors.onPrimaryContainer
+                            isScientific -> colors.onSurface
+                            uiState.angleUnit == AngleUnit.RAD -> colors.primary
+                            else -> colors.onSurfaceVariant
+                        },
+                        animationSpec = tween(angleDuration),
+                        label = "angleTextColor"
+                    )
                     Box(
                         modifier = Modifier
                             .defaultMinSize(minWidth = CalqSpacing.touchTarget, minHeight = CalqSpacing.touchTarget)
                             .clip(CalqShapes.default)
-                            .clickable(role = Role.Button) { viewModel.toggleAngleUnit() }
+                            .clickable(role = Role.Button) {
+                                soundManager.performHaptic(view, HapticType.TOGGLE)
+                                viewModel.toggleAngleUnit()
+                            }
                             .testTag("toggle_angle_button")
                             .semantics {
                                 contentDescription = if (uiState.angleUnit == AngleUnit.DEG) {
@@ -190,28 +261,53 @@ fun CalculatorScreen(
                             },
                         contentAlignment = Alignment.Center
                     ) {
+                        val angleLabel = if (uiState.angleUnit == AngleUnit.DEG) "DEG" else "RAD"
                         if (isScientific) {
                             Surface(
                                 shape = CalqShapes.default,
-                                color = colors.surfaceContainerLow,
-                                border = BorderStroke(CalqSpacing.divider, colors.outlineVariant)
+                                color = angleBg,
+                                border = BorderStroke(CalqSpacing.divider, angleBorder)
                             ) {
-                                Text(
-                                    text = if (uiState.angleUnit == AngleUnit.DEG) "DEG" else "RAD",
-                                    style = MaterialTheme.typography.labelMedium,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = colors.onSurface,
-                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
-                                )
+                                AnimatedContent(
+                                    targetState = angleLabel,
+                                    transitionSpec = {
+                                        if (reducedMotion) {
+                                            EnterTransition.None togetherWith ExitTransition.None
+                                        } else {
+                                            fadeIn(tween(110)) togetherWith fadeOut(tween(90))
+                                        }
+                                    },
+                                    label = "angleLabelSci"
+                                ) { label ->
+                                    Text(
+                                        text = label,
+                                        style = MaterialTheme.typography.labelMedium,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = angleTextColor,
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                                    )
+                                }
                             }
                         } else {
-                            Text(
-                                text = if (uiState.angleUnit == AngleUnit.DEG) "DEG" else "RAD",
-                                style = MaterialTheme.typography.labelLarge,
-                                fontWeight = FontWeight.Medium,
-                                color = colors.onSurfaceVariant,
-                                modifier = Modifier.padding(horizontal = 6.dp)
-                            )
+                            AnimatedContent(
+                                targetState = angleLabel,
+                                transitionSpec = {
+                                    if (reducedMotion) {
+                                        EnterTransition.None togetherWith ExitTransition.None
+                                    } else {
+                                        fadeIn(tween(110)) togetherWith fadeOut(tween(90))
+                                    }
+                                },
+                                label = "angleLabelStd"
+                            ) { label ->
+                                Text(
+                                    text = label,
+                                    style = MaterialTheme.typography.labelLarge,
+                                    fontWeight = FontWeight.Medium,
+                                    color = angleTextColor,
+                                    modifier = Modifier.padding(horizontal = 6.dp)
+                                )
+                            }
                         }
                     }
 
@@ -243,7 +339,9 @@ fun CalculatorScreen(
                                 imageVector = Icons.Default.KeyboardArrowDown,
                                 contentDescription = "Switch Calculator Mode",
                                 tint = colors.onSurface,
-                                modifier = Modifier.size(18.dp)
+                                modifier = Modifier
+                                    .size(18.dp)
+                                    .graphicsLayer { rotationZ = modeChevronRotation }
                             )
                         }
 
@@ -319,11 +417,30 @@ fun CalculatorScreen(
 
                 // Right side: 2nd inverse modifier in Scientific mode
                 if (isScientific) {
+                    val invDuration = if (reducedMotion) 0 else CalqMotion.exitDurationMs
+                    val invBg by animateColorAsState(
+                        targetValue = if (uiState.isInverse) colors.primary else colors.surfaceContainerLow,
+                        animationSpec = tween(invDuration),
+                        label = "invBg"
+                    )
+                    val invBorder by animateColorAsState(
+                        targetValue = if (uiState.isInverse) colors.primary else colors.outlineVariant,
+                        animationSpec = tween(invDuration),
+                        label = "invBorder"
+                    )
+                    val invFg by animateColorAsState(
+                        targetValue = if (uiState.isInverse) colors.onPrimary else colors.onSurface,
+                        animationSpec = tween(invDuration),
+                        label = "invFg"
+                    )
                     Box(
                         modifier = Modifier
                             .defaultMinSize(minWidth = CalqSpacing.touchTarget, minHeight = CalqSpacing.touchTarget)
                             .clip(CalqShapes.default)
-                            .clickable(role = Role.Button) { viewModel.toggleInverse() }
+                            .clickable(role = Role.Button) {
+                                soundManager.performHaptic(view, HapticType.TOGGLE)
+                                viewModel.toggleInverse()
+                            }
                             .testTag("key_inverse")
                             .semantics {
                                 contentDescription = if (uiState.isInverse) "Inverse functions active" else "Enable inverse functions"
@@ -332,17 +449,14 @@ fun CalculatorScreen(
                     ) {
                         Surface(
                             shape = CalqShapes.default,
-                            color = if (uiState.isInverse) colors.primary else colors.surfaceContainerLow,
-                            border = BorderStroke(
-                                CalqSpacing.divider,
-                                if (uiState.isInverse) colors.primary else colors.outlineVariant
-                            )
+                            color = invBg,
+                            border = BorderStroke(CalqSpacing.divider, invBorder)
                         ) {
                             Text(
                                 text = "2nd",
                                 style = MaterialTheme.typography.labelMedium,
                                 fontWeight = FontWeight.SemiBold,
-                                color = if (uiState.isInverse) colors.onPrimary else colors.onSurface,
+                                color = invFg,
                                 modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
                             )
                         }
@@ -357,8 +471,19 @@ fun CalculatorScreen(
                 livePreview = uiState.formattedLivePreview,
                 hasError = uiState.hasError,
                 errorMessage = uiState.errorMessage,
+                evaluationEventId = uiState.evaluationEventId,
+                errorEventId = uiState.errorEventId,
                 compact = isScientific,
-                onBackspace = { viewModel.onBackspace() },
+                reducedMotion = reducedMotion,
+                soundManager = soundManager,
+                onBackspace = {
+                    val before = viewModel.uiState.value
+                    viewModel.onBackspace()
+                    val after = viewModel.uiState.value
+                    after.expression != before.expression ||
+                        after.displayValue != before.displayValue ||
+                        after.hasError != before.hasError
+                },
                 modifier = Modifier
                     .weight(1f)
                     .fillMaxWidth()
@@ -367,8 +492,16 @@ fun CalculatorScreen(
             // 4. Scientific 3x5 Function Strip (Animated unfold)
             AnimatedVisibility(
                 visible = isScientific,
-                enter = expandVertically() + fadeIn(),
-                exit = shrinkVertically() + fadeOut()
+                enter = if (reducedMotion) {
+                    EnterTransition.None
+                } else {
+                    expandVertically(tween(CalqMotion.enterDurationMs)) + fadeIn(tween(CalqMotion.enterDurationMs))
+                },
+                exit = if (reducedMotion) {
+                    ExitTransition.None
+                } else {
+                    shrinkVertically(tween(CalqMotion.exitDurationMs)) + fadeOut(tween(CalqMotion.exitDurationMs))
+                }
             ) {
                 ScientificKeypad(
                     uiState = uiState,
@@ -382,7 +515,7 @@ fun CalculatorScreen(
                 uiState = uiState,
                 soundManager = soundManager,
                 viewModel = viewModel,
-                rowHeight = if (isScientific) 56.dp else 68.dp
+                rowHeight = keypadRowHeight
             )
         }
     }
@@ -466,19 +599,71 @@ private fun StitchCalculatorDisplay(
     livePreview: String?,
     hasError: Boolean,
     errorMessage: String?,
+    evaluationEventId: Long,
+    errorEventId: Long,
     compact: Boolean,
-    onBackspace: () -> Unit,
+    reducedMotion: Boolean,
+    soundManager: TactileFeedbackManager,
+    onBackspace: () -> Boolean,
     modifier: Modifier = Modifier
 ) {
     val colors = LocalCalqColors.current
+    val view = LocalView.current
+    val density = LocalDensity.current
+    val scope = rememberCoroutineScope()
     val exprScrollState = rememberScrollState()
     val resultScrollState = rememberScrollState()
+
+    val shakeOffsetDp = remember { Animatable(0f) }
+    val resultScale = remember { Animatable(1f) }
+    val doubleTapFlashAlpha = remember { Animatable(0f) }
+
+    var lastHandledEvalEventId by rememberSaveable { mutableLongStateOf(evaluationEventId) }
+    var lastHandledErrorEventId by rememberSaveable { mutableLongStateOf(errorEventId) }
 
     LaunchedEffect(expression) {
         exprScrollState.scrollTo(exprScrollState.maxValue)
     }
     LaunchedEffect(displayValue) {
         resultScrollState.scrollTo(resultScrollState.maxValue)
+    }
+
+    // Cancel any active error micro-shake immediately when user begins new input
+    LaunchedEffect(hasError) {
+        if (!hasError && shakeOffsetDp.value != 0f) {
+            shakeOffsetDp.snapTo(0f)
+        }
+    }
+
+    // Event-gated valid evaluation feedback (CONFIRM haptic + subtle right-anchored settle)
+    LaunchedEffect(evaluationEventId) {
+        if (evaluationEventId > lastHandledEvalEventId) {
+            lastHandledEvalEventId = evaluationEventId
+            soundManager.performHaptic(view, HapticType.CONFIRM)
+            if (!reducedMotion) {
+                resultScale.snapTo(0.965f)
+                resultScale.animateTo(
+                    targetValue = 1f,
+                    animationSpec = tween(durationMillis = CalqMotion.microDurationMs, easing = FastOutSlowInEasing)
+                )
+            }
+        }
+    }
+
+    // Event-gated error feedback (REJECT haptic + restrained horizontal micro-shake)
+    LaunchedEffect(errorEventId) {
+        if (errorEventId > lastHandledErrorEventId) {
+            lastHandledErrorEventId = errorEventId
+            soundManager.performHaptic(view, HapticType.REJECT)
+            if (!reducedMotion) {
+                shakeOffsetDp.snapTo(0f)
+                shakeOffsetDp.animateTo(-5f, tween(35))
+                shakeOffsetDp.animateTo(5f, tween(40))
+                shakeOffsetDp.animateTo(-3f, tween(40))
+                shakeOffsetDp.animateTo(1.5f, tween(30))
+                shakeOffsetDp.animateTo(0f, tween(30))
+            }
+        }
     }
 
     val resultText = if (hasError) (errorMessage ?: "Error") else displayValue
@@ -493,8 +678,23 @@ private fun StitchCalculatorDisplay(
 
     Column(
         modifier = modifier
-            .pointerInput(Unit) {
-                detectTapGestures(onDoubleTap = { onBackspace() })
+            .background(colors.surfaceContainerHigh.copy(alpha = doubleTapFlashAlpha.value))
+            .pointerInput(reducedMotion) {
+                detectTapGestures(
+                    onDoubleTap = {
+                        val didDelete = onBackspace()
+                        if (didDelete) {
+                            soundManager.playClickSound(SoundKeyType.UTILITY)
+                            soundManager.performHaptic(view, HapticType.KEY_PRESS)
+                            if (!reducedMotion) {
+                                scope.launch {
+                                    doubleTapFlashAlpha.snapTo(0.45f)
+                                    doubleTapFlashAlpha.animateTo(0f, tween(120))
+                                }
+                            }
+                        }
+                    }
+                )
             }
             .padding(
                 start = CalqSpacing.lg20,
@@ -550,6 +750,11 @@ private fun StitchCalculatorDisplay(
                 .horizontalScroll(resultScrollState),
             contentAlignment = Alignment.CenterEnd
         ) {
+            val errorLiveRegionModifier = if (hasError) {
+                Modifier.semantics { liveRegion = LiveRegionMode.Polite }
+            } else {
+                Modifier
+            }
             Text(
                 text = resultText,
                 fontFamily = MulishFontFamily,
@@ -565,7 +770,15 @@ private fun StitchCalculatorDisplay(
                 color = if (hasError) colors.error else colors.onSurface,
                 textAlign = TextAlign.End,
                 maxLines = 1,
-                modifier = Modifier.testTag("display_main_text")
+                modifier = Modifier
+                    .graphicsLayer {
+                        translationX = with(density) { shakeOffsetDp.value.dp.toPx() }
+                        scaleX = resultScale.value
+                        scaleY = resultScale.value
+                        transformOrigin = TransformOrigin(1f, 0.5f)
+                    }
+                    .then(errorLiveRegionModifier)
+                    .testTag("display_main_text")
             )
         }
     }
@@ -794,6 +1007,7 @@ fun StandardKeypad(
                 textStyle = CalqMonoTypography.keypadOperator,
                 contentDescriptionText = "Equals",
                 keyType = SoundKeyType.EQUALS,
+                hapticType = null,
                 soundManager = soundManager,
                 testTag = "key_equals",
                 modifier = Modifier.weight(1f).fillMaxHeight(),

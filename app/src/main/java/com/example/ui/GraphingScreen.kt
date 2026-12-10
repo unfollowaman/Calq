@@ -2,6 +2,15 @@ package com.example.ui
 
 import android.graphics.Paint
 import android.graphics.Typeface
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -28,6 +37,7 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.ShowChart
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.CenterFocusStrong
 import androidx.compose.material.icons.filled.Close
@@ -35,7 +45,6 @@ import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material.icons.filled.ZoomIn
 import androidx.compose.material.icons.filled.ZoomOut
-import androidx.compose.material.icons.automirrored.outlined.ShowChart
 import androidx.compose.material.icons.outlined.ErrorOutline
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -46,9 +55,14 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -61,22 +75,31 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.audio.HapticType
+import com.example.audio.LocalTactileFeedback
+import com.example.audio.SoundKeyType
 import com.example.math.AngleUnit
 import com.example.math.GraphEvaluator
 import com.example.ui.components.CalqEmptyState
 import com.example.ui.components.CalqPrimaryButton
 import com.example.ui.components.CalqSectionTopBar
 import com.example.ui.theme.CalqMonoTypography
+import com.example.ui.theme.CalqMotion
 import com.example.ui.theme.CalqShapes
 import com.example.ui.theme.CalqSpacing
 import com.example.ui.theme.LocalCalqColors
 import com.example.ui.theme.calqChassisTextFieldColors
+import com.example.ui.theme.rememberReducedMotion
 import com.example.viewmodel.GraphViewport
 import com.example.viewmodel.GraphingViewModel
 import com.example.viewmodel.PlottedFunction
@@ -96,7 +119,31 @@ fun GraphingScreen(
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val colors = LocalCalqColors.current
+    val tactile = LocalTactileFeedback.current
+    val view = LocalView.current
+    val reducedMotion = rememberReducedMotion()
     val hasActiveCurves = uiState.functions.any { it.isEnabled && it.compiled != null }
+
+    var lastHandledAddSuccessEventId by rememberSaveable { mutableLongStateOf(uiState.addSuccessEventId) }
+    var lastHandledErrorEventId by rememberSaveable { mutableLongStateOf(uiState.errorEventId) }
+    var lastInputError by remember { mutableStateOf(uiState.inputError.orEmpty()) }
+    if (uiState.inputError != null) {
+        lastInputError = uiState.inputError!!
+    }
+
+    LaunchedEffect(uiState.addSuccessEventId) {
+        if (uiState.addSuccessEventId > lastHandledAddSuccessEventId) {
+            lastHandledAddSuccessEventId = uiState.addSuccessEventId
+            tactile?.performHaptic(view, HapticType.CONFIRM)
+        }
+    }
+
+    LaunchedEffect(uiState.errorEventId) {
+        if (uiState.errorEventId > lastHandledErrorEventId) {
+            lastHandledErrorEventId = uiState.errorEventId
+            tactile?.performHaptic(view, HapticType.REJECT)
+        }
+    }
 
     Column(
         modifier = modifier
@@ -116,7 +163,10 @@ fun GraphingScreen(
                     modifier = Modifier
                         .defaultMinSize(minWidth = CalqSpacing.touchTarget, minHeight = CalqSpacing.touchTarget)
                         .clip(CalqShapes.default)
-                        .clickable(role = Role.Button) { viewModel.toggleAngleUnit() }
+                        .clickable(role = Role.Button) {
+                            tactile?.performHaptic(view, HapticType.TOGGLE)
+                            viewModel.toggleAngleUnit()
+                        }
                         .testTag("graph_angle_toggle"),
                     contentAlignment = Alignment.Center
                 ) {
@@ -154,7 +204,11 @@ fun GraphingScreen(
                 modifier = Modifier.fillMaxSize()
             )
 
-            if (!hasActiveCurves) {
+            androidx.compose.animation.AnimatedVisibility(
+                visible = !hasActiveCurves,
+                enter = if (reducedMotion) EnterTransition.None else fadeIn(tween(CalqMotion.enterDurationMs)),
+                exit = if (reducedMotion) ExitTransition.None else fadeOut(tween(CalqMotion.exitDurationMs))
+            ) {
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
@@ -183,7 +237,10 @@ fun GraphingScreen(
                     modifier = Modifier.height(CalqSpacing.touchTarget)
                 ) {
                     IconButton(
-                        onClick = { viewModel.zoom(0.7) },
+                        onClick = {
+                            tactile?.performHaptic(view, HapticType.TICK)
+                            viewModel.zoom(0.7)
+                        },
                         modifier = Modifier
                             .size(CalqSpacing.touchTarget)
                             .testTag("graph_zoom_in")
@@ -197,7 +254,10 @@ fun GraphingScreen(
                     }
                     VerticalDivider(thickness = CalqSpacing.divider, color = colors.outlineVariant)
                     IconButton(
-                        onClick = { viewModel.zoom(1.4) },
+                        onClick = {
+                            tactile?.performHaptic(view, HapticType.TICK)
+                            viewModel.zoom(1.4)
+                        },
                         modifier = Modifier
                             .size(CalqSpacing.touchTarget)
                             .testTag("graph_zoom_out")
@@ -268,7 +328,11 @@ fun GraphingScreen(
                         modifier = Modifier
                             .defaultMinSize(minWidth = CalqSpacing.touchTarget, minHeight = CalqSpacing.touchTarget)
                             .clip(CalqShapes.default)
-                            .clickable(role = Role.Button) { viewModel.appendSnippet(snippet) },
+                            .clickable(role = Role.Button) {
+                                tactile?.playClickSound(SoundKeyType.UTILITY)
+                                tactile?.performHaptic(view, HapticType.KEY_PRESS)
+                                viewModel.appendSnippet(snippet)
+                            },
                         contentAlignment = Alignment.Center
                     ) {
                         Surface(
@@ -330,31 +394,40 @@ fun GraphingScreen(
                 )
             }
 
-            if (uiState.inputError != null) {
-                Spacer(modifier = Modifier.height(8.dp))
-                Surface(
-                    shape = CalqShapes.default,
-                    color = colors.errorContainer,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("graph_error_text")
-                ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+            AnimatedVisibility(
+                visible = uiState.inputError != null,
+                enter = if (reducedMotion) EnterTransition.None
+                else expandVertically(tween(180)) + fadeIn(tween(180)),
+                exit = if (reducedMotion) ExitTransition.None
+                else shrinkVertically(tween(140)) + fadeOut(tween(140))
+            ) {
+                Column {
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Surface(
+                        shape = CalqShapes.default,
+                        color = colors.errorContainer,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .semantics { liveRegion = LiveRegionMode.Polite }
+                            .testTag("graph_error_text")
                     ) {
-                        Icon(
-                            imageVector = Icons.Outlined.ErrorOutline,
-                            contentDescription = null,
-                            tint = colors.onErrorContainer,
-                            modifier = Modifier.size(18.dp)
-                        )
-                        Text(
-                            text = uiState.inputError!!,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = colors.onErrorContainer
-                        )
+                        Row(
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.ErrorOutline,
+                                contentDescription = null,
+                                tint = colors.onErrorContainer,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Text(
+                                text = lastInputError,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = colors.onErrorContainer
+                            )
+                        }
                     }
                 }
             }
@@ -371,13 +444,19 @@ fun GraphingScreen(
                 contentPadding = PaddingValues(bottom = 8.dp)
             ) {
                 itemsIndexed(uiState.functions, key = { _, fn -> fn.id }) { index, fn ->
-                    PlottedFunctionRow(
-                        fn = fn,
-                        onToggle = { viewModel.toggleFunctionEnabled(fn.id) },
-                        onRemove = { viewModel.removeFunction(fn.id) }
-                    )
-                    if (index < uiState.functions.lastIndex) {
-                        HorizontalDivider(thickness = CalqSpacing.divider, color = colors.outlineVariant)
+                    Column(modifier = Modifier.animateItem()) {
+                        PlottedFunctionRow(
+                            fn = fn,
+                            reducedMotion = reducedMotion,
+                            onToggle = {
+                                tactile?.performHaptic(view, HapticType.TOGGLE)
+                                viewModel.toggleFunctionEnabled(fn.id)
+                            },
+                            onRemove = { viewModel.removeFunction(fn.id) }
+                        )
+                        if (index < uiState.functions.lastIndex) {
+                            HorizontalDivider(thickness = CalqSpacing.divider, color = colors.outlineVariant)
+                        }
                     }
                 }
             }
@@ -388,10 +467,29 @@ fun GraphingScreen(
 @Composable
 private fun PlottedFunctionRow(
     fn: PlottedFunction,
+    reducedMotion: Boolean,
     onToggle: () -> Unit,
     onRemove: () -> Unit
 ) {
     val colors = LocalCalqColors.current
+    val duration = if (reducedMotion) 0 else CalqMotion.exitDurationMs
+    val baseCurveColor = Color(fn.colorArgb)
+    val barColor by animateColorAsState(
+        targetValue = if (fn.isEnabled) baseCurveColor else baseCurveColor.copy(alpha = 0.3f),
+        animationSpec = tween(durationMillis = duration),
+        label = "curveBarColor"
+    )
+    val expressionColor by animateColorAsState(
+        targetValue = if (fn.isEnabled) colors.onSurface else colors.onSurfaceVariant,
+        animationSpec = tween(durationMillis = duration),
+        label = "curveExpressionColor"
+    )
+    val eyeTint by animateColorAsState(
+        targetValue = if (fn.isEnabled) colors.onSurface else colors.onSurfaceVariant,
+        animationSpec = tween(durationMillis = duration),
+        label = "curveEyeTint"
+    )
+
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -404,10 +502,7 @@ private fun PlottedFunctionRow(
                 .width(6.dp)
                 .height(24.dp)
                 .clip(RoundedCornerShape(3.dp))
-                .background(
-                    if (fn.isEnabled) Color(fn.colorArgb)
-                    else Color(fn.colorArgb).copy(alpha = 0.3f)
-                )
+                .background(barColor)
         )
         Spacer(modifier = Modifier.width(12.dp))
         Text(
@@ -418,7 +513,7 @@ private fun PlottedFunctionRow(
         Text(
             text = fn.expression,
             style = CalqMonoTypography.monoMedium.copy(fontWeight = FontWeight.Medium),
-            color = if (fn.isEnabled) colors.onSurface else colors.onSurfaceVariant,
+            color = expressionColor,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.weight(1f)
@@ -430,7 +525,7 @@ private fun PlottedFunctionRow(
             Icon(
                 imageVector = if (fn.isEnabled) Icons.Default.Visibility else Icons.Default.VisibilityOff,
                 contentDescription = if (fn.isEnabled) "Hide curve" else "Show curve",
-                tint = if (fn.isEnabled) colors.onSurface else colors.onSurfaceVariant,
+                tint = eyeTint,
                 modifier = Modifier.size(20.dp)
             )
         }

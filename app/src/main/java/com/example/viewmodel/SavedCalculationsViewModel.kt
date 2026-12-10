@@ -42,4 +42,11 @@ class SavedCalculationsViewModel(
             repository.deleteSavedCalculation(id)
         }
     }
+
+    fun restoreSavedCalculations(entities: List<SavedCalculationEntity>) {
+        if (entities.isEmpty()) return
+        viewModelScope.launch {
+            repository.restoreSavedCalculations(entities)
+        }
+    }
 }

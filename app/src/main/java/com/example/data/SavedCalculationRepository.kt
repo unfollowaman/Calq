@@ -27,4 +27,15 @@ class SavedCalculationRepository(private val dao: SavedCalculationDao) {
     suspend fun deleteSavedCalculation(id: Long) {
         dao.deleteById(id)
     }
+
+    suspend fun restoreSavedCalculation(entity: SavedCalculationEntity): Long {
+        return dao.insertSavedCalculation(entity)
+    }
+
+    suspend fun restoreSavedCalculations(entities: List<SavedCalculationEntity>) {
+        if (entities.isEmpty()) return
+        entities.forEach { entity ->
+            dao.insertSavedCalculation(entity)
+        }
+    }
 }

@@ -35,7 +35,9 @@ data class GraphingUiState(
     val inputExpression: String = "",
     val inputError: String? = null,
     val viewport: GraphViewport = GraphViewport(),
-    val angleUnit: AngleUnit = AngleUnit.RAD
+    val angleUnit: AngleUnit = AngleUnit.RAD,
+    val addSuccessEventId: Long = 0L,
+    val errorEventId: Long = 0L
 )
 
 class GraphingViewModel(
@@ -95,12 +97,18 @@ class GraphingViewModel(
                     it.copy(
                         functions = it.functions + fn,
                         inputExpression = "",
-                        inputError = null
+                        inputError = null,
+                        addSuccessEventId = it.addSuccessEventId + 1L
                     )
                 }
             }
             is GraphCompileResult.Error -> {
-                _uiState.update { it.copy(inputError = result.message) }
+                _uiState.update {
+                    it.copy(
+                        inputError = result.message,
+                        errorEventId = it.errorEventId + 1L
+                    )
+                }
             }
         }
     }

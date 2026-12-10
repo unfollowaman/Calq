@@ -9,6 +9,7 @@ import android.os.Vibrator
 import android.os.VibratorManager
 import android.view.HapticFeedbackConstants
 import android.view.View
+import androidx.compose.runtime.staticCompositionLocalOf
 import java.io.File
 import java.io.FileOutputStream
 import java.nio.ByteBuffer
@@ -23,6 +24,16 @@ enum class SoundKeyType {
     EQUALS,
     UTILITY
 }
+
+enum class HapticType {
+    KEY_PRESS,
+    CONFIRM,
+    REJECT,
+    TOGGLE,
+    TICK
+}
+
+val LocalTactileFeedback = staticCompositionLocalOf<TactileFeedbackManager?> { null }
 
 class TactileFeedbackManager(private val context: Context) {
 
@@ -67,7 +78,7 @@ class TactileFeedbackManager(private val context: Context) {
 
             // Synthesize and load custom mechanical thock click sounds
             val cacheDir = context.cacheDir
-            SoundKeyType.values().forEach { keyType ->
+            SoundKeyType.entries.forEach { keyType ->
                 val soundFile = File(cacheDir, "click_${keyType.name.lowercase()}.wav")
                 if (!soundFile.exists() || soundFile.length() == 0L) {
                     generateWavFile(soundFile, keyType)
@@ -82,10 +93,22 @@ class TactileFeedbackManager(private val context: Context) {
     }
 
     /**
-     * Plays differentiated mechanical click sound based on key type
+     * Plays differentiated mechanical click sound based on key type when app sound preference is enabled.
      */
     fun playClickSound(keyType: SoundKeyType) {
         if (!isSoundEnabled) return
+        playSoundInternal(keyType)
+    }
+
+    /**
+     * Narrowly scoped preview click used exclusively when the user explicitly toggles Sound Effects ON in Settings.
+     * Bypasses only the in-memory app preference race before DataStore propagates.
+     */
+    fun previewClickSound(keyType: SoundKeyType = SoundKeyType.NUMBER) {
+        playSoundInternal(keyType)
+    }
+
+    private fun playSoundInternal(keyType: SoundKeyType) {
         val soundId = soundIds[keyType] ?: return
         try {
             soundPool?.play(soundId, 0.85f, 0.85f, 1, 0, 1.0f)
@@ -95,18 +118,43 @@ class TactileFeedbackManager(private val context: Context) {
     }
 
     /**
-     * Performs subtle, physical haptic feedback
+     * Performs semantic, physical haptic feedback respecting both the app preference
+     * and Android's global system touch-feedback setting (never uses FLAG_IGNORE_GLOBAL_SETTING).
      */
-    fun performHaptic(view: View? = null) {
+    fun performHaptic(view: View? = null, type: HapticType = HapticType.KEY_PRESS) {
         if (!isHapticsEnabled) return
+        performHapticInternal(view, type)
+    }
+
+    /**
+     * Narrowly scoped preview pulse used exclusively when the user explicitly toggles Haptic Feedback ON in Settings.
+     * Bypasses only the in-memory app preference race while strictly honoring Android system haptic settings.
+     */
+    fun previewHaptic(view: View? = null) {
+        performHapticInternal(view, HapticType.CONFIRM)
+    }
+
+    private fun performHapticInternal(view: View?, type: HapticType) {
         try {
             if (view != null) {
-                view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_PRESS)
+                view.performHapticFeedback(resolveFeedbackConstant(type))
             } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                vibrator?.vibrate(VibrationEffect.createPredefined(VibrationEffect.EFFECT_CLICK))
+                val effectId = when (type) {
+                    HapticType.KEY_PRESS, HapticType.TOGGLE -> VibrationEffect.EFFECT_CLICK
+                    HapticType.TICK -> VibrationEffect.EFFECT_TICK
+                    HapticType.CONFIRM -> VibrationEffect.EFFECT_CLICK
+                    HapticType.REJECT -> VibrationEffect.EFFECT_DOUBLE_CLICK
+                }
+                vibrator?.vibrate(VibrationEffect.createPredefined(effectId))
             } else {
                 @Suppress("DEPRECATION")
-                vibrator?.vibrate(15L)
+                val durationMs = when (type) {
+                    HapticType.TICK -> 10L
+                    HapticType.REJECT -> 25L
+                    else -> 15L
+                }
+                @Suppress("DEPRECATION")
+                vibrator?.vibrate(durationMs)
             }
         } catch (e: Exception) {
             // Haptics handled gracefully
@@ -119,6 +167,39 @@ class TactileFeedbackManager(private val context: Context) {
             soundPool = null
         } catch (e: Exception) {
             // Cleanup error
+        }
+    }
+
+    companion object {
+        internal fun resolveFeedbackConstant(
+            type: HapticType,
+            sdkInt: Int = Build.VERSION.SDK_INT
+        ): Int {
+            return when (type) {
+                HapticType.KEY_PRESS -> {
+                    if (sdkInt >= Build.VERSION_CODES.O_MR1) {
+                        HapticFeedbackConstants.KEYBOARD_PRESS
+                    } else {
+                        HapticFeedbackConstants.VIRTUAL_KEY
+                    }
+                }
+                HapticType.CONFIRM -> {
+                    if (sdkInt >= Build.VERSION_CODES.R) {
+                        HapticFeedbackConstants.CONFIRM
+                    } else {
+                        HapticFeedbackConstants.CONTEXT_CLICK
+                    }
+                }
+                HapticType.REJECT -> {
+                    if (sdkInt >= Build.VERSION_CODES.R) {
+                        HapticFeedbackConstants.REJECT
+                    } else {
+                        HapticFeedbackConstants.LONG_PRESS
+                    }
+                }
+                HapticType.TOGGLE -> HapticFeedbackConstants.CONTEXT_CLICK
+                HapticType.TICK -> HapticFeedbackConstants.CLOCK_TICK
+            }
         }
     }
 

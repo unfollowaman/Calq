@@ -39,6 +39,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -46,6 +47,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.audio.LocalTactileFeedback
 import com.example.data.preferences.AccentColorPreset
 import com.example.math.AngleUnit
 import com.example.math.NumberFormatStyle
@@ -67,6 +69,8 @@ fun SettingsScreen(
 ) {
     val prefs by viewModel.preferences.collectAsStateWithLifecycle()
     val colors = LocalCalqColors.current
+    val tactile = LocalTactileFeedback.current
+    val view = LocalView.current
 
     Column(
         modifier = modifier
@@ -132,7 +136,12 @@ fun SettingsScreen(
                     title = "Haptic Feedback",
                     subtitle = "Subtle key press vibration",
                     checked = prefs.isHapticsEnabled,
-                    onCheckedChange = { viewModel.setHapticsEnabled(it) },
+                    onCheckedChange = { enabled ->
+                        viewModel.setHapticsEnabled(enabled)
+                        if (enabled) {
+                            tactile?.previewHaptic(view)
+                        }
+                    },
                     testTag = "settings_haptics_switch"
                 )
                 SettingsRowDivider()
@@ -144,7 +153,12 @@ fun SettingsScreen(
                     title = "Sound Effects",
                     subtitle = "Acoustic tactile key clicks",
                     checked = prefs.isSoundEnabled,
-                    onCheckedChange = { viewModel.setSoundEnabled(it) },
+                    onCheckedChange = { enabled ->
+                        viewModel.setSoundEnabled(enabled)
+                        if (enabled) {
+                            tactile?.previewClickSound()
+                        }
+                    },
                     testTag = "settings_sound_switch"
                 )
                 SettingsRowDivider()

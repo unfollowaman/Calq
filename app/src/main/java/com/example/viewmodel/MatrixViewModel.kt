@@ -68,7 +68,8 @@ data class MatrixUiState(
     ),
     val scalarText: String = "2",
     val selectedOperation: MatrixOperation = MatrixOperation.ADD,
-    val result: MatrixResult? = null
+    val result: MatrixResult? = null,
+    val computeEventId: Long = 0L
 )
 
 class MatrixViewModel : ViewModel() {
@@ -140,14 +141,24 @@ class MatrixViewModel : ViewModel() {
 
         val parsedA = parseMatrix(state.matrixA, "A")
         if (parsedA.second != null) {
-            _uiState.update { it.copy(result = MatrixResult.Error(parsedA.second!!)) }
+            _uiState.update {
+                it.copy(
+                    result = MatrixResult.Error(parsedA.second!!),
+                    computeEventId = it.computeEventId + 1L
+                )
+            }
             return
         }
 
         val parsedB = if (op.requiresMatrixB) {
             val res = parseMatrix(state.matrixB, "B")
             if (res.second != null) {
-                _uiState.update { it.copy(result = MatrixResult.Error(res.second!!)) }
+                _uiState.update {
+                    it.copy(
+                        result = MatrixResult.Error(res.second!!),
+                        computeEventId = it.computeEventId + 1L
+                    )
+                }
                 return
             }
             res.first
@@ -159,7 +170,10 @@ class MatrixViewModel : ViewModel() {
             val k = state.scalarText.trim().replace('−', '-').toDoubleOrNull()
             if (k == null || !k.isFinite()) {
                 _uiState.update {
-                    it.copy(result = MatrixResult.Error("Enter a valid numeric scalar value for k."))
+                    it.copy(
+                        result = MatrixResult.Error("Enter a valid numeric scalar value for k."),
+                        computeEventId = it.computeEventId + 1L
+                    )
                 }
                 return
             }
@@ -174,7 +188,12 @@ class MatrixViewModel : ViewModel() {
             matrixB = parsedB,
             scalar = parsedScalar
         )
-        _uiState.update { it.copy(result = output) }
+        _uiState.update {
+            it.copy(
+                result = output,
+                computeEventId = it.computeEventId + 1L
+            )
+        }
     }
 
     private fun parseMatrix(editor: MatrixEditorState, label: String): Pair<MatrixData?, String?> {

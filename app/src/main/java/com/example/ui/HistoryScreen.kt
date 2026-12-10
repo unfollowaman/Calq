@@ -39,6 +39,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
@@ -47,6 +48,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.audio.HapticType
+import com.example.audio.LocalTactileFeedback
 import com.example.data.CalculationEntity
 import com.example.math.NumberFormatStyle
 import com.example.math.NumberFormatter
@@ -109,10 +112,13 @@ fun HistoryScreen(
     onNavigateBack: (() -> Unit)? = null,
     onRecallCalculation: (CalculationEntity) -> Unit,
     onSaveCalculation: (expression: String, result: String, title: String) -> Unit,
+    onDeleteHistoryItem: ((CalculationEntity) -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     val uiState by calculatorViewModel.uiState.collectAsStateWithLifecycle()
     val colors = LocalCalqColors.current
+    val tactile = LocalTactileFeedback.current
+    val view = LocalView.current
     val timeFormatter = remember { SimpleDateFormat("HH:mm", Locale.getDefault()) }
 
     val dateGroups = remember(uiState.persistedHistory) {
@@ -181,51 +187,62 @@ fun HistoryScreen(
             ) {
                 dateGroups.forEach { group ->
                     item(key = "header_${group.dateLabel}") {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .background(colors.surfaceContainerLow)
-                                .padding(horizontal = CalqSpacing.pageMargin, vertical = 10.dp),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Text(
-                                text = group.dateLabel.uppercase(),
-                                style = MaterialTheme.typography.labelMedium.copy(
-                                    fontWeight = FontWeight.SemiBold,
-                                    letterSpacing = 1.sp
-                                ),
-                                color = colors.onSurfaceVariant
-                            )
-                            Text(
-                                text = "${group.items.size}",
-                                style = CalqMonoTypography.monoSmall,
-                                color = colors.onSurfaceVariant
-                            )
+                        Column(modifier = Modifier.animateItem()) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .background(colors.surfaceContainerLow)
+                                    .padding(horizontal = CalqSpacing.pageMargin, vertical = 10.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = group.dateLabel.uppercase(),
+                                    style = MaterialTheme.typography.labelMedium.copy(
+                                        fontWeight = FontWeight.SemiBold,
+                                        letterSpacing = 1.sp
+                                    ),
+                                    color = colors.onSurfaceVariant
+                                )
+                                Text(
+                                    text = "${group.items.size}",
+                                    style = CalqMonoTypography.monoSmall,
+                                    color = colors.onSurfaceVariant
+                                )
+                            }
+                            HorizontalDivider(thickness = CalqSpacing.divider, color = colors.outlineVariant)
                         }
-                        HorizontalDivider(thickness = CalqSpacing.divider, color = colors.outlineVariant)
                     }
 
                     itemsIndexed(group.items, key = { _, item -> item.id }) { index, item ->
-                        HistoryRedesignedRow(
-                            item = item,
-                            numberFormat = uiState.numberFormat,
-                            timeText = timeFormatter.format(Date(item.timestamp)),
-                            onRecall = { onRecallCalculation(item) },
-                            onSave = {
-                                itemToBookmark = item
-                                bookmarkTitle = ""
-                            },
-                            onDelete = { calculatorViewModel.deleteHistoryItem(item.id) }
-                        )
-                        if (index < group.items.lastIndex) {
-                            HorizontalDivider(
-                                thickness = CalqSpacing.divider,
-                                color = colors.outlineVariant,
-                                modifier = Modifier.padding(horizontal = CalqSpacing.pageMargin)
+                        Column(modifier = Modifier.animateItem()) {
+                            HistoryRedesignedRow(
+                                item = item,
+                                numberFormat = uiState.numberFormat,
+                                timeText = timeFormatter.format(Date(item.timestamp)),
+                                onRecall = { onRecallCalculation(item) },
+                                onSave = {
+                                    itemToBookmark = item
+                                    bookmarkTitle = ""
+                                },
+                                onDelete = {
+                                    tactile?.performHaptic(view, HapticType.TICK)
+                                    if (onDeleteHistoryItem != null) {
+                                        onDeleteHistoryItem(item)
+                                    } else {
+                                        calculatorViewModel.deleteHistoryItem(item.id)
+                                    }
+                                }
                             )
-                        } else {
-                            HorizontalDivider(thickness = CalqSpacing.divider, color = colors.outlineVariant)
+                            if (index < group.items.lastIndex) {
+                                HorizontalDivider(
+                                    thickness = CalqSpacing.divider,
+                                    color = colors.outlineVariant,
+                                    modifier = Modifier.padding(horizontal = CalqSpacing.pageMargin)
+                                )
+                            } else {
+                                HorizontalDivider(thickness = CalqSpacing.divider, color = colors.outlineVariant)
+                            }
                         }
                     }
                 }

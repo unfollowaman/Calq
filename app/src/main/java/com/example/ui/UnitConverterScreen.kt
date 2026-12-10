@@ -1,5 +1,16 @@
 package com.example.ui
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -37,18 +48,29 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.audio.HapticType
+import com.example.audio.LocalTactileFeedback
 import com.example.math.ConversionCategory
 import com.example.math.ConversionResult
 import com.example.math.ConversionUnit
@@ -58,10 +80,12 @@ import com.example.math.UnitConverterEngine
 import com.example.ui.components.CalqChip
 import com.example.ui.components.CalqSectionTopBar
 import com.example.ui.theme.CalqMonoTypography
+import com.example.ui.theme.CalqMotion
 import com.example.ui.theme.CalqShapes
 import com.example.ui.theme.CalqSpacing
 import com.example.ui.theme.LocalCalqColors
 import com.example.ui.theme.calqScreenTextFieldColors
+import com.example.ui.theme.rememberReducedMotion
 import com.example.viewmodel.UnitConverterViewModel
 import java.math.BigDecimal
 
@@ -75,6 +99,37 @@ fun UnitConverterScreen(
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val colors = LocalCalqColors.current
+    val tactile = LocalTactileFeedback.current
+    val view = LocalView.current
+    val reducedMotion = rememberReducedMotion()
+
+    var lastHandledErrorEventId by rememberSaveable { mutableLongStateOf(uiState.errorEventId) }
+    var lastErrorMessage by remember { mutableStateOf(uiState.errorMessage.orEmpty()) }
+    if (uiState.errorMessage != null) {
+        lastErrorMessage = uiState.errorMessage!!
+    }
+
+    LaunchedEffect(uiState.errorEventId) {
+        if (uiState.errorEventId > lastHandledErrorEventId) {
+            lastHandledErrorEventId = uiState.errorEventId
+            tactile?.performHaptic(view, HapticType.REJECT)
+        }
+    }
+
+    var swapCount by remember { mutableIntStateOf(0) }
+    val swapRotation by animateFloatAsState(
+        targetValue = if (reducedMotion) 0f else swapCount * 180f,
+        animationSpec = tween(
+            durationMillis = if (reducedMotion) 0 else 200,
+            easing = FastOutSlowInEasing
+        ),
+        label = "converterSwapRotation"
+    )
+    val sourceBorderColor by animateColorAsState(
+        targetValue = if (uiState.errorMessage != null) colors.error else colors.outlineVariant,
+        animationSpec = tween(durationMillis = if (reducedMotion) 0 else CalqMotion.exitDurationMs),
+        label = "converterSourceBorder"
+    )
 
     val formattedOutput = remember(uiState.outputRaw, numberFormat) {
         if (uiState.outputRaw.isEmpty()) "—"
@@ -150,10 +205,7 @@ fun UnitConverterScreen(
                 Surface(
                     shape = CalqShapes.md,
                     color = colors.surfaceContainerLow,
-                    border = BorderStroke(
-                        CalqSpacing.divider,
-                        if (uiState.errorMessage != null) colors.error else colors.outlineVariant
-                    ),
+                    border = BorderStroke(CalqSpacing.divider, sourceBorderColor),
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Column(
@@ -234,12 +286,19 @@ fun UnitConverterScreen(
                                 .testTag("converter_input_field")
                         )
 
-                        if (uiState.errorMessage != null) {
+                        AnimatedVisibility(
+                            visible = uiState.errorMessage != null,
+                            enter = if (reducedMotion) EnterTransition.None
+                            else expandVertically(tween(180)) + fadeIn(tween(180)),
+                            exit = if (reducedMotion) ExitTransition.None
+                            else shrinkVertically(tween(140)) + fadeOut(tween(140))
+                        ) {
                             Surface(
                                 shape = CalqShapes.default,
                                 color = colors.errorContainer,
                                 modifier = Modifier
                                     .fillMaxWidth()
+                                    .semantics { liveRegion = LiveRegionMode.Polite }
                                     .testTag("converter_error_text")
                             ) {
                                 Row(
@@ -254,7 +313,7 @@ fun UnitConverterScreen(
                                         modifier = Modifier.size(18.dp)
                                     )
                                     Text(
-                                        text = uiState.errorMessage!!,
+                                        text = lastErrorMessage,
                                         style = MaterialTheme.typography.bodySmall,
                                         color = colors.onErrorContainer
                                     )
@@ -272,7 +331,11 @@ fun UnitConverterScreen(
                     contentAlignment = Alignment.Center
                 ) {
                     Surface(
-                        onClick = { viewModel.swapUnits() },
+                        onClick = {
+                            swapCount += 1
+                            tactile?.performHaptic(view, HapticType.TOGGLE)
+                            viewModel.swapUnits()
+                        },
                         shape = CalqShapes.full,
                         color = if (colors.isDark) colors.surfaceContainerLow else colors.surfaceContainerLowest,
                         border = BorderStroke(CalqSpacing.divider, colors.gridBorder),
@@ -285,7 +348,9 @@ fun UnitConverterScreen(
                                 imageVector = Icons.Default.SwapVert,
                                 contentDescription = "Swap Source and Target Units",
                                 tint = colors.onSurface,
-                                modifier = Modifier.size(22.dp)
+                                modifier = Modifier
+                                    .size(22.dp)
+                                    .graphicsLayer { rotationZ = swapRotation }
                             )
                         }
                     }

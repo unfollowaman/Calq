@@ -17,7 +17,8 @@ data class UnitConverterUiState(
     val targetUnit: ConversionUnit = UnitConverterEngine.defaultPair(ConversionCategory.LENGTH).second,
     val inputText: String = "1",
     val outputRaw: String = "",
-    val errorMessage: String? = null
+    val errorMessage: String? = null,
+    val errorEventId: Long = 0L
 )
 
 class UnitConverterViewModel : ViewModel() {
@@ -83,10 +84,16 @@ class UnitConverterViewModel : ViewModel() {
                 } else {
                     null
                 }
+                val nextErrorEventId = if (negErr != null && negErr != state.errorMessage) {
+                    state.errorEventId + 1L
+                } else {
+                    state.errorEventId
+                }
                 state.copy(
                     inputText = cleaned,
                     outputRaw = "",
-                    errorMessage = negErr
+                    errorMessage = negErr,
+                    errorEventId = nextErrorEventId
                 )
             }
             return
@@ -110,7 +117,17 @@ class UnitConverterViewModel : ViewModel() {
                 } else {
                     null
                 }
-                state.copy(inputText = next, outputRaw = "", errorMessage = negErr)
+                val nextErrorEventId = if (negErr != null && negErr != state.errorMessage) {
+                    state.errorEventId + 1L
+                } else {
+                    state.errorEventId
+                }
+                state.copy(
+                    inputText = next,
+                    outputRaw = "",
+                    errorMessage = negErr,
+                    errorEventId = nextErrorEventId
+                )
             } else {
                 recompute(state.copy(inputText = next))
             }
@@ -133,10 +150,18 @@ class UnitConverterViewModel : ViewModel() {
                 outputRaw = result.rawCanonical,
                 errorMessage = null
             )
-            is ConversionResult.Error -> state.copy(
-                outputRaw = "",
-                errorMessage = result.message
-            )
+            is ConversionResult.Error -> {
+                val nextErrorEventId = if (result.message != state.errorMessage) {
+                    state.errorEventId + 1L
+                } else {
+                    state.errorEventId
+                }
+                state.copy(
+                    outputRaw = "",
+                    errorMessage = result.message,
+                    errorEventId = nextErrorEventId
+                )
+            }
         }
     }
 }

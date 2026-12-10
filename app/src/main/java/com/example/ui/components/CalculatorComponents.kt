@@ -1,8 +1,14 @@
 package com.example.ui.components
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -62,6 +68,8 @@ import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
+import com.example.audio.HapticType
+import com.example.audio.LocalTactileFeedback
 import com.example.audio.SoundKeyType
 import com.example.audio.TactileFeedbackManager
 import com.example.ui.theme.CalqMonoTypography
@@ -70,6 +78,7 @@ import com.example.ui.theme.CalqShapes
 import com.example.ui.theme.CalqSpacing
 import com.example.ui.theme.LocalCalqColors
 import com.example.ui.theme.MulishFontFamily
+import com.example.ui.theme.rememberReducedMotion
 
 /**
  * Signature CALQ brand wordmark ("CAL" in onSurface + "Q" in Stitch accent).
@@ -218,6 +227,7 @@ fun CalqKeypadCell(
     icon: ImageVector? = null,
     contentDescriptionText: String = label,
     keyType: SoundKeyType = SoundKeyType.NUMBER,
+    hapticType: HapticType? = HapticType.KEY_PRESS,
     soundManager: TactileFeedbackManager? = null,
     testTag: String = "key_$label",
     modifier: Modifier = Modifier,
@@ -226,6 +236,7 @@ fun CalqKeypadCell(
     val interactionSource = remember { MutableInteractionSource() }
     val isPressed by interactionSource.collectIsPressedAsState()
     val view = LocalView.current
+    val tactile = soundManager ?: LocalTactileFeedback.current
 
     val animatedBg by animateColorAsState(
         targetValue = if (isPressed) pressedBackgroundColor else backgroundColor,
@@ -241,8 +252,10 @@ fun CalqKeypadCell(
                 indication = ripple(color = contentColor.copy(alpha = 0.14f)),
                 role = Role.Button
             ) {
-                soundManager?.playClickSound(keyType)
-                soundManager?.performHaptic(view)
+                tactile?.playClickSound(keyType)
+                if (hapticType != null) {
+                    tactile?.performHaptic(view, hapticType)
+                }
                 onClick()
             }
             .testTag(testTag)
@@ -286,6 +299,8 @@ fun CalqScientificKey(
     val interactionSource = remember { MutableInteractionSource() }
     val isPressed by interactionSource.collectIsPressedAsState()
     val view = LocalView.current
+    val tactile = soundManager ?: LocalTactileFeedback.current
+    val reducedMotion = rememberReducedMotion()
 
     val baseBg = if (isActive) colors.primary else colors.surfaceContainerLow
     val pressedBg = if (isActive) colors.primary.copy(alpha = 0.85f) else colors.surfaceContainerHigh
@@ -307,28 +322,40 @@ fun CalqScientificKey(
                 indication = ripple(color = contentColor.copy(alpha = 0.15f)),
                 role = Role.Button
             ) {
-                soundManager?.playClickSound(keyType)
-                soundManager?.performHaptic(view)
+                tactile?.playClickSound(keyType)
+                tactile?.performHaptic(view, HapticType.KEY_PRESS)
                 onClick()
             }
             .testTag(testTag)
             .semantics { contentDescription = contentDescriptionText },
         contentAlignment = Alignment.Center
     ) {
-        Text(
-            text = label,
-            style = CalqMonoTypography.scientificKey,
-            color = contentColor,
-            textAlign = TextAlign.Center,
-            maxLines = 1,
-            overflow = TextOverflow.Clip
-        )
+        AnimatedContent(
+            targetState = label,
+            transitionSpec = {
+                if (reducedMotion) {
+                    EnterTransition.None togetherWith ExitTransition.None
+                } else {
+                    fadeIn(tween(110)) togetherWith fadeOut(tween(90))
+                }
+            },
+            label = "sciKeyLabel"
+        ) { targetLabel ->
+            Text(
+                text = targetLabel,
+                style = CalqMonoTypography.scientificKey,
+                color = contentColor,
+                textAlign = TextAlign.Center,
+                maxLines = 1,
+                overflow = TextOverflow.Clip
+            )
+        }
     }
 }
 
 /**
  * Stitch selectable chip with >= 48dp touch target, 8dp corners, crisp 1dp border when unselected,
- * and solid primary fill when selected.
+ * smooth 150ms selection color transitions, and optional semantic TICK haptic on discrete selection.
  */
 @Composable
 fun CalqChip(
@@ -338,18 +365,41 @@ fun CalqChip(
     modifier: Modifier = Modifier,
     useMonospace: Boolean = false,
     compactHeight: Dp = 38.dp,
+    enableHaptic: Boolean = true,
     testTag: String? = null
 ) {
     val colors = LocalCalqColors.current
-    val bgColor = if (selected) colors.primary else colors.surfaceContainerLow
-    val fgColor = if (selected) colors.onPrimary else colors.onSurface
-    val borderColor = if (selected) colors.primary else colors.outlineVariant
+    val tactile = LocalTactileFeedback.current
+    val view = LocalView.current
+    val reducedMotion = rememberReducedMotion()
+    val duration = if (reducedMotion) 0 else CalqMotion.exitDurationMs
+
+    val bgColor by animateColorAsState(
+        targetValue = if (selected) colors.primary else colors.surfaceContainerLow,
+        animationSpec = tween(durationMillis = duration),
+        label = "chipBg"
+    )
+    val fgColor by animateColorAsState(
+        targetValue = if (selected) colors.onPrimary else colors.onSurface,
+        animationSpec = tween(durationMillis = duration),
+        label = "chipFg"
+    )
+    val borderColor by animateColorAsState(
+        targetValue = if (selected) colors.primary else colors.outlineVariant,
+        animationSpec = tween(durationMillis = duration),
+        label = "chipBorder"
+    )
 
     Box(
         modifier = modifier
             .defaultMinSize(minWidth = CalqSpacing.touchTarget, minHeight = CalqSpacing.touchTarget)
             .clip(CalqShapes.default)
-            .clickable(role = Role.Tab, onClick = onClick)
+            .clickable(role = Role.Tab) {
+                if (enableHaptic && !selected) {
+                    tactile?.performHaptic(view, HapticType.TICK)
+                }
+                onClick()
+            }
             .let { if (testTag != null) it.testTag(testTag) else it },
         contentAlignment = Alignment.Center
     ) {

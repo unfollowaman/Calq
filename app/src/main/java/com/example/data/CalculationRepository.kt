@@ -25,6 +25,20 @@ class CalculationRepository(
         calculationDao.deleteCalculationById(id)
     }
 
+    suspend fun restoreCalculation(entity: CalculationEntity): Long {
+        val id = calculationDao.insertCalculation(entity)
+        calculationDao.trimOldCalculations(retentionLimit)
+        return id
+    }
+
+    suspend fun restoreCalculations(entities: List<CalculationEntity>) {
+        if (entities.isEmpty()) return
+        entities.forEach { entity ->
+            calculationDao.insertCalculation(entity)
+        }
+        calculationDao.trimOldCalculations(retentionLimit)
+    }
+
     suspend fun clearHistory() {
         calculationDao.clearAllCalculations()
     }

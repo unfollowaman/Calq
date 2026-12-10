@@ -40,12 +40,15 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.audio.HapticType
+import com.example.audio.LocalTactileFeedback
 import com.example.data.SavedCalculationEntity
 import com.example.math.AngleUnit
 import com.example.math.MathEngine
@@ -75,10 +78,14 @@ fun SavedCalculationsScreen(
     onOpenMenu: () -> Unit,
     onNavigateBack: (() -> Unit)? = null,
     onRecallSaved: (SavedCalculationEntity) -> Unit,
+    onDeleteSavedItem: ((SavedCalculationEntity) -> Unit)? = null,
+    onShowMessage: ((String) -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     val savedList by viewModel.savedCalculations.collectAsStateWithLifecycle()
     val colors = LocalCalqColors.current
+    val tactile = LocalTactileFeedback.current
+    val view = LocalView.current
     val dateFormatter = remember { SimpleDateFormat("MMM dd, yyyy", Locale.getDefault()) }
 
     var editingItem by remember { mutableStateOf<SavedCalculationEntity?>(null) }
@@ -165,21 +172,33 @@ fun SavedCalculationsScreen(
                 contentPadding = PaddingValues(bottom = 24.dp)
             ) {
                 itemsIndexed(savedList, key = { _, item -> item.id }) { index, item ->
-                    SavedCalculationRow(
-                        item = item,
-                        numberFormat = numberFormat,
-                        dateLabel = dateFormatter.format(Date(item.timestamp)),
-                        onRecall = { onRecallSaved(item) },
-                        onEditTitle = {
-                            editingItem = item
-                            editTitleText = item.title
-                        },
-                        onDelete = { viewModel.deleteSavedCalculation(item.id) }
-                    )
-                    if (index < savedList.lastIndex) {
-                        HorizontalDivider(thickness = CalqSpacing.divider, color = colors.gridBorder)
-                    } else {
-                        HorizontalDivider(thickness = CalqSpacing.divider, color = colors.outlineVariant)
+                    Column(modifier = Modifier.animateItem()) {
+                        SavedCalculationRow(
+                            item = item,
+                            numberFormat = numberFormat,
+                            dateLabel = dateFormatter.format(Date(item.timestamp)),
+                            onRecall = {
+                                tactile?.performHaptic(view, HapticType.TICK)
+                                onRecallSaved(item)
+                            },
+                            onEditTitle = {
+                                editingItem = item
+                                editTitleText = item.title
+                            },
+                            onDelete = {
+                                tactile?.performHaptic(view, HapticType.TICK)
+                                if (onDeleteSavedItem != null) {
+                                    onDeleteSavedItem(item)
+                                } else {
+                                    viewModel.deleteSavedCalculation(item.id)
+                                }
+                            }
+                        )
+                        if (index < savedList.lastIndex) {
+                            HorizontalDivider(thickness = CalqSpacing.divider, color = colors.gridBorder)
+                        } else {
+                            HorizontalDivider(thickness = CalqSpacing.divider, color = colors.outlineVariant)
+                        }
                     }
                 }
             }
@@ -203,6 +222,8 @@ fun SavedCalculationsScreen(
                     text = "Save",
                     onClick = {
                         viewModel.updateTitle(item.id, editTitleText)
+                        tactile?.performHaptic(view, HapticType.CONFIRM)
+                        onShowMessage?.invoke("Title updated")
                         editingItem = null
                     },
                     testTag = "confirm_edit_title_button"
@@ -248,9 +269,12 @@ fun SavedCalculationsScreen(
                         when (val check = MathEngine.validateForSaving(newExpression, angleUnit)) {
                             is SaveValidationResult.Valid -> {
                                 viewModel.saveCalculation(check.expression, check.canonicalResult, newTitle)
+                                tactile?.performHaptic(view, HapticType.CONFIRM)
+                                onShowMessage?.invoke("Saved calculation")
                                 showCreateDialog = false
                             }
                             is SaveValidationResult.Invalid -> {
+                                tactile?.performHaptic(view, HapticType.REJECT)
                                 createError = check.reason
                             }
                         }

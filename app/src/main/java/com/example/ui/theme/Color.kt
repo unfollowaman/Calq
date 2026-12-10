@@ -115,8 +115,42 @@ object CalqShapes {
 
 object CalqMotion {
     const val pressDurationMs = 90
+    const val microDurationMs = 140
     const val enterDurationMs = 220
     const val exitDurationMs = 150
+}
+
+/**
+ * Returns true when Android system animations are disabled (e.g. "Remove animations" accessibility setting).
+ * Re-checks on lifecycle resume so toggling the system setting takes effect cleanly when returning to CALQ.
+ */
+@androidx.compose.runtime.Composable
+fun rememberReducedMotion(): Boolean {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
+    val readSetting: () -> Boolean = {
+        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O) {
+            !android.animation.ValueAnimator.areAnimatorsEnabled()
+        } else {
+            val scale = android.provider.Settings.Global.getFloat(
+                context.contentResolver,
+                android.provider.Settings.Global.ANIMATOR_DURATION_SCALE,
+                1f
+            )
+            scale == 0f
+        }
+    }
+    val reduced = androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(readSetting()) }
+    androidx.compose.runtime.DisposableEffect(lifecycleOwner, context) {
+        val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
+            if (event == androidx.lifecycle.Lifecycle.Event.ON_RESUME) {
+                reduced.value = readSetting()
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+    return reduced.value
 }
 
 // -----------------------------------------------------------------------------

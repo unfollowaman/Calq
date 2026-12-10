@@ -1,6 +1,17 @@
 package com.example.ui
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -10,7 +21,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -22,32 +32,40 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.MenuBook
 import androidx.compose.material.icons.filled.Bookmark
 import androidx.compose.material.icons.filled.Clear
 import androidx.compose.material.icons.filled.Search
-import androidx.compose.material.icons.automirrored.outlined.MenuBook
 import androidx.compose.material.icons.outlined.BookmarkBorder
+import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.ContentCopy
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Scaffold
-import androidx.compose.material3.SnackbarHost
-import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.AnnotatedString
@@ -55,19 +73,22 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.audio.HapticType
+import com.example.audio.LocalTactileFeedback
 import com.example.data.FormulaCategory
 import com.example.data.FormulaEntry
 import com.example.ui.components.CalqChip
 import com.example.ui.components.CalqEmptyState
-import com.example.ui.components.CalqOutlinedButton
-import com.example.ui.components.CalqPrimaryButton
 import com.example.ui.components.CalqSectionTopBar
 import com.example.ui.theme.CalqMonoTypography
+import com.example.ui.theme.CalqMotion
 import com.example.ui.theme.CalqShapes
 import com.example.ui.theme.CalqSpacing
 import com.example.ui.theme.LocalCalqColors
 import com.example.ui.theme.calqChassisTextFieldColors
+import com.example.ui.theme.rememberReducedMotion
 import com.example.viewmodel.FormulaLibraryViewModel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 @Composable
@@ -80,8 +101,11 @@ fun FormulaLibraryScreen(
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val colors = LocalCalqColors.current
     val clipboardManager = LocalClipboardManager.current
-    val snackbarHostState = remember { SnackbarHostState() }
-    val scope = rememberCoroutineScope()
+    val tactile = LocalTactileFeedback.current
+    val view = LocalView.current
+    val reducedMotion = rememberReducedMotion()
+    // Hoisted above AnimatedContent so returning from formula detail preserves exact scroll offset.
+    val listState = rememberLazyListState()
 
     val selectedFormula = uiState.selectedFormula
 
@@ -89,170 +113,227 @@ fun FormulaLibraryScreen(
         viewModel.closeFormulaDetail()
     }
 
-    Scaffold(
-        containerColor = colors.background,
-        snackbarHost = { SnackbarHost(snackbarHostState) },
-        contentWindowInsets = WindowInsets(0, 0, 0, 0),
+    Column(
         modifier = modifier
             .fillMaxSize()
+            .background(colors.background)
             .statusBarsPadding()
             .navigationBarsPadding()
             .testTag("formula_library_screen")
-    ) { innerPadding ->
-        if (selectedFormula != null) {
-            FormulaDetailContent(
-                formula = selectedFormula,
-                isBookmarked = selectedFormula.id in uiState.bookmarkedIds,
-                onBack = { viewModel.closeFormulaDetail() },
-                onToggleBookmark = { viewModel.toggleBookmark(selectedFormula.id) },
-                onCopy = {
-                    clipboardManager.setText(AnnotatedString(selectedFormula.expression))
-                    scope.launch {
-                        snackbarHostState.showSnackbar("Copied formula to clipboard")
+    ) {
+        AnimatedContent(
+            targetState = selectedFormula,
+            contentKey = { it?.id },
+            transitionSpec = {
+                if (reducedMotion) {
+                    EnterTransition.None togetherWith ExitTransition.None
+                } else if (targetState != null && initialState == null) {
+                    (fadeIn(tween(CalqMotion.enterDurationMs)) +
+                        slideInHorizontally(tween(CalqMotion.enterDurationMs)) { it / 16 }) togetherWith
+                        fadeOut(tween(CalqMotion.exitDurationMs))
+                } else if (targetState == null && initialState != null) {
+                    (fadeIn(tween(CalqMotion.enterDurationMs)) +
+                        slideInHorizontally(tween(CalqMotion.enterDurationMs)) { -it / 16 }) togetherWith
+                        (fadeOut(tween(CalqMotion.exitDurationMs)) +
+                            slideOutHorizontally(tween(CalqMotion.exitDurationMs)) { it / 16 })
+                } else {
+                    fadeIn(tween(CalqMotion.enterDurationMs)) togetherWith
+                        fadeOut(tween(CalqMotion.exitDurationMs))
+                }
+            },
+            label = "formulaListDetail",
+            modifier = Modifier.fillMaxSize()
+        ) { activeFormula ->
+            if (activeFormula != null) {
+                FormulaDetailContent(
+                    formula = activeFormula,
+                    isBookmarked = activeFormula.id in uiState.bookmarkedIds,
+                    reducedMotion = reducedMotion,
+                    onBack = { viewModel.closeFormulaDetail() },
+                    onToggleBookmark = { viewModel.toggleBookmark(activeFormula.id) },
+                    onCopy = {
+                        clipboardManager.setText(AnnotatedString(activeFormula.expression))
+                        tactile?.performHaptic(view, HapticType.CONFIRM)
                     }
-                },
-                modifier = Modifier.padding(innerPadding)
-            )
-        } else {
-            Column(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(innerPadding)
-            ) {
-                CalqSectionTopBar(
-                    title = "Formula Library",
+                )
+            } else {
+                FormulaListContent(
+                    uiState = uiState,
+                    listState = listState,
+                    reducedMotion = reducedMotion,
                     onOpenMenu = onOpenMenu,
                     onNavigateBack = onNavigateBack,
-                    strongDivider = true,
-                    actions = {
-                        IconButton(
-                            onClick = { viewModel.toggleBookmarkedOnly() },
-                            modifier = Modifier
-                                .size(CalqSpacing.touchTarget)
-                                .testTag("formula_bookmark_filter_button")
-                        ) {
-                            Icon(
-                                imageVector = if (uiState.showBookmarkedOnly) Icons.Default.Bookmark else Icons.Outlined.BookmarkBorder,
-                                contentDescription = if (uiState.showBookmarkedOnly) "Show all formulas" else "Show bookmarked only",
-                                tint = if (uiState.showBookmarkedOnly) colors.primary else colors.onSurface,
-                                modifier = Modifier.size(22.dp)
-                            )
-                        }
-                    }
+                    onToggleBookmarkedOnly = {
+                        tactile?.performHaptic(view, HapticType.TOGGLE)
+                        viewModel.toggleBookmarkedOnly()
+                    },
+                    onSearchQueryChanged = { viewModel.onSearchQueryChanged(it) },
+                    onSelectCategory = { viewModel.selectCategory(it) },
+                    onOpenDetail = { viewModel.openFormulaDetail(it) },
+                    onToggleBookmark = { viewModel.toggleBookmark(it) }
                 )
+            }
+        }
+    }
+}
 
-                // Stitch Search Field (12dp rounded, surfaceContainerLowest, 1dp outlineVariant)
-                OutlinedTextField(
-                    value = uiState.searchQuery,
-                    onValueChange = { viewModel.onSearchQueryChanged(it) },
-                    placeholder = {
-                        Text(
-                            text = "Search formulas by name or symbol...",
-                            style = MaterialTheme.typography.bodyMedium
-                        )
-                    },
-                    leadingIcon = {
-                        Icon(
-                            imageVector = Icons.Default.Search,
-                            contentDescription = "Search",
-                            tint = colors.onSurfaceVariant
-                        )
-                    },
-                    trailingIcon = {
-                        if (uiState.searchQuery.isNotEmpty()) {
-                            IconButton(
-                                onClick = { viewModel.onSearchQueryChanged("") },
-                                modifier = Modifier.size(CalqSpacing.touchTarget)
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Default.Clear,
-                                    contentDescription = "Clear search",
-                                    tint = colors.onSurfaceVariant
-                                )
-                            }
-                        }
-                    },
-                    singleLine = true,
-                    shape = CalqShapes.md,
-                    colors = calqChassisTextFieldColors(),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = CalqSpacing.pageMargin, vertical = 12.dp)
-                        .testTag("formula_search_input")
-                )
+@Composable
+private fun FormulaListContent(
+    uiState: com.example.viewmodel.FormulaLibraryUiState,
+    listState: LazyListState,
+    reducedMotion: Boolean,
+    onOpenMenu: () -> Unit,
+    onNavigateBack: (() -> Unit)?,
+    onToggleBookmarkedOnly: () -> Unit,
+    onSearchQueryChanged: (String) -> Unit,
+    onSelectCategory: (FormulaCategory?) -> Unit,
+    onOpenDetail: (FormulaEntry) -> Unit,
+    onToggleBookmark: (String) -> Unit
+) {
+    val colors = LocalCalqColors.current
+    val filterTint by animateColorAsState(
+        targetValue = if (uiState.showBookmarkedOnly) colors.primary else colors.onSurface,
+        animationSpec = tween(durationMillis = if (reducedMotion) 0 else CalqMotion.exitDurationMs),
+        label = "bookmarkFilterTint"
+    )
 
-                // Stitch Category Filter Chips (>= 48dp touch targets)
-                Row(
+    Column(modifier = Modifier.fillMaxSize()) {
+        CalqSectionTopBar(
+            title = "Formula Library",
+            onOpenMenu = onOpenMenu,
+            onNavigateBack = onNavigateBack,
+            strongDivider = true,
+            actions = {
+                IconButton(
+                    onClick = onToggleBookmarkedOnly,
                     modifier = Modifier
-                        .fillMaxWidth()
-                        .horizontalScroll(rememberScrollState())
-                        .padding(horizontal = CalqSpacing.pageMargin),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        .size(CalqSpacing.touchTarget)
+                        .testTag("formula_bookmark_filter_button")
                 ) {
-                    CalqChip(
-                        label = "All",
-                        selected = uiState.selectedCategory == null,
-                        testTag = "formula_category_ALL",
-                        onClick = { viewModel.selectCategory(null) }
+                    Icon(
+                        imageVector = if (uiState.showBookmarkedOnly) Icons.Default.Bookmark else Icons.Outlined.BookmarkBorder,
+                        contentDescription = if (uiState.showBookmarkedOnly) "Show all formulas" else "Show bookmarked only",
+                        tint = filterTint,
+                        modifier = Modifier.size(22.dp)
                     )
-                    FormulaCategory.entries.forEach { category ->
-                        CalqChip(
-                            label = category.displayName,
-                            selected = uiState.selectedCategory == category,
-                            testTag = "formula_category_${category.name}",
-                            onClick = { viewModel.selectCategory(category) }
+                }
+            }
+        )
+
+        // Stitch Search Field (12dp rounded, surfaceContainerLowest, 1dp outlineVariant)
+        OutlinedTextField(
+            value = uiState.searchQuery,
+            onValueChange = onSearchQueryChanged,
+            placeholder = {
+                Text(
+                    text = "Search formulas by name or symbol...",
+                    style = MaterialTheme.typography.bodyMedium
+                )
+            },
+            leadingIcon = {
+                Icon(
+                    imageVector = Icons.Default.Search,
+                    contentDescription = "Search",
+                    tint = colors.onSurfaceVariant
+                )
+            },
+            trailingIcon = {
+                if (uiState.searchQuery.isNotEmpty()) {
+                    IconButton(
+                        onClick = { onSearchQueryChanged("") },
+                        modifier = Modifier.size(CalqSpacing.touchTarget)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Clear,
+                            contentDescription = "Clear search",
+                            tint = colors.onSurfaceVariant
                         )
                     }
                 }
+            },
+            singleLine = true,
+            shape = CalqShapes.md,
+            colors = calqChassisTextFieldColors(),
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = CalqSpacing.pageMargin, vertical = 12.dp)
+                .testTag("formula_search_input")
+        )
 
-                Spacer(modifier = Modifier.height(8.dp))
-                HorizontalDivider(thickness = CalqSpacing.divider, color = colors.outlineVariant)
+        // Stitch Category Filter Chips (>= 48dp touch targets)
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState())
+                .padding(horizontal = CalqSpacing.pageMargin),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            CalqChip(
+                label = "All",
+                selected = uiState.selectedCategory == null,
+                testTag = "formula_category_ALL",
+                onClick = { onSelectCategory(null) }
+            )
+            FormulaCategory.entries.forEach { category ->
+                CalqChip(
+                    label = category.displayName,
+                    selected = uiState.selectedCategory == category,
+                    testTag = "formula_category_${category.name}",
+                    onClick = { onSelectCategory(category) }
+                )
+            }
+        }
 
-                if (uiState.filteredFormulas.isEmpty()) {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .weight(1f),
-                        verticalArrangement = Arrangement.Center,
-                        horizontalAlignment = Alignment.CenterHorizontally
-                    ) {
-                        CalqEmptyState(
-                            icon = Icons.AutoMirrored.Outlined.MenuBook,
-                            title = if (uiState.showBookmarkedOnly) "No bookmarked formulas" else "No matching formulas",
-                            subtitle = if (uiState.showBookmarkedOnly) {
-                                "Tap the bookmark icon on any formula to pin it for quick access."
-                            } else {
-                                "Try a different keyword or select another category."
-                            }
-                        )
+        Spacer(modifier = Modifier.height(8.dp))
+        HorizontalDivider(thickness = CalqSpacing.divider, color = colors.outlineVariant)
+
+        if (uiState.filteredFormulas.isEmpty()) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f),
+                verticalArrangement = Arrangement.Center,
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                CalqEmptyState(
+                    icon = Icons.AutoMirrored.Outlined.MenuBook,
+                    title = if (uiState.showBookmarkedOnly) "No bookmarked formulas" else "No matching formulas",
+                    subtitle = if (uiState.showBookmarkedOnly) {
+                        "Tap the bookmark icon on any formula to pin it for quick access."
+                    } else {
+                        "Try a different keyword or select another category."
                     }
-                } else {
-                    LazyColumn(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .weight(1f)
-                            .widthIn(max = 600.dp)
-                            .align(Alignment.CenterHorizontally)
-                            .testTag("formula_list"),
-                        contentPadding = PaddingValues(bottom = 24.dp)
-                    ) {
-                        itemsIndexed(uiState.filteredFormulas, key = { _, entry -> entry.id }) { index, entry ->
-                            val bookmarked = entry.id in uiState.bookmarkedIds
-                            FormulaListRow(
-                                entry = entry,
-                                isBookmarked = bookmarked,
-                                onClick = { viewModel.openFormulaDetail(entry) },
-                                onToggleBookmark = { viewModel.toggleBookmark(entry.id) }
+                )
+            }
+        } else {
+            LazyColumn(
+                state = listState,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f)
+                    .widthIn(max = 600.dp)
+                    .align(Alignment.CenterHorizontally)
+                    .testTag("formula_list"),
+                contentPadding = PaddingValues(bottom = 24.dp)
+            ) {
+                itemsIndexed(uiState.filteredFormulas, key = { _, entry -> entry.id }) { index, entry ->
+                    val bookmarked = entry.id in uiState.bookmarkedIds
+                    Column(modifier = Modifier.animateItem()) {
+                        FormulaListRow(
+                            entry = entry,
+                            isBookmarked = bookmarked,
+                            reducedMotion = reducedMotion,
+                            onClick = { onOpenDetail(entry) },
+                            onToggleBookmark = { onToggleBookmark(entry.id) }
+                        )
+                        if (index < uiState.filteredFormulas.lastIndex) {
+                            HorizontalDivider(
+                                thickness = CalqSpacing.divider,
+                                color = colors.outlineVariant,
+                                modifier = Modifier.padding(horizontal = CalqSpacing.pageMargin)
                             )
-                            if (index < uiState.filteredFormulas.lastIndex) {
-                                HorizontalDivider(
-                                    thickness = CalqSpacing.divider,
-                                    color = colors.outlineVariant,
-                                    modifier = Modifier.padding(horizontal = CalqSpacing.pageMargin)
-                                )
-                            } else {
-                                HorizontalDivider(thickness = CalqSpacing.divider, color = colors.outlineVariant)
-                            }
+                        } else {
+                            HorizontalDivider(thickness = CalqSpacing.divider, color = colors.outlineVariant)
                         }
                     }
                 }
@@ -265,10 +346,21 @@ fun FormulaLibraryScreen(
 private fun FormulaListRow(
     entry: FormulaEntry,
     isBookmarked: Boolean,
+    reducedMotion: Boolean,
     onClick: () -> Unit,
     onToggleBookmark: () -> Unit
 ) {
     val colors = LocalCalqColors.current
+    val tactile = LocalTactileFeedback.current
+    val view = LocalView.current
+    val scope = rememberCoroutineScope()
+    val bookmarkScale = remember { Animatable(1f) }
+    val bookmarkTint by animateColorAsState(
+        targetValue = if (isBookmarked) colors.primary else colors.onSurfaceVariant,
+        animationSpec = tween(durationMillis = if (reducedMotion) 0 else CalqMotion.exitDurationMs),
+        label = "formulaRowBookmarkTint"
+    )
+
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -303,7 +395,18 @@ private fun FormulaListRow(
         }
 
         IconButton(
-            onClick = onToggleBookmark,
+            onClick = {
+                val willBookmark = !isBookmarked
+                tactile?.performHaptic(view, HapticType.TOGGLE)
+                onToggleBookmark()
+                if (willBookmark && !reducedMotion) {
+                    scope.launch {
+                        bookmarkScale.snapTo(1f)
+                        bookmarkScale.animateTo(1.16f, tween(80))
+                        bookmarkScale.animateTo(1f, tween(110))
+                    }
+                }
+            },
             modifier = Modifier
                 .size(CalqSpacing.touchTarget)
                 .testTag("formula_bookmark_btn_${entry.id}")
@@ -311,8 +414,13 @@ private fun FormulaListRow(
             Icon(
                 imageVector = if (isBookmarked) Icons.Default.Bookmark else Icons.Outlined.BookmarkBorder,
                 contentDescription = if (isBookmarked) "Remove bookmark" else "Bookmark formula",
-                tint = if (isBookmarked) colors.primary else colors.onSurfaceVariant,
-                modifier = Modifier.size(20.dp)
+                tint = bookmarkTint,
+                modifier = Modifier
+                    .size(20.dp)
+                    .graphicsLayer {
+                        scaleX = bookmarkScale.value
+                        scaleY = bookmarkScale.value
+                    }
             )
         }
     }
@@ -322,12 +430,37 @@ private fun FormulaListRow(
 private fun FormulaDetailContent(
     formula: FormulaEntry,
     isBookmarked: Boolean,
+    reducedMotion: Boolean,
     onBack: () -> Unit,
     onToggleBookmark: () -> Unit,
     onCopy: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val colors = LocalCalqColors.current
+    val tactile = LocalTactileFeedback.current
+    val view = LocalView.current
+    val scope = rememberCoroutineScope()
+    var copied by remember(formula.id) { mutableStateOf(false) }
+    val bookmarkScale = remember(formula.id) { Animatable(1f) }
+    val duration = if (reducedMotion) 0 else CalqMotion.exitDurationMs
+
+    val bookmarkBorderColor by animateColorAsState(
+        targetValue = if (isBookmarked) colors.primary else colors.gridBorder,
+        animationSpec = tween(durationMillis = duration),
+        label = "detailBookmarkBorder"
+    )
+    val bookmarkContentColor by animateColorAsState(
+        targetValue = if (isBookmarked) colors.primary else colors.onSurface,
+        animationSpec = tween(durationMillis = duration),
+        label = "detailBookmarkContent"
+    )
+
+    LaunchedEffect(copied) {
+        if (copied) {
+            delay(1500)
+            copied = false
+        }
+    }
 
     Column(
         modifier = modifier
@@ -465,28 +598,99 @@ private fun FormulaDetailContent(
                 }
             }
 
-            // Action Row: Copy Formula + Bookmark
+            // Action Row: Copy Formula (inline Copy -> Copied confirmation) + Bookmark
             item {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    CalqPrimaryButton(
-                        text = "Copy formula",
-                        icon = Icons.Outlined.ContentCopy,
-                        onClick = onCopy,
-                        testTag = "formula_copy_button",
-                        modifier = Modifier.weight(1f)
-                    )
-                    CalqOutlinedButton(
-                        text = if (isBookmarked) "Saved" else "Bookmark",
-                        icon = if (isBookmarked) Icons.Default.Bookmark else Icons.Outlined.BookmarkBorder,
-                        onClick = onToggleBookmark,
-                        borderColor = if (isBookmarked) colors.primary else colors.gridBorder,
-                        contentColor = if (isBookmarked) colors.primary else colors.onSurface,
-                        testTag = "formula_detail_bookmark_button",
-                        modifier = Modifier.weight(1f)
-                    )
+                    Button(
+                        onClick = {
+                            onCopy()
+                            copied = true
+                        },
+                        shape = CalqShapes.default,
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = colors.primary,
+                            contentColor = colors.onPrimary
+                        ),
+                        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
+                        modifier = Modifier
+                            .weight(1f)
+                            .defaultMinSize(minHeight = CalqSpacing.touchTarget)
+                            .testTag("formula_copy_button")
+                    ) {
+                        AnimatedContent(
+                            targetState = copied,
+                            transitionSpec = {
+                                if (reducedMotion) {
+                                    EnterTransition.None togetherWith ExitTransition.None
+                                } else {
+                                    fadeIn(tween(CalqMotion.microDurationMs)) togetherWith
+                                        fadeOut(tween(CalqMotion.microDurationMs))
+                                }
+                            },
+                            label = "formulaCopyState"
+                        ) { isCopied ->
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Icon(
+                                    imageVector = if (isCopied) Icons.Outlined.Check else Icons.Outlined.ContentCopy,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text(
+                                    text = if (isCopied) "Copied" else "Copy formula",
+                                    style = MaterialTheme.typography.labelLarge,
+                                    fontWeight = FontWeight.SemiBold,
+                                    maxLines = 1
+                                )
+                            }
+                        }
+                    }
+
+                    OutlinedButton(
+                        onClick = {
+                            val willBookmark = !isBookmarked
+                            tactile?.performHaptic(view, HapticType.TOGGLE)
+                            onToggleBookmark()
+                            if (willBookmark && !reducedMotion) {
+                                scope.launch {
+                                    bookmarkScale.snapTo(1f)
+                                    bookmarkScale.animateTo(1.16f, tween(80))
+                                    bookmarkScale.animateTo(1f, tween(110))
+                                }
+                            }
+                        },
+                        shape = CalqShapes.default,
+                        border = BorderStroke(CalqSpacing.divider, bookmarkBorderColor),
+                        colors = ButtonDefaults.outlinedButtonColors(
+                            contentColor = bookmarkContentColor
+                        ),
+                        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
+                        modifier = Modifier
+                            .weight(1f)
+                            .defaultMinSize(minHeight = CalqSpacing.touchTarget)
+                            .testTag("formula_detail_bookmark_button")
+                    ) {
+                        Icon(
+                            imageVector = if (isBookmarked) Icons.Default.Bookmark else Icons.Outlined.BookmarkBorder,
+                            contentDescription = null,
+                            modifier = Modifier
+                                .size(18.dp)
+                                .graphicsLayer {
+                                    scaleX = bookmarkScale.value
+                                    scaleY = bookmarkScale.value
+                                }
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            text = if (isBookmarked) "Saved" else "Bookmark",
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1
+                        )
+                    }
                 }
             }
         }

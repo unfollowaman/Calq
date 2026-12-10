@@ -38,6 +38,8 @@ data class CalculatorUiState(
     val isNewCalculation: Boolean = true,
     val hasError: Boolean = false,
     val errorMessage: String? = null,
+    val evaluationEventId: Long = 0L,
+    val errorEventId: Long = 0L,
     val persistedHistory: List<CalculationEntity> = emptyList()
 ) {
     /** Presentation-only formatted display text; internal state always stays raw/unformatted. */
@@ -386,7 +388,8 @@ class CalculatorViewModel(
                     hasError = true,
                     errorMessage = result.errorMessage ?: "Error",
                     displayValue = "Error",
-                    liveResultPreview = null
+                    liveResultPreview = null,
+                    errorEventId = state.errorEventId + 1L
                 )
             } else {
                 repository?.let { repo ->
@@ -401,7 +404,8 @@ class CalculatorViewModel(
                     liveResultPreview = null,
                     isNewCalculation = true,
                     hasError = false,
-                    errorMessage = null
+                    errorMessage = null,
+                    evaluationEventId = state.evaluationEventId + 1L
                 )
             }
         }
@@ -551,6 +555,15 @@ class CalculatorViewModel(
         repository?.let { repo ->
             viewModelScope.launch {
                 repo.deleteCalculation(id)
+            }
+        }
+    }
+
+    fun restoreHistoryItems(items: List<CalculationEntity>) {
+        if (items.isEmpty()) return
+        repository?.let { repo ->
+            viewModelScope.launch {
+                repo.restoreCalculations(items)
             }
         }
     }

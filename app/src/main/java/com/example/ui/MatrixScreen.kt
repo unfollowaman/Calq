@@ -1,5 +1,16 @@
 package com.example.ui
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -22,14 +33,17 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.SwapVert
 import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.ContentCopy
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -37,38 +51,59 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.audio.HapticType
+import com.example.audio.LocalTactileFeedback
 import com.example.math.MatrixData
 import com.example.math.MatrixOperation
 import com.example.math.MatrixResult
 import com.example.math.NumberFormatStyle
 import com.example.math.NumberFormatter
 import com.example.ui.components.CalqChip
-import com.example.ui.components.CalqOutlinedButton
 import com.example.ui.components.CalqPrimaryButton
 import com.example.ui.components.CalqSectionTopBar
 import com.example.ui.theme.CalqMonoTypography
+import com.example.ui.theme.CalqMotion
 import com.example.ui.theme.CalqShapes
 import com.example.ui.theme.CalqSpacing
 import com.example.ui.theme.LocalCalqColors
 import com.example.ui.theme.calqScreenTextFieldColors
+import com.example.ui.theme.rememberReducedMotion
 import com.example.viewmodel.MatrixEditorState
 import com.example.viewmodel.MatrixViewModel
 import kotlinx.coroutines.delay
+
+private sealed interface FocusedMatrixField {
+    data class Cell(val isMatrixA: Boolean, val row: Int, val col: Int) : FocusedMatrixField
+    data object Scalar : FocusedMatrixField
+}
+
+private const val KEY_RESULT_CARD = "matrix_result_card"
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -81,7 +116,72 @@ fun MatrixScreen(
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val colors = LocalCalqColors.current
+    val tactile = LocalTactileFeedback.current
+    val view = LocalView.current
+    val focusManager = LocalFocusManager.current
+    val reducedMotion = rememberReducedMotion()
+    val listState = rememberLazyListState()
     val op = uiState.selectedOperation
+
+    var focusedField by remember { mutableStateOf<FocusedMatrixField?>(null) }
+    var swapCount by remember { mutableIntStateOf(0) }
+    val swapRotation by animateFloatAsState(
+        targetValue = if (reducedMotion) 0f else swapCount * 180f,
+        animationSpec = tween(durationMillis = 200, easing = FastOutSlowInEasing),
+        label = "matrixSwapRotation"
+    )
+
+    // Event-gated result reveal & haptic feedback (does not re-fire on rotation or recomposition)
+    var lastHandledComputeEventId by rememberSaveable { mutableLongStateOf(uiState.computeEventId) }
+    LaunchedEffect(uiState.computeEventId) {
+        val currentResult = uiState.result
+        if (uiState.computeEventId > lastHandledComputeEventId && currentResult != null) {
+            lastHandledComputeEventId = uiState.computeEventId
+            val haptic = if (currentResult is MatrixResult.Error) HapticType.REJECT else HapticType.CONFIRM
+            tactile?.performHaptic(view, haptic)
+
+            // Wait for the newly emitted result card to be measured in LazyColumn
+            withFrameNanos { }
+            val layoutInfo = listState.layoutInfo
+            val visibleResult = layoutInfo.visibleItemsInfo.firstOrNull { it.key == KEY_RESULT_CARD }
+            val isFullyVisible = visibleResult != null &&
+                visibleResult.offset >= 0 &&
+                (visibleResult.offset + visibleResult.size) <= layoutInfo.viewportEndOffset
+
+            if (!isFullyVisible && layoutInfo.totalItemsCount >= 2) {
+                val targetIndex = (layoutInfo.totalItemsCount - 2).coerceAtLeast(0)
+                if (reducedMotion) {
+                    listState.scrollToItem(targetIndex)
+                } else {
+                    listState.animateScrollToItem(targetIndex)
+                }
+            }
+        }
+    }
+
+    fun clearFocusIfInvalidForDimensions(isMatrixA: Boolean, newRows: Int, newCols: Int) {
+        val current = focusedField
+        if (current is FocusedMatrixField.Cell &&
+            current.isMatrixA == isMatrixA &&
+            (current.row >= newRows || current.col >= newCols)
+        ) {
+            focusManager.clearFocus()
+            focusedField = null
+        }
+    }
+
+    fun clearFocusIfInvalidForOperation(nextOp: MatrixOperation) {
+        val current = focusedField
+        val invalidated = when (current) {
+            is FocusedMatrixField.Cell -> !current.isMatrixA && !nextOp.requiresMatrixB
+            FocusedMatrixField.Scalar -> !nextOp.requiresScalar
+            null -> false
+        }
+        if (invalidated) {
+            focusManager.clearFocus()
+            focusedField = null
+        }
+    }
 
     val quickSquareSize = if (
         uiState.matrixA.rows == uiState.matrixA.cols &&
@@ -108,6 +208,7 @@ fun MatrixScreen(
         )
 
         LazyColumn(
+            state = listState,
             modifier = Modifier
                 .fillMaxWidth()
                 .weight(1f)
@@ -117,7 +218,7 @@ fun MatrixScreen(
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
             // Quick Square Preset Row (2x2, 3x3, 4x4) matching Stitch header controls
-            item {
+            item(key = "quick_size") {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
@@ -135,6 +236,8 @@ fun MatrixScreen(
                                 selected = quickSquareSize == n,
                                 useMonospace = true,
                                 onClick = {
+                                    clearFocusIfInvalidForDimensions(true, n, n)
+                                    clearFocusIfInvalidForDimensions(false, n, n)
                                     viewModel.setDimensions(true, n, n)
                                     viewModel.setDimensions(false, n, n)
                                 },
@@ -146,7 +249,7 @@ fun MatrixScreen(
             }
 
             // Stitch Operation Chips (FlowRow)
-            item {
+            item(key = "operation_selector") {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(
                         text = "Operation",
@@ -162,7 +265,10 @@ fun MatrixScreen(
                                 label = item.symbol,
                                 selected = op == item,
                                 useMonospace = true,
-                                onClick = { viewModel.selectOperation(item) },
+                                onClick = {
+                                    clearFocusIfInvalidForOperation(item)
+                                    viewModel.selectOperation(item)
+                                },
                                 testTag = "matrix_op_${item.name}"
                             )
                         }
@@ -170,31 +276,52 @@ fun MatrixScreen(
                 }
             }
 
-            item {
+            item(key = "top_divider") {
                 HorizontalDivider(thickness = CalqSpacing.divider, color = colors.outlineVariant)
             }
 
             // Matrix A Editor Card
-            item {
+            item(key = "matrix_a") {
                 MatrixEditorCard(
                     title = "Matrix A",
                     state = uiState.matrixA,
                     tagPrefix = "matrix_a",
-                    onChangeDimensions = { r, c -> viewModel.setDimensions(true, r, c) },
+                    reducedMotion = reducedMotion,
+                    onChangeDimensions = { r, c ->
+                        clearFocusIfInvalidForDimensions(true, r, c)
+                        viewModel.setDimensions(true, r, c)
+                    },
                     onCellChange = { r, c, v -> viewModel.updateCell(true, r, c, v) },
-                    onClear = { viewModel.clearMatrix(true) },
-                    onIdentity = { viewModel.setIdentity(true) }
+                    onCellFocusChanged = { r, c, focused ->
+                        if (focused) {
+                            focusedField = FocusedMatrixField.Cell(true, r, c)
+                        } else if (focusedField == FocusedMatrixField.Cell(true, r, c)) {
+                            focusedField = null
+                        }
+                    },
+                    onClear = {
+                        tactile?.performHaptic(view, HapticType.TICK)
+                        viewModel.clearMatrix(true)
+                    },
+                    onIdentity = {
+                        clearFocusIfInvalidForDimensions(true, uiState.matrixA.rows, uiState.matrixA.rows)
+                        tactile?.performHaptic(view, HapticType.TICK)
+                        viewModel.setIdentity(true)
+                    },
+                    modifier = Modifier.animateItem()
                 )
             }
 
             // Scalar k Editor Card
             if (op.requiresScalar) {
-                item {
+                item(key = "scalar_card") {
                     Surface(
                         shape = CalqShapes.md,
                         color = if (colors.isDark) colors.surfaceContainerLow else colors.surfaceContainerLowest,
                         border = BorderStroke(CalqSpacing.divider, colors.outlineVariant),
-                        modifier = Modifier.fillMaxWidth()
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .animateItem()
                     ) {
                         Row(
                             modifier = Modifier
@@ -221,6 +348,13 @@ fun MatrixScreen(
                                 colors = calqScreenTextFieldColors(),
                                 modifier = Modifier
                                     .weight(1f)
+                                    .onFocusChanged { focusState ->
+                                        if (focusState.isFocused) {
+                                            focusedField = FocusedMatrixField.Scalar
+                                        } else if (focusedField == FocusedMatrixField.Scalar) {
+                                            focusedField = null
+                                        }
+                                    }
                                     .testTag("matrix_scalar_input")
                             )
                         }
@@ -230,36 +364,82 @@ fun MatrixScreen(
 
             // Swap & Matrix B Card
             if (op.requiresMatrixB) {
-                item {
+                item(key = "swap_btn") {
                     Box(
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .animateItem(),
                         contentAlignment = Alignment.Center
                     ) {
-                        CalqOutlinedButton(
-                            text = "Swap A ↔ B",
-                            icon = Icons.Default.SwapVert,
-                            onClick = { viewModel.swapMatrices() },
-                            borderColor = colors.outlineVariant,
-                            testTag = "matrix_swap_button"
-                        )
+                        OutlinedButton(
+                            onClick = {
+                                swapCount += 1
+                                tactile?.performHaptic(view, HapticType.TOGGLE)
+                                viewModel.swapMatrices()
+                            },
+                            shape = CalqShapes.default,
+                            border = BorderStroke(CalqSpacing.divider, colors.outlineVariant),
+                            colors = ButtonDefaults.outlinedButtonColors(
+                                containerColor = colors.surfaceContainerLowest,
+                                contentColor = colors.onSurface
+                            ),
+                            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
+                            modifier = Modifier
+                                .defaultMinSize(minHeight = CalqSpacing.touchTarget)
+                                .testTag("matrix_swap_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.SwapVert,
+                                contentDescription = null,
+                                modifier = Modifier
+                                    .size(18.dp)
+                                    .graphicsLayer { rotationZ = swapRotation }
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(
+                                text = "Swap A ↔ B",
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = FontWeight.Medium,
+                                maxLines = 1
+                            )
+                        }
                     }
                 }
 
-                item {
+                item(key = "matrix_b") {
                     MatrixEditorCard(
                         title = "Matrix B",
                         state = uiState.matrixB,
                         tagPrefix = "matrix_b",
-                        onChangeDimensions = { r, c -> viewModel.setDimensions(false, r, c) },
+                        reducedMotion = reducedMotion,
+                        onChangeDimensions = { r, c ->
+                            clearFocusIfInvalidForDimensions(false, r, c)
+                            viewModel.setDimensions(false, r, c)
+                        },
                         onCellChange = { r, c, v -> viewModel.updateCell(false, r, c, v) },
-                        onClear = { viewModel.clearMatrix(false) },
-                        onIdentity = { viewModel.setIdentity(false) }
+                        onCellFocusChanged = { r, c, focused ->
+                            if (focused) {
+                                focusedField = FocusedMatrixField.Cell(false, r, c)
+                            } else if (focusedField == FocusedMatrixField.Cell(false, r, c)) {
+                                focusedField = null
+                            }
+                        },
+                        onClear = {
+                            tactile?.performHaptic(view, HapticType.TICK)
+                            viewModel.clearMatrix(false)
+                        },
+                        onIdentity = {
+                            clearFocusIfInvalidForDimensions(false, uiState.matrixB.rows, uiState.matrixB.rows)
+                            tactile?.performHaptic(view, HapticType.TICK)
+                            viewModel.setIdentity(false)
+                        },
+                        modifier = Modifier.animateItem()
                     )
                 }
             }
 
             // Primary Compute Action
-            item {
+            item(key = "compute_btn") {
                 CalqPrimaryButton(
                     text = "Compute  ${op.symbol}",
                     onClick = { viewModel.compute() },
@@ -267,21 +447,24 @@ fun MatrixScreen(
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(52.dp)
+                        .animateItem()
                 )
             }
 
             // Result Section
             uiState.result?.let { result ->
-                item {
+                item(key = KEY_RESULT_CARD) {
                     MatrixResultCard(
                         operation = op,
                         result = result,
-                        numberFormat = numberFormat
+                        numberFormat = numberFormat,
+                        reducedMotion = reducedMotion,
+                        modifier = Modifier.animateItem()
                     )
                 }
             }
 
-            item { Spacer(modifier = Modifier.height(12.dp)) }
+            item(key = "bottom_spacer") { Spacer(modifier = Modifier.height(12.dp)) }
         }
     }
 }
@@ -291,18 +474,24 @@ private fun MatrixEditorCard(
     title: String,
     state: MatrixEditorState,
     tagPrefix: String,
+    reducedMotion: Boolean,
     onChangeDimensions: (Int, Int) -> Unit,
     onCellChange: (Int, Int, String) -> Unit,
+    onCellFocusChanged: (Int, Int, Boolean) -> Unit,
     onClear: () -> Unit,
-    onIdentity: () -> Unit
+    onIdentity: () -> Unit,
+    modifier: Modifier = Modifier
 ) {
     val colors = LocalCalqColors.current
+    val resizeDuration = if (reducedMotion) 0 else CalqMotion.enterDurationMs
 
     Surface(
         shape = CalqShapes.md,
         color = if (colors.isDark) colors.surfaceContainerLow else colors.surfaceContainerLowest,
         border = BorderStroke(CalqSpacing.divider, colors.outlineVariant),
-        modifier = Modifier.fillMaxWidth()
+        modifier = modifier
+            .fillMaxWidth()
+            .animateContentSize(animationSpec = tween(durationMillis = resizeDuration))
     ) {
         Column(
             modifier = Modifier.padding(14.dp),
@@ -358,12 +547,14 @@ private fun MatrixEditorCard(
                     label = "Rows",
                     selected = state.rows,
                     tagPrefix = "${tagPrefix}_rows",
+                    reducedMotion = reducedMotion,
                     onSelect = { onChangeDimensions(it, state.cols) }
                 )
                 DimensionPicker(
                     label = "Cols",
                     selected = state.cols,
                     tagPrefix = "${tagPrefix}_cols",
+                    reducedMotion = reducedMotion,
                     onSelect = { onChangeDimensions(state.rows, it) }
                 )
             }
@@ -389,6 +580,9 @@ private fun MatrixEditorCard(
                                 colors = calqScreenTextFieldColors(),
                                 modifier = Modifier
                                     .weight(1f)
+                                    .onFocusChanged { focusState ->
+                                        onCellFocusChanged(r, c, focusState.isFocused)
+                                    }
                                     .testTag("${tagPrefix}_cell_${r}_${c}")
                             )
                         }
@@ -404,9 +598,14 @@ private fun DimensionPicker(
     label: String,
     selected: Int,
     tagPrefix: String,
+    reducedMotion: Boolean,
     onSelect: (Int) -> Unit
 ) {
     val colors = LocalCalqColors.current
+    val tactile = LocalTactileFeedback.current
+    val view = LocalView.current
+    val duration = if (reducedMotion) 0 else CalqMotion.exitDurationMs
+
     Row(
         modifier = Modifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically,
@@ -420,28 +619,46 @@ private fun DimensionPicker(
         )
         (MatrixData.MIN_SIZE..MatrixData.MAX_SIZE).forEach { size ->
             val active = selected == size
+            val chipBg by animateColorAsState(
+                targetValue = if (active) colors.onSurface else colors.surfaceContainerLow,
+                animationSpec = tween(duration),
+                label = "dimBg"
+            )
+            val chipBorder by animateColorAsState(
+                targetValue = if (active) colors.onSurface else colors.outlineVariant,
+                animationSpec = tween(duration),
+                label = "dimBorder"
+            )
+            val chipFg by animateColorAsState(
+                targetValue = if (active) colors.surfaceContainerLowest else colors.onSurface,
+                animationSpec = tween(duration),
+                label = "dimFg"
+            )
+
             Box(
                 modifier = Modifier
                     .size(CalqSpacing.touchTarget)
                     .clip(CalqShapes.default)
-                    .clickable(role = Role.RadioButton) { onSelect(size) }
+                    .clickable(role = Role.RadioButton) {
+                        if (!active) {
+                            tactile?.performHaptic(view, HapticType.TICK)
+                        }
+                        onSelect(size)
+                    }
                     .testTag("${tagPrefix}_$size"),
                 contentAlignment = Alignment.Center
             ) {
                 Surface(
                     shape = CalqShapes.default,
-                    color = if (active) colors.onSurface else colors.surfaceContainerLow,
-                    border = BorderStroke(
-                        CalqSpacing.divider,
-                        if (active) colors.onSurface else colors.outlineVariant
-                    ),
+                    color = chipBg,
+                    border = BorderStroke(CalqSpacing.divider, chipBorder),
                     modifier = Modifier.size(36.dp)
                 ) {
                     Box(contentAlignment = Alignment.Center) {
                         Text(
                             text = size.toString(),
                             style = CalqMonoTypography.monoMedium.copy(fontWeight = FontWeight.Medium),
-                            color = if (active) colors.surfaceContainerLowest else colors.onSurface
+                            color = chipFg
                         )
                     }
                 }
@@ -454,10 +671,14 @@ private fun DimensionPicker(
 private fun MatrixResultCard(
     operation: MatrixOperation,
     result: MatrixResult,
-    numberFormat: NumberFormatStyle
+    numberFormat: NumberFormatStyle,
+    reducedMotion: Boolean,
+    modifier: Modifier = Modifier
 ) {
     val colors = LocalCalqColors.current
     val clipboard = LocalClipboardManager.current
+    val tactile = LocalTactileFeedback.current
+    val view = LocalView.current
     var copied by remember(result) { mutableStateOf(false) }
 
     LaunchedEffect(copied) {
@@ -481,8 +702,9 @@ private fun MatrixResultCard(
     }
 
     Column(
-        modifier = Modifier
+        modifier = modifier
             .fillMaxWidth()
+            .semantics { liveRegion = LiveRegionMode.Polite }
             .testTag("matrix_result_card"),
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
@@ -500,24 +722,40 @@ private fun MatrixResultCard(
                 TextButton(
                     onClick = {
                         clipboard.setText(AnnotatedString(copyableText))
+                        tactile?.performHaptic(view, HapticType.CONFIRM)
                         copied = true
                     },
                     modifier = Modifier
                         .defaultMinSize(minHeight = CalqSpacing.touchTarget)
                         .testTag("matrix_copy_result_button")
                 ) {
-                    Icon(
-                        imageVector = if (copied) Icons.Outlined.Check else Icons.Outlined.ContentCopy,
-                        contentDescription = "Copy Result",
-                        tint = if (copied) colors.tertiary else colors.onSurface,
-                        modifier = Modifier.size(16.dp)
-                    )
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text(
-                        text = if (copied) "Copied" else "Copy",
-                        style = MaterialTheme.typography.labelLarge,
-                        color = if (copied) colors.tertiary else colors.onSurface
-                    )
+                    AnimatedContent(
+                        targetState = copied,
+                        transitionSpec = {
+                            if (reducedMotion) {
+                                EnterTransition.None togetherWith ExitTransition.None
+                            } else {
+                                fadeIn(tween(CalqMotion.microDurationMs)) togetherWith
+                                    fadeOut(tween(CalqMotion.microDurationMs))
+                            }
+                        },
+                        label = "matrixCopyState"
+                    ) { isCopied ->
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Icon(
+                                imageVector = if (isCopied) Icons.Outlined.Check else Icons.Outlined.ContentCopy,
+                                contentDescription = "Copy Result",
+                                tint = if (isCopied) colors.tertiary else colors.onSurface,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(
+                                text = if (isCopied) "Copied" else "Copy",
+                                style = MaterialTheme.typography.labelLarge,
+                                color = if (isCopied) colors.tertiary else colors.onSurface
+                            )
+                        }
+                    }
                 }
             }
         }
@@ -584,3 +822,4 @@ private fun MatrixResultCard(
         }
     }
 }
+

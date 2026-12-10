@@ -1,6 +1,13 @@
 package com.example.ui
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -28,12 +35,15 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalDrawerSheet
 import androidx.compose.material3.ModalNavigationDrawer
+import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberDrawerState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -43,6 +53,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
@@ -54,19 +65,26 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import com.example.BuildConfig
+import com.example.audio.HapticType
+import com.example.audio.LocalTactileFeedback
 import com.example.audio.TactileFeedbackManager
+import com.example.data.CalculationEntity
+import com.example.data.SavedCalculationEntity
 import com.example.navigation.CalqRoutes
 import com.example.navigation.DrawerDestination
 import com.example.ui.components.CalqWordmark
 import com.example.ui.theme.CalqMonoTypography
+import com.example.ui.theme.CalqMotion
 import com.example.ui.theme.CalqShapes
 import com.example.ui.theme.CalqSpacing
 import com.example.ui.theme.LocalCalqColors
+import com.example.ui.theme.rememberReducedMotion
 import com.example.viewmodel.CalculatorMode
 import com.example.viewmodel.CalculatorViewModel
 import com.example.viewmodel.FormulaLibraryViewModel
 import com.example.viewmodel.GraphingViewModel
 import com.example.viewmodel.MatrixViewModel
+import com.example.viewmodel.PendingUndoBatch
 import com.example.viewmodel.SavedCalculationsViewModel
 import com.example.viewmodel.SettingsViewModel
 import com.example.viewmodel.UnitConverterViewModel
@@ -84,10 +102,15 @@ fun CalqAppShell(
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
+    val view = LocalView.current
+    val reducedMotion = rememberReducedMotion()
     val navController = rememberNavController()
     val drawerState = rememberDrawerState(initialValue = DrawerValue.Closed)
     val scope = rememberCoroutineScope()
     val snackbarHostState = remember { SnackbarHostState() }
+
+    val historyUndoBatch = remember { PendingUndoBatch<CalculationEntity, Long> { it.id } }
+    val savedUndoBatch = remember { PendingUndoBatch<SavedCalculationEntity, Long> { it.id } }
 
     val prefs by settingsViewModel.preferences.collectAsStateWithLifecycle()
     val calcState by calculatorViewModel.uiState.collectAsStateWithLifecycle()
@@ -110,6 +133,77 @@ fun CalqAppShell(
 
     val closeDrawer: () -> Unit = {
         scope.launch { drawerState.close() }
+    }
+
+    val showStatusSnackbar: (String) -> Unit = { message ->
+        scope.launch {
+            snackbarHostState.currentSnackbarData?.dismiss()
+            snackbarHostState.showSnackbar(
+                message = message,
+                duration = SnackbarDuration.Short
+            )
+        }
+    }
+
+    val onDeleteHistoryWithUndo: (CalculationEntity) -> Unit = { item ->
+        calculatorViewModel.deleteHistoryItem(item.id)
+        val snapshot = historyUndoBatch.recordDeletion(item)
+        scope.launch {
+            snackbarHostState.currentSnackbarData?.dismiss()
+            val message = if (snapshot.count == 1) {
+                "Entry deleted"
+            } else {
+                "${snapshot.count} entries deleted"
+            }
+            val result = snackbarHostState.showSnackbar(
+                message = message,
+                actionLabel = "Undo",
+                duration = SnackbarDuration.Short
+            )
+            when (result) {
+                SnackbarResult.ActionPerformed -> {
+                    val toRestore = historyUndoBatch.consumeForUndo()
+                    if (toRestore.isNotEmpty()) {
+                        calculatorViewModel.restoreHistoryItems(toRestore)
+                        soundManager.performHaptic(view, HapticType.CONFIRM)
+                    }
+                }
+                SnackbarResult.Dismissed -> {
+                    historyUndoBatch.expireIfVersionMatches(snapshot.version)
+                }
+            }
+        }
+    }
+
+    val onDeleteSavedWithUndo: (SavedCalculationEntity) -> Unit = { item ->
+        savedCalculationsViewModel.deleteSavedCalculation(item.id)
+        val snapshot = savedUndoBatch.recordDeletion(item)
+        scope.launch {
+            snackbarHostState.currentSnackbarData?.dismiss()
+            val message = if (snapshot.count == 1) {
+                val label = item.title.trim()
+                if (label.isNotEmpty()) "Removed \"$label\"" else "Removed saved calculation"
+            } else {
+                "Removed ${snapshot.count} saved calculations"
+            }
+            val result = snackbarHostState.showSnackbar(
+                message = message,
+                actionLabel = "Undo",
+                duration = SnackbarDuration.Short
+            )
+            when (result) {
+                SnackbarResult.ActionPerformed -> {
+                    val toRestore = savedUndoBatch.consumeForUndo()
+                    if (toRestore.isNotEmpty()) {
+                        savedCalculationsViewModel.restoreSavedCalculations(toRestore)
+                        soundManager.performHaptic(view, HapticType.CONFIRM)
+                    }
+                }
+                SnackbarResult.Dismissed -> {
+                    savedUndoBatch.expireIfVersionMatches(snapshot.version)
+                }
+            }
+        }
     }
 
     fun navigateToTopLevel(route: String) {
@@ -137,163 +231,196 @@ fun CalqAppShell(
         scope.launch { drawerState.close() }
     }
 
-    ModalNavigationDrawer(
-        drawerState = drawerState,
-        gesturesEnabled = currentRoute != CalqRoutes.GRAPHING,
-        drawerContent = {
-            CalqNavigationDrawerSheet(
-                activeDestination = activeDestination,
-                onSelectDestination = { dest -> navigateToTopLevel(dest.route) },
-                onClose = closeDrawer
-            )
-        },
-        modifier = modifier.fillMaxSize()
-    ) {
-        Box(modifier = Modifier.fillMaxSize()) {
-            NavHost(
-                navController = navController,
-                startDestination = CalqRoutes.CALCULATOR,
-                modifier = Modifier.fillMaxSize()
-            ) {
-                composable(CalqRoutes.CALCULATOR) {
-                    CalculatorScreen(
-                        viewModel = calculatorViewModel,
-                        soundManager = soundManager,
-                        onOpenMenu = openDrawer,
-                        onSaveCalculation = { expr, res, title ->
-                            savedCalculationsViewModel.saveCalculation(expr, res, title)
-                            scope.launch {
-                                snackbarHostState.showSnackbar("Saved calculation")
-                            }
-                        },
-                        onNavigateToGraphing = {
-                            navController.navigate(CalqRoutes.GRAPHING) {
-                                launchSingleTop = true
-                            }
-                        },
-                        onNavigateToMatrix = {
-                            navController.navigate(CalqRoutes.MATRIX) {
-                                launchSingleTop = true
-                            }
+    CompositionLocalProvider(LocalTactileFeedback provides soundManager) {
+        ModalNavigationDrawer(
+            drawerState = drawerState,
+            gesturesEnabled = currentRoute != CalqRoutes.GRAPHING,
+            drawerContent = {
+                CalqNavigationDrawerSheet(
+                    activeDestination = activeDestination,
+                    onSelectDestination = { dest -> navigateToTopLevel(dest.route) },
+                    onClose = closeDrawer
+                )
+            },
+            modifier = modifier.fillMaxSize()
+        ) {
+            Box(modifier = Modifier.fillMaxSize()) {
+                NavHost(
+                    navController = navController,
+                    startDestination = CalqRoutes.CALCULATOR,
+                    enterTransition = {
+                        if (reducedMotion) {
+                            EnterTransition.None
+                        } else {
+                            fadeIn(tween(CalqMotion.enterDurationMs)) +
+                                slideInHorizontally(tween(CalqMotion.enterDurationMs)) { it / 28 }
                         }
-                    )
-                }
-
-                composable(CalqRoutes.MODES) {
-                    ModesScreen(
-                        currentCalculatorMode = calcState.mode,
-                        onOpenMenu = openDrawer,
-                        onNavigateBack = navigateBackToPrevious,
-                        onSelectStandard = {
-                            calculatorViewModel.setMode(CalculatorMode.STANDARD)
-                            navigateToTopLevel(CalqRoutes.CALCULATOR)
-                        },
-                        onSelectScientific = {
-                            calculatorViewModel.setMode(CalculatorMode.SCIENTIFIC)
-                            navigateToTopLevel(CalqRoutes.CALCULATOR)
-                        },
-                        onSelectGraphing = {
-                            navController.navigate(CalqRoutes.GRAPHING) {
-                                launchSingleTop = true
-                            }
-                        },
-                        onSelectMatrix = {
-                            navController.navigate(CalqRoutes.MATRIX) {
-                                launchSingleTop = true
-                            }
+                    },
+                    exitTransition = {
+                        if (reducedMotion) {
+                            ExitTransition.None
+                        } else {
+                            fadeOut(tween(CalqMotion.exitDurationMs))
                         }
-                    )
-                }
-
-                composable(CalqRoutes.HISTORY) {
-                    HistoryScreen(
-                        calculatorViewModel = calculatorViewModel,
-                        onOpenMenu = openDrawer,
-                        onNavigateBack = navigateBackToPrevious,
-                        onRecallCalculation = { entity ->
-                            calculatorViewModel.recallCalculation(entity)
-                            navigateToTopLevel(CalqRoutes.CALCULATOR)
-                        },
-                        onSaveCalculation = { expr, res, title ->
-                            savedCalculationsViewModel.saveCalculation(expr, res, title)
-                            scope.launch {
-                                snackbarHostState.showSnackbar("Saved calculation")
+                    },
+                    popEnterTransition = {
+                        if (reducedMotion) {
+                            EnterTransition.None
+                        } else {
+                            fadeIn(tween(CalqMotion.enterDurationMs))
+                        }
+                    },
+                    popExitTransition = {
+                        if (reducedMotion) {
+                            ExitTransition.None
+                        } else {
+                            fadeOut(tween(CalqMotion.exitDurationMs)) +
+                                slideOutHorizontally(tween(CalqMotion.exitDurationMs)) { it / 28 }
+                        }
+                    },
+                    modifier = Modifier.fillMaxSize()
+                ) {
+                    composable(CalqRoutes.CALCULATOR) {
+                        CalculatorScreen(
+                            viewModel = calculatorViewModel,
+                            soundManager = soundManager,
+                            onOpenMenu = openDrawer,
+                            onSaveCalculation = { expr, res, title ->
+                                savedCalculationsViewModel.saveCalculation(expr, res, title)
+                                soundManager.performHaptic(view, HapticType.CONFIRM)
+                                showStatusSnackbar("Saved calculation")
+                            },
+                            onNavigateToGraphing = {
+                                navController.navigate(CalqRoutes.GRAPHING) {
+                                    launchSingleTop = true
+                                }
+                            },
+                            onNavigateToMatrix = {
+                                navController.navigate(CalqRoutes.MATRIX) {
+                                    launchSingleTop = true
+                                }
                             }
-                        }
-                    )
+                        )
+                    }
+
+                    composable(CalqRoutes.MODES) {
+                        ModesScreen(
+                            currentCalculatorMode = calcState.mode,
+                            onOpenMenu = openDrawer,
+                            onNavigateBack = navigateBackToPrevious,
+                            onSelectStandard = {
+                                calculatorViewModel.setMode(CalculatorMode.STANDARD)
+                                navigateToTopLevel(CalqRoutes.CALCULATOR)
+                            },
+                            onSelectScientific = {
+                                calculatorViewModel.setMode(CalculatorMode.SCIENTIFIC)
+                                navigateToTopLevel(CalqRoutes.CALCULATOR)
+                            },
+                            onSelectGraphing = {
+                                navController.navigate(CalqRoutes.GRAPHING) {
+                                    launchSingleTop = true
+                                }
+                            },
+                            onSelectMatrix = {
+                                navController.navigate(CalqRoutes.MATRIX) {
+                                    launchSingleTop = true
+                                }
+                            }
+                        )
+                    }
+
+                    composable(CalqRoutes.HISTORY) {
+                        HistoryScreen(
+                            calculatorViewModel = calculatorViewModel,
+                            onOpenMenu = openDrawer,
+                            onNavigateBack = navigateBackToPrevious,
+                            onRecallCalculation = { entity ->
+                                calculatorViewModel.recallCalculation(entity)
+                                navigateToTopLevel(CalqRoutes.CALCULATOR)
+                            },
+                            onSaveCalculation = { expr, res, title ->
+                                savedCalculationsViewModel.saveCalculation(expr, res, title)
+                                soundManager.performHaptic(view, HapticType.CONFIRM)
+                                showStatusSnackbar("Saved calculation")
+                            },
+                            onDeleteHistoryItem = onDeleteHistoryWithUndo
+                        )
+                    }
+
+                    composable(CalqRoutes.CONVERSIONS) {
+                        UnitConverterScreen(
+                            viewModel = unitConverterViewModel,
+                            numberFormat = prefs.numberFormat,
+                            onOpenMenu = openDrawer,
+                            onNavigateBack = navigateBackToPrevious
+                        )
+                    }
+
+                    composable(CalqRoutes.SAVED) {
+                        SavedCalculationsScreen(
+                            viewModel = savedCalculationsViewModel,
+                            numberFormat = prefs.numberFormat,
+                            angleUnit = prefs.angleUnit,
+                            onOpenMenu = openDrawer,
+                            onNavigateBack = navigateBackToPrevious,
+                            onRecallSaved = { saved ->
+                                calculatorViewModel.recallSavedCalculation(saved)
+                                navigateToTopLevel(CalqRoutes.CALCULATOR)
+                            },
+                            onDeleteSavedItem = onDeleteSavedWithUndo,
+                            onShowMessage = showStatusSnackbar
+                        )
+                    }
+
+                    composable(CalqRoutes.FORMULA_LIBRARY) {
+                        FormulaLibraryScreen(
+                            viewModel = formulaLibraryViewModel,
+                            onOpenMenu = openDrawer,
+                            onNavigateBack = navigateBackToPrevious
+                        )
+                    }
+
+                    composable(CalqRoutes.SETTINGS) {
+                        SettingsScreen(
+                            viewModel = settingsViewModel,
+                            onOpenMenu = openDrawer,
+                            onNavigateBack = navigateBackToPrevious
+                        )
+                    }
+
+                    composable(CalqRoutes.ABOUT) {
+                        AboutScreen(
+                            onOpenMenu = openDrawer,
+                            onNavigateBack = navigateBackToPrevious
+                        )
+                    }
+
+                    composable(CalqRoutes.GRAPHING) {
+                        GraphingScreen(
+                            viewModel = graphingViewModel,
+                            onOpenMenu = openDrawer,
+                            onNavigateBack = navigateBackToPrevious
+                        )
+                    }
+
+                    composable(CalqRoutes.MATRIX) {
+                        MatrixScreen(
+                            viewModel = matrixViewModel,
+                            numberFormat = prefs.numberFormat,
+                            onOpenMenu = openDrawer,
+                            onNavigateBack = navigateBackToPrevious
+                        )
+                    }
                 }
 
-                composable(CalqRoutes.CONVERSIONS) {
-                    UnitConverterScreen(
-                        viewModel = unitConverterViewModel,
-                        numberFormat = prefs.numberFormat,
-                        onOpenMenu = openDrawer,
-                        onNavigateBack = navigateBackToPrevious
-                    )
-                }
-
-                composable(CalqRoutes.SAVED) {
-                    SavedCalculationsScreen(
-                        viewModel = savedCalculationsViewModel,
-                        numberFormat = prefs.numberFormat,
-                        angleUnit = prefs.angleUnit,
-                        onOpenMenu = openDrawer,
-                        onNavigateBack = navigateBackToPrevious,
-                        onRecallSaved = { saved ->
-                            calculatorViewModel.recallSavedCalculation(saved)
-                            navigateToTopLevel(CalqRoutes.CALCULATOR)
-                        }
-                    )
-                }
-
-                composable(CalqRoutes.FORMULA_LIBRARY) {
-                    FormulaLibraryScreen(
-                        viewModel = formulaLibraryViewModel,
-                        onOpenMenu = openDrawer,
-                        onNavigateBack = navigateBackToPrevious
-                    )
-                }
-
-                composable(CalqRoutes.SETTINGS) {
-                    SettingsScreen(
-                        viewModel = settingsViewModel,
-                        onOpenMenu = openDrawer,
-                        onNavigateBack = navigateBackToPrevious
-                    )
-                }
-
-                composable(CalqRoutes.ABOUT) {
-                    AboutScreen(
-                        onOpenMenu = openDrawer,
-                        onNavigateBack = navigateBackToPrevious
-                    )
-                }
-
-                composable(CalqRoutes.GRAPHING) {
-                    GraphingScreen(
-                        viewModel = graphingViewModel,
-                        onOpenMenu = openDrawer,
-                        onNavigateBack = navigateBackToPrevious
-                    )
-                }
-
-                composable(CalqRoutes.MATRIX) {
-                    MatrixScreen(
-                        viewModel = matrixViewModel,
-                        numberFormat = prefs.numberFormat,
-                        onOpenMenu = openDrawer,
-                        onNavigateBack = navigateBackToPrevious
-                    )
-                }
+                SnackbarHost(
+                    hostState = snackbarHostState,
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .navigationBarsPadding()
+                        .padding(16.dp)
+                )
             }
-
-            SnackbarHost(
-                hostState = snackbarHostState,
-                modifier = Modifier
-                    .align(Alignment.BottomCenter)
-                    .navigationBarsPadding()
-                    .padding(16.dp)
-            )
         }
     }
 }
