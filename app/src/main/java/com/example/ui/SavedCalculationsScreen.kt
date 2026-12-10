@@ -2,25 +2,49 @@ package com.example.ui
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.Delete
-import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.Bookmark
 import androidx.compose.material.icons.outlined.BookmarkBorder
-import androidx.compose.material3.*
-import androidx.compose.runtime.*
+import androidx.compose.material.icons.outlined.DeleteOutline
+import androidx.compose.material.icons.outlined.Edit
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.data.SavedCalculationEntity
 import com.example.math.AngleUnit
@@ -28,9 +52,14 @@ import com.example.math.MathEngine
 import com.example.math.NumberFormatStyle
 import com.example.math.NumberFormatter
 import com.example.math.SaveValidationResult
+import com.example.ui.components.CalqDialog
+import com.example.ui.components.CalqEmptyState
+import com.example.ui.components.CalqOutlinedButton
+import com.example.ui.components.CalqPrimaryButton
 import com.example.ui.components.CalqSectionTopBar
-import com.example.ui.theme.ChakraPetchFontFamily
-import com.example.ui.theme.InterFontFamily
+import com.example.ui.theme.CalqMonoTypography
+import com.example.ui.theme.CalqShapes
+import com.example.ui.theme.CalqSpacing
 import com.example.ui.theme.LocalCalqColors
 import com.example.ui.theme.calqChassisTextFieldColors
 import com.example.viewmodel.SavedCalculationsViewModel
@@ -44,6 +73,7 @@ fun SavedCalculationsScreen(
     numberFormat: NumberFormatStyle,
     angleUnit: AngleUnit,
     onOpenMenu: () -> Unit,
+    onNavigateBack: (() -> Unit)? = null,
     onRecallSaved: (SavedCalculationEntity) -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -62,72 +92,67 @@ fun SavedCalculationsScreen(
     Column(
         modifier = modifier
             .fillMaxSize()
-            .background(colors.chassisBg)
+            .background(colors.background)
             .statusBarsPadding()
             .navigationBarsPadding()
             .testTag("saved_calculations_screen")
     ) {
         CalqSectionTopBar(
             title = "Saved",
-            subtitle = "${savedList.size} saved calculations",
             onOpenMenu = onOpenMenu,
+            onNavigateBack = onNavigateBack,
+            strongDivider = true,
             actions = {
-                IconButton(
+                Surface(
                     onClick = {
                         newTitle = ""
                         newExpression = ""
                         createError = null
                         showCreateDialog = true
                     },
+                    shape = CalqShapes.default,
+                    color = colors.inverseSurface,
                     modifier = Modifier
-                        .size(48.dp)
+                        .size(CalqSpacing.touchTarget)
                         .testTag("add_saved_calculation_button")
                 ) {
-                    Icon(
-                        imageVector = Icons.Default.Add,
-                        contentDescription = "Add Saved Calculation",
-                        tint = colors.keyNumBg
-                    )
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            imageVector = Icons.Default.Add,
+                            contentDescription = "Add Saved Calculation",
+                            tint = colors.inverseOnSurface,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
                 }
             }
         )
 
-        HorizontalDivider(color = colors.chassisBorder)
-
         if (savedList.isEmpty()) {
-            Box(
+            Column(
                 modifier = Modifier
                     .fillMaxWidth()
                     .weight(1f),
-                contentAlignment = Alignment.Center
+                verticalArrangement = Arrangement.Center,
+                horizontalAlignment = Alignment.CenterHorizontally
             ) {
-                Column(
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    modifier = Modifier.padding(32.dp)
-                ) {
-                    Icon(
-                        imageVector = Icons.Outlined.BookmarkBorder,
-                        contentDescription = null,
-                        tint = colors.onChassisSubtext,
-                        modifier = Modifier.size(52.dp)
-                    )
-                    Spacer(modifier = Modifier.height(12.dp))
-                    Text(
-                        text = "No Saved Calculations",
-                        fontFamily = ChakraPetchFontFamily,
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 18.sp,
-                        color = colors.onChassis
-                    )
-                    Spacer(modifier = Modifier.height(6.dp))
-                    Text(
-                        text = "Bookmark important calculations from the Calculator or History screen, or tap + to add one directly.",
-                        fontFamily = InterFontFamily,
-                        fontSize = 13.sp,
-                        color = colors.onChassisSubtext,
-                        textAlign = TextAlign.Center
-                    )
-                }
+                CalqEmptyState(
+                    icon = Icons.Outlined.BookmarkBorder,
+                    title = "No saved calculations",
+                    subtitle = "Bookmark calculations from the Calculator or History, or add one directly with +.",
+                    action = {
+                        CalqPrimaryButton(
+                            text = "Add calculation",
+                            icon = Icons.Default.Add,
+                            onClick = {
+                                newTitle = ""
+                                newExpression = ""
+                                createError = null
+                                showCreateDialog = true
+                            }
+                        )
+                    }
+                )
             }
         } else {
             LazyColumn(
@@ -137,11 +162,10 @@ fun SavedCalculationsScreen(
                     .widthIn(max = 600.dp)
                     .align(Alignment.CenterHorizontally)
                     .testTag("saved_calculations_list"),
-                contentPadding = PaddingValues(16.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
+                contentPadding = PaddingValues(bottom = 24.dp)
             ) {
-                items(savedList, key = { it.id }) { item ->
-                    SavedCalculationCard(
+                itemsIndexed(savedList, key = { _, item -> item.id }) { index, item ->
+                    SavedCalculationRow(
                         item = item,
                         numberFormat = numberFormat,
                         dateLabel = dateFormatter.format(Date(item.timestamp)),
@@ -152,6 +176,11 @@ fun SavedCalculationsScreen(
                         },
                         onDelete = { viewModel.deleteSavedCalculation(item.id) }
                     )
+                    if (index < savedList.lastIndex) {
+                        HorizontalDivider(thickness = CalqSpacing.divider, color = colors.gridBorder)
+                    } else {
+                        HorizontalDivider(thickness = CalqSpacing.divider, color = colors.outlineVariant)
+                    }
                 }
             }
         }
@@ -159,43 +188,39 @@ fun SavedCalculationsScreen(
 
     // Edit title dialog
     editingItem?.let { item ->
-        AlertDialog(
+        CalqDialog(
+            title = "Edit title",
             onDismissRequest = { editingItem = null },
-            containerColor = colors.chassisBg,
-            titleContentColor = colors.onChassis,
-            textContentColor = colors.onChassis,
-            title = {
-                Text("Edit Title", fontFamily = ChakraPetchFontFamily, fontWeight = FontWeight.Bold)
-            },
-            text = {
-                OutlinedTextField(
-                    value = editTitleText,
-                    onValueChange = { editTitleText = it },
-                    label = { Text("Calculation Title", fontFamily = InterFontFamily) },
-                    singleLine = true,
-                    colors = calqChassisTextFieldColors(),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("edit_saved_title_input")
+            dismissAction = {
+                CalqOutlinedButton(
+                    text = "Cancel",
+                    onClick = { editingItem = null },
+                    borderColor = colors.outlineVariant
                 )
             },
-            confirmButton = {
-                Button(
+            confirmAction = {
+                CalqPrimaryButton(
+                    text = "Save",
                     onClick = {
                         viewModel.updateTitle(item.id, editTitleText)
                         editingItem = null
                     },
-                    modifier = Modifier.testTag("confirm_edit_title_button")
-                ) {
-                    Text("Save", fontFamily = InterFontFamily)
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { editingItem = null }) {
-                    Text("Cancel", fontFamily = InterFontFamily, color = colors.onChassis)
-                }
+                    testTag = "confirm_edit_title_button"
+                )
             }
-        )
+        ) {
+            OutlinedTextField(
+                value = editTitleText,
+                onValueChange = { editTitleText = it },
+                label = { Text("Calculation title") },
+                singleLine = true,
+                shape = CalqShapes.default,
+                colors = calqChassisTextFieldColors(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("edit_saved_title_input")
+            )
+        }
     }
 
     // Add new saved calculation dialog
@@ -205,54 +230,19 @@ fun SavedCalculationsScreen(
         }
         val validPayload = liveValidation as? SaveValidationResult.Valid
 
-        AlertDialog(
+        CalqDialog(
+            title = "New saved calculation",
             onDismissRequest = { showCreateDialog = false },
-            containerColor = colors.chassisBg,
-            titleContentColor = colors.onChassis,
-            textContentColor = colors.onChassis,
-            title = {
-                Text("New Saved Calculation", fontFamily = ChakraPetchFontFamily, fontWeight = FontWeight.Bold)
+            dismissAction = {
+                CalqOutlinedButton(
+                    text = "Cancel",
+                    onClick = { showCreateDialog = false },
+                    borderColor = colors.outlineVariant
+                )
             },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    OutlinedTextField(
-                        value = newTitle,
-                        onValueChange = { newTitle = it },
-                        label = { Text("Title (Optional)", fontFamily = InterFontFamily) },
-                        singleLine = true,
-                        colors = calqChassisTextFieldColors(),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .testTag("new_saved_title_input")
-                    )
-                    OutlinedTextField(
-                        value = newExpression,
-                        onValueChange = {
-                            newExpression = it
-                            createError = null
-                        },
-                        label = { Text("Expression (e.g. 2*pi*5)", fontFamily = InterFontFamily) },
-                        singleLine = true,
-                        isError = createError != null,
-                        colors = calqChassisTextFieldColors(),
-                        supportingText = {
-                            when {
-                                createError != null -> Text(createError!!, fontFamily = InterFontFamily)
-                                validPayload != null -> Text(
-                                    "= ${NumberFormatter.formatRawString(validPayload.canonicalResult, numberFormat)}",
-                                    fontFamily = ChakraPetchFontFamily,
-                                    color = colors.keyOpBg
-                                )
-                            }
-                        },
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .testTag("new_saved_expression_input")
-                    )
-                }
-            },
-            confirmButton = {
-                Button(
+            confirmAction = {
+                CalqPrimaryButton(
+                    text = "Save",
                     enabled = validPayload != null,
                     onClick = {
                         when (val check = MathEngine.validateForSaving(newExpression, angleUnit)) {
@@ -265,22 +255,56 @@ fun SavedCalculationsScreen(
                             }
                         }
                     },
-                    modifier = Modifier.testTag("confirm_create_saved_button")
-                ) {
-                    Text("Save", fontFamily = InterFontFamily)
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { showCreateDialog = false }) {
-                    Text("Cancel", fontFamily = InterFontFamily, color = colors.onChassis)
-                }
+                    testTag = "confirm_create_saved_button"
+                )
             }
-        )
+        ) {
+            OutlinedTextField(
+                value = newTitle,
+                onValueChange = { newTitle = it },
+                label = { Text("Title (optional)") },
+                placeholder = { Text("e.g., Circle Circumference") },
+                singleLine = true,
+                shape = CalqShapes.default,
+                colors = calqChassisTextFieldColors(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("new_saved_title_input")
+            )
+            Spacer(modifier = Modifier.height(10.dp))
+            OutlinedTextField(
+                value = newExpression,
+                onValueChange = {
+                    newExpression = it
+                    createError = null
+                },
+                label = { Text("Expression") },
+                placeholder = { Text("e.g. 2*pi*5") },
+                singleLine = true,
+                isError = createError != null,
+                shape = CalqShapes.default,
+                textStyle = CalqMonoTypography.monoMedium.copy(color = colors.onSurface),
+                colors = calqChassisTextFieldColors(),
+                supportingText = {
+                    when {
+                        createError != null -> Text(createError!!, color = colors.error)
+                        validPayload != null -> Text(
+                            text = "= ${NumberFormatter.formatRawString(validPayload.canonicalResult, numberFormat)}",
+                            style = CalqMonoTypography.monoSmall,
+                            color = colors.primary
+                        )
+                    }
+                },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("new_saved_expression_input")
+            )
+        }
     }
 }
 
 @Composable
-private fun SavedCalculationCard(
+private fun SavedCalculationRow(
     item: SavedCalculationEntity,
     numberFormat: NumberFormatStyle,
     dateLabel: String,
@@ -293,97 +317,112 @@ private fun SavedCalculationCard(
         NumberFormatter.formatRawString(item.result, numberFormat)
     }
 
-    Surface(
-        onClick = onRecall,
-        shape = RoundedCornerShape(16.dp),
-        color = colors.screenBg,
-        border = BorderStroke(1.dp, colors.chassisBorder),
+    Column(
         modifier = Modifier
             .fillMaxWidth()
+            .clickable(role = Role.Button, onClick = onRecall)
+            .padding(start = CalqSpacing.pageMargin, end = 6.dp, top = 8.dp, bottom = 14.dp)
             .testTag("saved_item_${item.id}")
     ) {
+        // Metadata header: "• Title · Date" + Edit + Delete + Filled Bookmark indicator
         Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 14.dp, vertical = 12.dp),
+            modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Column(modifier = Modifier.weight(1f)) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(
-                        text = item.title.ifBlank { "Saved Calculation" },
-                        fontFamily = InterFontFamily,
-                        fontWeight = FontWeight.SemiBold,
-                        fontSize = 14.sp,
-                        color = colors.keyNumBg,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f)
-                    )
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text(
-                        text = dateLabel,
-                        fontFamily = InterFontFamily,
-                        fontSize = 11.sp,
-                        color = colors.screenSubtext.copy(alpha = 0.8f)
-                    )
-                }
-
-                Spacer(modifier = Modifier.height(4.dp))
-
+            Row(
+                modifier = Modifier.weight(1f),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
                 Text(
-                    text = item.expression,
-                    fontFamily = ChakraPetchFontFamily,
-                    fontSize = 14.sp,
-                    color = colors.screenSubtext,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
+                    text = "•",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = colors.primary
                 )
-
-                Spacer(modifier = Modifier.height(2.dp))
-
                 Text(
-                    text = "= $formattedResult",
-                    fontFamily = ChakraPetchFontFamily,
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 22.sp,
-                    color = colors.screenText,
+                    text = item.title.ifBlank { "Saved Calculation" },
+                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Medium),
+                    color = colors.onSurfaceVariant,
                     maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f, fill = false)
+                )
+                Text(
+                    text = "· $dateLabel",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = colors.onSurfaceVariant.copy(alpha = 0.72f),
+                    maxLines = 1
                 )
             }
 
             IconButton(
                 onClick = onEditTitle,
                 modifier = Modifier
-                    .size(48.dp)
+                    .size(CalqSpacing.touchTarget)
                     .testTag("edit_saved_item_${item.id}")
             ) {
                 Icon(
-                    imageVector = Icons.Default.Edit,
+                    imageVector = Icons.Outlined.Edit,
                     contentDescription = "Edit title",
-                    tint = colors.keyOpBg,
-                    modifier = Modifier.size(18.dp)
+                    tint = colors.onSurfaceVariant,
+                    modifier = Modifier.size(19.dp)
                 )
             }
 
             IconButton(
                 onClick = onDelete,
                 modifier = Modifier
-                    .size(48.dp)
+                    .size(CalqSpacing.touchTarget)
                     .testTag("delete_saved_item_${item.id}")
             ) {
                 Icon(
-                    imageVector = Icons.Default.Delete,
+                    imageVector = Icons.Outlined.DeleteOutline,
                     contentDescription = "Remove saved calculation",
-                    tint = colors.screenSubtext,
+                    tint = colors.onSurfaceVariant,
+                    modifier = Modifier.size(19.dp)
+                )
+            }
+
+            Box(
+                modifier = Modifier.size(32.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = Icons.Default.Bookmark,
+                    contentDescription = null,
+                    tint = colors.primary,
                     modifier = Modifier.size(18.dp)
                 )
             }
+        }
+
+        // Expression + Result recall row
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(end = 10.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.Bottom
+        ) {
+            Text(
+                text = item.expression,
+                style = CalqMonoTypography.monoMedium,
+                color = colors.onSurfaceVariant,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier
+                    .weight(1f)
+                    .padding(end = 12.dp)
+            )
+            Text(
+                text = "= $formattedResult",
+                style = MaterialTheme.typography.titleLarge.copy(
+                    fontFeatureSettings = "tnum"
+                ),
+                color = colors.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
         }
     }
 }

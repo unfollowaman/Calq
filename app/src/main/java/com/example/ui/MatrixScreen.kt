@@ -2,40 +2,75 @@ package com.example.ui
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
-import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.SwapVert
-import androidx.compose.material3.*
+import androidx.compose.material.icons.outlined.Check
+import androidx.compose.material.icons.outlined.ContentCopy
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.math.MatrixData
 import com.example.math.MatrixOperation
 import com.example.math.MatrixResult
 import com.example.math.NumberFormatStyle
 import com.example.math.NumberFormatter
+import com.example.ui.components.CalqChip
+import com.example.ui.components.CalqOutlinedButton
+import com.example.ui.components.CalqPrimaryButton
 import com.example.ui.components.CalqSectionTopBar
-import com.example.ui.theme.ChakraPetchFontFamily
-import com.example.ui.theme.InterFontFamily
+import com.example.ui.theme.CalqMonoTypography
+import com.example.ui.theme.CalqShapes
+import com.example.ui.theme.CalqSpacing
 import com.example.ui.theme.LocalCalqColors
 import com.example.ui.theme.calqScreenTextFieldColors
 import com.example.viewmodel.MatrixEditorState
 import com.example.viewmodel.MatrixViewModel
+import kotlinx.coroutines.delay
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun MatrixScreen(
     viewModel: MatrixViewModel,
@@ -48,60 +83,29 @@ fun MatrixScreen(
     val colors = LocalCalqColors.current
     val op = uiState.selectedOperation
 
+    val quickSquareSize = if (
+        uiState.matrixA.rows == uiState.matrixA.cols &&
+        (!op.requiresMatrixB || (uiState.matrixB.rows == uiState.matrixA.rows && uiState.matrixB.cols == uiState.matrixA.cols))
+    ) {
+        uiState.matrixA.rows
+    } else {
+        null
+    }
+
     Column(
         modifier = modifier
             .fillMaxSize()
-            .background(colors.chassisBg)
+            .background(colors.background)
             .statusBarsPadding()
             .navigationBarsPadding()
             .testTag("matrix_screen")
     ) {
         CalqSectionTopBar(
             title = "Matrix",
-            subtitle = "2×2 to 4×4 Linear Algebra",
             onOpenMenu = onOpenMenu,
-            onNavigateBack = onNavigateBack
+            onNavigateBack = onNavigateBack,
+            strongDivider = true
         )
-
-        HorizontalDivider(color = colors.chassisBorder)
-
-        // Operation selector bar
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .horizontalScroll(rememberScrollState())
-                .padding(horizontal = 16.dp, vertical = 10.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            MatrixOperation.entries.forEach { item ->
-                val selected = op == item
-                Surface(
-                    onClick = { viewModel.selectOperation(item) },
-                    shape = RoundedCornerShape(14.dp),
-                    color = if (selected) colors.keyNumBg else colors.screenBg,
-                    border = BorderStroke(
-                        1.dp,
-                        if (selected) colors.keyNumBg else colors.chassisBorder
-                    ),
-                    modifier = Modifier
-                        .height(48.dp)
-                        .testTag("matrix_op_${item.name}")
-                ) {
-                    Box(
-                        modifier = Modifier.padding(horizontal = 14.dp),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Text(
-                            text = item.symbol,
-                            fontFamily = ChakraPetchFontFamily,
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 13.sp,
-                            color = if (selected) colors.keyNumText else colors.screenText
-                        )
-                    }
-                }
-            }
-        }
 
         LazyColumn(
             modifier = Modifier
@@ -109,13 +113,71 @@ fun MatrixScreen(
                 .weight(1f)
                 .widthIn(max = 600.dp)
                 .align(Alignment.CenterHorizontally),
-            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 6.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
+            contentPadding = PaddingValues(horizontal = CalqSpacing.pageMargin, vertical = 14.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
-            // Matrix A editor
+            // Quick Square Preset Row (2x2, 3x3, 4x4) matching Stitch header controls
+            item {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "Quick Size",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = colors.onSurfaceVariant
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        (MatrixData.MIN_SIZE..MatrixData.MAX_SIZE).forEach { n ->
+                            CalqChip(
+                                label = "${n}×${n}",
+                                selected = quickSquareSize == n,
+                                useMonospace = true,
+                                onClick = {
+                                    viewModel.setDimensions(true, n, n)
+                                    viewModel.setDimensions(false, n, n)
+                                },
+                                testTag = "matrix_quick_size_$n"
+                            )
+                        }
+                    }
+                }
+            }
+
+            // Stitch Operation Chips (FlowRow)
+            item {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        text = "Operation",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = colors.onSurfaceVariant
+                    )
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        MatrixOperation.entries.forEach { item ->
+                            CalqChip(
+                                label = item.symbol,
+                                selected = op == item,
+                                useMonospace = true,
+                                onClick = { viewModel.selectOperation(item) },
+                                testTag = "matrix_op_${item.name}"
+                            )
+                        }
+                    }
+                }
+            }
+
+            item {
+                HorizontalDivider(thickness = CalqSpacing.divider, color = colors.outlineVariant)
+            }
+
+            // Matrix A Editor Card
             item {
                 MatrixEditorCard(
-                    title = "MATRIX A",
+                    title = "Matrix A",
                     state = uiState.matrixA,
                     tagPrefix = "matrix_a",
                     onChangeDimensions = { r, c -> viewModel.setDimensions(true, r, c) },
@@ -125,13 +187,13 @@ fun MatrixScreen(
                 )
             }
 
-            // Scalar k editor when SCALAR_MULTIPLY is selected
+            // Scalar k Editor Card
             if (op.requiresScalar) {
                 item {
                     Surface(
-                        shape = RoundedCornerShape(18.dp),
-                        color = colors.screenBg,
-                        border = BorderStroke(1.dp, colors.chassisBorder),
+                        shape = CalqShapes.md,
+                        color = if (colors.isDark) colors.surfaceContainerLow else colors.surfaceContainerLowest,
+                        border = BorderStroke(CalqSpacing.divider, colors.outlineVariant),
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Row(
@@ -142,23 +204,20 @@ fun MatrixScreen(
                             horizontalArrangement = Arrangement.spacedBy(12.dp)
                         ) {
                             Text(
-                                text = "SCALAR k",
-                                fontFamily = ChakraPetchFontFamily,
-                                fontWeight = FontWeight.Bold,
-                                fontSize = 13.sp,
-                                color = colors.keyOpBg
+                                text = "Scalar (k)",
+                                style = MaterialTheme.typography.titleMedium,
+                                color = colors.onSurface
                             )
                             OutlinedTextField(
                                 value = uiState.scalarText,
                                 onValueChange = { viewModel.onScalarChanged(it) },
                                 singleLine = true,
                                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Text),
-                                textStyle = LocalTextStyle.current.copy(
-                                    fontFamily = ChakraPetchFontFamily,
-                                    fontWeight = FontWeight.Bold,
-                                    fontSize = 18.sp,
-                                    color = colors.screenText
+                                textStyle = CalqMonoTypography.monoLarge.copy(
+                                    color = colors.onSurface,
+                                    textAlign = TextAlign.Center
                                 ),
+                                shape = CalqShapes.default,
                                 colors = calqScreenTextFieldColors(),
                                 modifier = Modifier
                                     .weight(1f)
@@ -169,38 +228,26 @@ fun MatrixScreen(
                 }
             }
 
-            // Swap & Matrix B editor when binary operation is selected
+            // Swap & Matrix B Card
             if (op.requiresMatrixB) {
                 item {
                     Box(
                         modifier = Modifier.fillMaxWidth(),
                         contentAlignment = Alignment.Center
                     ) {
-                        OutlinedButton(
+                        CalqOutlinedButton(
+                            text = "Swap A ↔ B",
+                            icon = Icons.Default.SwapVert,
                             onClick = { viewModel.swapMatrices() },
-                            border = BorderStroke(1.dp, colors.keyOpBg),
-                            modifier = Modifier.testTag("matrix_swap_button")
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.SwapVert,
-                                contentDescription = "Swap Matrix A and B",
-                                tint = colors.keyOpBg
-                            )
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text(
-                                text = "SWAP A ↔ B",
-                                fontFamily = ChakraPetchFontFamily,
-                                fontWeight = FontWeight.Bold,
-                                fontSize = 12.sp,
-                                color = colors.keyOpBg
-                            )
-                        }
+                            borderColor = colors.outlineVariant,
+                            testTag = "matrix_swap_button"
+                        )
                     }
                 }
 
                 item {
                     MatrixEditorCard(
-                        title = "MATRIX B",
+                        title = "Matrix B",
                         state = uiState.matrixB,
                         tagPrefix = "matrix_b",
                         onChangeDimensions = { r, c -> viewModel.setDimensions(false, r, c) },
@@ -211,31 +258,19 @@ fun MatrixScreen(
                 }
             }
 
-            // Compute button
+            // Primary Compute Action
             item {
-                Button(
+                CalqPrimaryButton(
+                    text = "Compute  ${op.symbol}",
                     onClick = { viewModel.compute() },
-                    shape = RoundedCornerShape(16.dp),
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = colors.keyOpBg,
-                        contentColor = Color.White
-                    ),
+                    testTag = "matrix_compute_button",
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(52.dp)
-                        .testTag("matrix_compute_button")
-                ) {
-                    Text(
-                        text = "COMPUTE  ${op.symbol}",
-                        fontFamily = ChakraPetchFontFamily,
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 16.sp,
-                        letterSpacing = 1.sp
-                    )
-                }
+                )
             }
 
-            // Result card
+            // Result Section
             uiState.result?.let { result ->
                 item {
                     MatrixResultCard(
@@ -264,9 +299,9 @@ private fun MatrixEditorCard(
     val colors = LocalCalqColors.current
 
     Surface(
-        shape = RoundedCornerShape(18.dp),
-        color = colors.screenBg,
-        border = BorderStroke(1.dp, colors.chassisBorder),
+        shape = CalqShapes.md,
+        color = if (colors.isDark) colors.surfaceContainerLow else colors.surfaceContainerLowest,
+        border = BorderStroke(CalqSpacing.divider, colors.outlineVariant),
         modifier = Modifier.fillMaxWidth()
     ) {
         Column(
@@ -278,54 +313,67 @@ private fun MatrixEditorCard(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Text(
-                    text = "$title  (${state.rows}×${state.cols})",
-                    fontFamily = ChakraPetchFontFamily,
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 13.sp,
-                    letterSpacing = 1.sp,
-                    color = colors.keyOpBg
-                )
-                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Text(
+                        text = title,
+                        style = MaterialTheme.typography.titleMedium,
+                        color = colors.onSurface
+                    )
+                    Text(
+                        text = "${state.rows}×${state.cols}",
+                        style = CalqMonoTypography.monoSmall,
+                        color = colors.onSurfaceVariant
+                    )
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
                     TextButton(
                         onClick = onIdentity,
-                        modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                        modifier = Modifier.defaultMinSize(minWidth = CalqSpacing.touchTarget, minHeight = CalqSpacing.touchTarget)
                     ) {
-                        Text("I", fontFamily = ChakraPetchFontFamily, fontWeight = FontWeight.Bold, color = colors.keyOpBg)
+                        Text(
+                            text = "I",
+                            style = CalqMonoTypography.monoMedium.copy(fontWeight = FontWeight.SemiBold),
+                            color = colors.secondary
+                        )
                     }
                     TextButton(
                         onClick = onClear,
-                        modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                        modifier = Modifier.defaultMinSize(minWidth = CalqSpacing.touchTarget, minHeight = CalqSpacing.touchTarget)
                     ) {
-                        Text("CLR", fontFamily = ChakraPetchFontFamily, fontWeight = FontWeight.Bold, color = colors.keyNumBg)
+                        Text(
+                            text = "CLR",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = colors.primary
+                        )
                     }
                 }
             }
 
-            // Row / Column dimension pickers (2..4) with 48dp accessible touch targets
-            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            // Rows & Cols Pickers (supports rectangular 2..4 x 2..4 matrices)
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 DimensionPicker(
                     label = "Rows",
                     selected = state.rows,
                     tagPrefix = "${tagPrefix}_rows",
-                    onSelect = { onChangeDimensions(it, state.cols) },
-                    modifier = Modifier.fillMaxWidth()
+                    onSelect = { onChangeDimensions(it, state.cols) }
                 )
                 DimensionPicker(
                     label = "Cols",
                     selected = state.cols,
                     tagPrefix = "${tagPrefix}_cols",
-                    onSelect = { onChangeDimensions(state.rows, it) },
-                    modifier = Modifier.fillMaxWidth()
+                    onSelect = { onChangeDimensions(state.rows, it) }
                 )
             }
 
-            // Matrix input grid (KeyboardType.Text enables negative signs on all Android keyboards)
-            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            // Matrix Input Grid (KeyboardType.Text supports negative signs across keyboards)
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 for (r in 0 until state.rows) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         for (c in 0 until state.cols) {
                             OutlinedTextField(
@@ -333,13 +381,11 @@ private fun MatrixEditorCard(
                                 onValueChange = { onCellChange(r, c, it) },
                                 singleLine = true,
                                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Text),
-                                textStyle = LocalTextStyle.current.copy(
-                                    fontFamily = ChakraPetchFontFamily,
-                                    fontWeight = FontWeight.SemiBold,
-                                    fontSize = 15.sp,
+                                textStyle = CalqMonoTypography.monoLarge.copy(
                                     textAlign = TextAlign.Center,
-                                    color = colors.screenText
+                                    color = colors.onSurface
                                 ),
+                                shape = CalqShapes.default,
                                 colors = calqScreenTextFieldColors(),
                                 modifier = Modifier
                                     .weight(1f)
@@ -358,44 +404,46 @@ private fun DimensionPicker(
     label: String,
     selected: Int,
     tagPrefix: String,
-    onSelect: (Int) -> Unit,
-    modifier: Modifier = Modifier
+    onSelect: (Int) -> Unit
 ) {
     val colors = LocalCalqColors.current
     Row(
-        modifier = modifier,
+        modifier = Modifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp)
+        horizontalArrangement = Arrangement.spacedBy(6.dp)
     ) {
         Text(
-            text = "$label:",
-            fontFamily = InterFontFamily,
-            fontSize = 13.sp,
-            color = colors.screenSubtext,
+            text = label,
+            style = MaterialTheme.typography.labelMedium,
+            color = colors.onSurfaceVariant,
             modifier = Modifier.width(42.dp)
         )
         (MatrixData.MIN_SIZE..MatrixData.MAX_SIZE).forEach { size ->
             val active = selected == size
-            Surface(
-                onClick = { onSelect(size) },
-                shape = RoundedCornerShape(10.dp),
-                color = if (active) colors.keyOpBg else Color.Transparent,
-                border = BorderStroke(
-                    1.dp,
-                    if (active) colors.keyOpBg else colors.screenSubtext.copy(alpha = 0.45f)
-                ),
+            Box(
                 modifier = Modifier
-                    .size(48.dp)
-                    .testTag("${tagPrefix}_$size")
+                    .size(CalqSpacing.touchTarget)
+                    .clip(CalqShapes.default)
+                    .clickable(role = Role.RadioButton) { onSelect(size) }
+                    .testTag("${tagPrefix}_$size"),
+                contentAlignment = Alignment.Center
             ) {
-                Box(contentAlignment = Alignment.Center) {
-                    Text(
-                        text = size.toString(),
-                        fontFamily = ChakraPetchFontFamily,
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 14.sp,
-                        color = if (active) Color.White else colors.screenText
-                    )
+                Surface(
+                    shape = CalqShapes.default,
+                    color = if (active) colors.onSurface else colors.surfaceContainerLow,
+                    border = BorderStroke(
+                        CalqSpacing.divider,
+                        if (active) colors.onSurface else colors.outlineVariant
+                    ),
+                    modifier = Modifier.size(36.dp)
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Text(
+                            text = size.toString(),
+                            style = CalqMonoTypography.monoMedium.copy(fontWeight = FontWeight.Medium),
+                            color = if (active) colors.surfaceContainerLowest else colors.onSurface
+                        )
+                    }
                 }
             }
         }
@@ -409,76 +457,123 @@ private fun MatrixResultCard(
     numberFormat: NumberFormatStyle
 ) {
     val colors = LocalCalqColors.current
+    val clipboard = LocalClipboardManager.current
+    var copied by remember(result) { mutableStateOf(false) }
 
-    Surface(
-        shape = RoundedCornerShape(18.dp),
-        color = colors.screenBg,
-        border = BorderStroke(
-            1.5.dp,
-            if (result is MatrixResult.Error) colors.keyNumBg else colors.keyOpBg
-        ),
+    LaunchedEffect(copied) {
+        if (copied) {
+            delay(1500)
+            copied = false
+        }
+    }
+
+    val copyableText: String? = when (result) {
+        is MatrixResult.Error -> null
+        is MatrixResult.ScalarOutput -> NumberFormatter.formatDouble(result.value, numberFormat)
+        is MatrixResult.MatrixOutput -> {
+            val m = result.matrix
+            (0 until m.rows).joinToString("\n") { r ->
+                (0 until m.cols).joinToString("\t") { c ->
+                    NumberFormatter.formatDouble(m[r, c], numberFormat)
+                }
+            }
+        }
+    }
+
+    Column(
         modifier = Modifier
             .fillMaxWidth()
-            .testTag("matrix_result_card")
+            .testTag("matrix_result_card"),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        Column(
-            modifier = Modifier.padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
         ) {
             Text(
-                text = "RESULT • ${operation.symbol}",
-                fontFamily = ChakraPetchFontFamily,
-                fontWeight = FontWeight.Bold,
-                fontSize = 12.sp,
-                letterSpacing = 1.2.sp,
-                color = if (result is MatrixResult.Error) colors.keyNumBg else colors.keyOpBg
+                text = "Result · ${operation.symbol}",
+                style = MaterialTheme.typography.titleMedium,
+                color = if (result is MatrixResult.Error) colors.error else colors.onSurface
             )
-
-            when (result) {
-                is MatrixResult.Error -> {
+            if (copyableText != null) {
+                TextButton(
+                    onClick = {
+                        clipboard.setText(AnnotatedString(copyableText))
+                        copied = true
+                    },
+                    modifier = Modifier
+                        .defaultMinSize(minHeight = CalqSpacing.touchTarget)
+                        .testTag("matrix_copy_result_button")
+                ) {
+                    Icon(
+                        imageVector = if (copied) Icons.Outlined.Check else Icons.Outlined.ContentCopy,
+                        contentDescription = "Copy Result",
+                        tint = if (copied) colors.tertiary else colors.onSurface,
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
                     Text(
-                        text = result.message,
-                        fontFamily = InterFontFamily,
-                        fontSize = 14.sp,
-                        color = colors.keyNumBg,
-                        modifier = Modifier.testTag("matrix_error_text")
+                        text = if (copied) "Copied" else "Copy",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = if (copied) colors.tertiary else colors.onSurface
                     )
                 }
+            }
+        }
 
-                is MatrixResult.ScalarOutput -> {
-                    Text(
-                        text = NumberFormatter.formatDouble(result.value, numberFormat),
-                        fontFamily = ChakraPetchFontFamily,
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 28.sp,
-                        color = colors.screenText,
-                        modifier = Modifier.testTag("matrix_scalar_result")
-                    )
-                }
+        Surface(
+            shape = CalqShapes.md,
+            color = if (result is MatrixResult.Error) colors.errorContainer else colors.surfaceContainerLow,
+            border = BorderStroke(
+                CalqSpacing.divider,
+                if (result is MatrixResult.Error) colors.error else colors.gridBorder
+            ),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Box(modifier = Modifier.padding(16.dp)) {
+                when (result) {
+                    is MatrixResult.Error -> {
+                        Text(
+                            text = result.message,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = colors.onErrorContainer,
+                            modifier = Modifier.testTag("matrix_error_text")
+                        )
+                    }
 
-                is MatrixResult.MatrixOutput -> {
-                    val m = result.matrix
-                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        for (r in 0 until m.rows) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(6.dp)
-                            ) {
-                                for (c in 0 until m.cols) {
-                                    Surface(
-                                        shape = RoundedCornerShape(10.dp),
-                                        color = colors.chassisBg.copy(alpha = if (colors.isDark) 0.14f else 0.12f),
-                                        modifier = Modifier.weight(1f)
-                                    ) {
-                                        Text(
-                                            text = NumberFormatter.formatDouble(m[r, c], numberFormat),
-                                            fontFamily = ChakraPetchFontFamily,
-                                            fontWeight = FontWeight.Bold,
-                                            fontSize = 15.sp,
-                                            color = colors.screenText,
-                                            textAlign = TextAlign.Center,
-                                            modifier = Modifier.padding(vertical = 10.dp, horizontal = 4.dp)
-                                        )
+                    is MatrixResult.ScalarOutput -> {
+                        Text(
+                            text = NumberFormatter.formatDouble(result.value, numberFormat),
+                            style = MaterialTheme.typography.headlineLarge,
+                            color = colors.onSurface,
+                            modifier = Modifier.testTag("matrix_scalar_result")
+                        )
+                    }
+
+                    is MatrixResult.MatrixOutput -> {
+                        val m = result.matrix
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            for (r in 0 until m.rows) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    for (c in 0 until m.cols) {
+                                        Surface(
+                                            shape = CalqShapes.default,
+                                            color = if (colors.isDark) colors.surfaceContainer else colors.surfaceContainerLowest,
+                                            border = BorderStroke(CalqSpacing.divider, colors.outlineVariant),
+                                            modifier = Modifier.weight(1f)
+                                        ) {
+                                            Text(
+                                                text = NumberFormatter.formatDouble(m[r, c], numberFormat),
+                                                style = CalqMonoTypography.monoLarge,
+                                                color = colors.onSurface,
+                                                textAlign = TextAlign.Center,
+                                                modifier = Modifier.padding(vertical = 10.dp, horizontal = 4.dp)
+                                            )
+                                        }
                                     }
                                 }
                             }

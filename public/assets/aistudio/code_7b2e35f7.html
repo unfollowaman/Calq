@@ -1,0 +1,314 @@
+<!DOCTYPE html><html lang="en"><head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Main Calculator (Standard) — CALQ</title>
+  <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+  <script id="tailwind-config">/** @type {import('tailwindcss').Config} */
+globalThis.tailwind = globalThis.tailwind || {};
+globalThis.tailwind.config = {
+  darkMode: 'class',
+  theme: {
+    extend: {
+      colors: {
+        'accent': '#F43F50',
+        'on-accent': '#1E1E1E',
+        'light-primary': '#C91F30',
+        'light-on-primary': '#FFFFFF',
+        'light-primary-container': '#FFEDEC',
+        'light-on-primary-container': '#680013',
+        'light-secondary': '#2B59C3',
+        'light-on-secondary': '#FFFFFF',
+        'light-secondary-container': '#E8EEFF',
+        'light-on-secondary-container': '#0F296B',
+        'light-tertiary': '#007A63',
+        'light-on-tertiary': '#FFFFFF',
+        'light-tertiary-container': '#E0F5F0',
+        'light-on-tertiary-container': '#00382B',
+        'light-error': '#BA1A1A',
+        'light-on-error': '#FFFFFF',
+        'light-error-container': '#FFDAD6',
+        'light-on-error-container': '#93000A',
+        'light-background': '#F8F6F2',
+        'light-on-background': '#111111',
+        'light-surface': '#F8F6F2',
+        'light-surface-dim': '#ECE9E2',
+        'light-surface-bright': '#FFFFFF',
+        'light-surface-container-lowest': '#FFFFFF',
+        'light-surface-container-low': '#F3F0EA',
+        'light-surface-container': '#ECE8E0',
+        'light-surface-container-high': '#E4DFD6',
+        'light-surface-container-highest': '#DAD4CA',
+        'light-on-surface': '#111111',
+        'light-on-surface-variant': '#5C5A56',
+        'light-outline': '#8C8881',
+        'light-outline-variant': '#E2DFD9',
+        'light-inverse-surface': '#1C1C1A',
+        'light-inverse-on-surface': '#F5F3EE',
+        'light-inverse-primary': '#FF5A68',
+        'dark-primary': '#FF5A68',
+        'dark-on-primary': '#2B0005',
+        'dark-primary-container': '#5C101B',
+        'dark-on-primary-container': '#FFDAD9',
+        'dark-secondary': '#7AA2FF',
+        'dark-on-secondary': '#0A1E52',
+        'dark-secondary-container': '#1B3370',
+        'dark-on-secondary-container': '#DCE5FF',
+        'dark-tertiary': '#47BE9D',
+        'dark-on-tertiary': '#002920',
+        'dark-tertiary-container': '#004D3C',
+        'dark-on-tertiary-container': '#BAFFE6',
+        'dark-error': '#FFB4AB',
+        'dark-on-error': '#690005',
+        'dark-error-container': '#93000A',
+        'dark-on-error-container': '#FFDAD6',
+        'dark-background': '#141413',
+        'dark-on-background': '#F5F3EE',
+        'dark-surface': '#141413',
+        'dark-surface-dim': '#0F0F0E',
+        'dark-surface-bright': '#2A2A27',
+        'dark-surface-container-lowest': '#10100F',
+        'dark-surface-container-low': '#1C1C1A',
+        'dark-surface-container': '#242422',
+        'dark-surface-container-high': '#2E2E2B',
+        'dark-surface-container-highest': '#383834',
+        'dark-on-surface': '#F5F3EE',
+        'dark-on-surface-variant': '#A8A49C',
+        'dark-outline': '#73706A',
+        'dark-outline-variant': '#2F2F2C',
+        'dark-inverse-surface': '#F5F3EE',
+        'dark-inverse-on-surface': '#1C1C1A',
+        'dark-inverse-primary': '#C91F30',
+      },
+      borderRadius: {
+        'none': '0px',
+        'sm': '4px',
+        'DEFAULT': '8px',
+        'md': '12px',
+        'lg': '16px',
+        'full': '9999px',
+      },
+      spacing: {
+        'gutter-xs': '4px',
+        'gutter-sm': '8px',
+        'gutter-12': '12px',
+        'gutter-md': '16px',
+        'gutter-20': '20px',
+        'gutter-lg': '24px',
+        'gutter-xl': '32px',
+        'section': '40px',
+        'page-margin': '16px',
+        'touch-target': '48px',
+      },
+      fontFamily: {
+        'display': ['"Mulish"', 'sans-serif'],
+        'headline': ['"Mulish"', 'sans-serif'],
+        'title': ['"Instrument Sans"', 'sans-serif'],
+        'body': ['"Instrument Sans"', 'sans-serif'],
+        'label': ['"Instrument Sans"', 'sans-serif'],
+        'mono': ['"Spline Sans Mono"', 'monospace'],
+      },
+      fontSize: {
+        'display-lg': ['56px', { lineHeight: '64px', letterSpacing: '-1.0px', fontWeight: '500' }],
+        'display-lg-mobile': ['48px', { lineHeight: '54px', letterSpacing: '-0.75px', fontWeight: '500' }],
+        'display-md': ['36px', { lineHeight: '42px', letterSpacing: '-0.5px', fontWeight: '500' }],
+        'display-md-mobile': ['32px', { lineHeight: '38px', letterSpacing: '-0.25px', fontWeight: '500' }],
+        'headline-lg': ['28px', { lineHeight: '34px', letterSpacing: '-0.25px', fontWeight: '600' }],
+        'headline-md': ['22px', { lineHeight: '28px', letterSpacing: '0px', fontWeight: '600' }],
+        'title-lg': ['20px', { lineHeight: '26px', letterSpacing: '0px', fontWeight: '600' }],
+        'title-md': ['16px', { lineHeight: '22px', letterSpacing: '0px', fontWeight: '600' }],
+        'body-lg': ['16px', { lineHeight: '24px', letterSpacing: '0px', fontWeight: '400' }],
+        'body-md': ['14px', { lineHeight: '20px', letterSpacing: '0.1px', fontWeight: '400' }],
+        'label-lg': ['14px', { lineHeight: '20px', letterSpacing: '0.1px', fontWeight: '500' }],
+        'label-md': ['12px', { lineHeight: '16px', letterSpacing: '0.2px', fontWeight: '500' }],
+        'label-sm': ['12px', { lineHeight: '16px', letterSpacing: '0.3px', fontWeight: '500' }],
+        'mono-lg': ['18px', { lineHeight: '24px', letterSpacing: '0px', fontWeight: '500' }],
+        'mono-md': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '400' }],
+      },
+      transitionDuration: {
+        'state-change': '90ms',
+        'surface-enter': '220ms',
+        'surface-exit': '150ms',
+      },
+      transitionDelay: {
+        'state-change': '0ms',
+        'surface-enter': '0ms',
+        'surface-exit': '0ms',
+      },
+      transitionTimingFunction: {
+        'state-change': 'ease-out',
+        'surface-enter': 'cubic-bezier(0.2, 0, 0, 1)',
+        'surface-exit': 'cubic-bezier(0.3, 0, 1, 1)',
+      },
+    },
+  },
+};
+if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
+</script>
+  <link href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400;500;600&amp;family=Mulish:wght@500;600;700&amp;family=Spline+Sans+Mono:wght@400;500&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=block" rel="stylesheet">
+  <style>.material-symbols-outlined { display: inline-block; width: 1em; height: 1em; line-height: 1 !important; box-sizing: content-box; overflow: hidden; white-space: nowrap; direction: ltr; vertical-align: middle; }</style>
+</head>
+<body class="bg-light-background text-light-on-background font-body antialiased">
+  <div class="min-h-[884px] w-full max-w-md mx-auto flex flex-col justify-between bg-light-background text-light-on-background" data-stitch-vh="min-h-[884px]===min-h-screen">
+
+    <!-- Top App Bar -->
+    <header class="flex items-center justify-between px-page-margin py-gutter-sm border-b border-black">
+      <div class="flex items-center">
+        <span data-design-text-token="headline-lg" class="font-headline text-headline-lg tracking-tight text-light-on-surface">CAL</span><span data-design-text-token="headline-lg" class="font-headline text-headline-lg tracking-tight text-accent">Q</span>
+      </div>
+      <div class="flex items-center gap-gutter-xs">
+        <button data-component-id="button-icon" data-component-type="button" data-component-variant="icon" type="button" aria-label="Bookmark calculation" class="inline-flex items-center justify-center w-touch-target h-touch-target rounded text-light-on-surface hover:bg-light-surface-container-low focus-visible:outline focus-visible:outline-2 focus-visible:outline-light-primary transition-colors duration-state-change ease-state-change">
+          <span class="material-symbols-outlined text-headline-md">bookmark_border</span>
+        </button>
+        <button data-component-id="button-icon" data-component-type="button" data-component-variant="icon" type="button" aria-label="Open navigation drawer" class="inline-flex items-center justify-center w-touch-target h-touch-target rounded text-light-on-surface hover:bg-light-surface-container-low focus-visible:outline focus-visible:outline-2 focus-visible:outline-light-primary transition-colors duration-state-change ease-state-change">
+          <span class="material-symbols-outlined text-headline-md">menu</span>
+        </button>
+      </div>
+    </header>
+
+    <!-- Mode & Angle Selector + Display Region -->
+    <main class="flex-1 flex flex-col justify-between px-page-margin pt-gutter-sm pb-gutter-lg">
+      <!-- Angle & Mode Bar -->
+      <div class="flex items-center gap-gutter-sm">
+        <button type="button" id="angleToggle" class="inline-flex items-center min-h-touch-target px-gutter-sm rounded text-light-on-surface hover:bg-light-surface-container-low transition-colors duration-state-change">
+          <span data-design-text-token="label-lg" class="font-label text-label-lg">DEG</span>
+        </button>
+        <span class="text-light-on-surface-variant" aria-hidden="true">•</span>
+        <button type="button" class="inline-flex items-center gap-gutter-xs min-h-touch-target px-gutter-sm rounded text-light-on-surface hover:bg-light-surface-container-low transition-colors duration-state-change">
+          <span data-design-text-token="label-lg" class="font-label text-label-lg">Standard</span>
+          <span class="material-symbols-outlined text-title-md text-light-on-surface-variant" aria-hidden="true">keyboard_arrow_down</span>
+        </button>
+      </div>
+
+      <!-- Expression & Result Display -->
+      <section aria-label="Calculator display" class="flex flex-col items-end justify-end gap-gutter-sm pt-gutter-xl pb-gutter-md">
+        <div class="w-full overflow-x-auto text-right">
+          <p id="expressionDisplay" data-design-text-token="headline-md" class="font-headline text-headline-md text-light-on-surface-variant tabular-nums whitespace-nowrap">(25 × 4) + 60 ÷ 3</p>
+        </div>
+        <div class="w-full text-right">
+          <h1 id="resultDisplay" data-design-text-token="display-lg-mobile" class="font-display text-display-lg-mobile text-light-on-surface tabular-nums">120</h1>
+        </div>
+      </section>
+    </main>
+
+    <!-- 4x5 Architectural Keypad Grid -->
+    <section aria-label="Standard calculator keypad" class="bg-light-surface-container-lowest">
+      <div class="grid grid-cols-4 gap-px bg-black border-y border-black">
+        <!-- Row 1 -->
+        <button type="button" data-key="AC" class="min-h-touch-target py-gutter-lg flex items-center justify-center bg-light-surface-container-lowest hover:bg-light-surface-container-low active:bg-light-surface-container transition-colors duration-state-change">
+          <span data-design-text-token="title-lg" class="font-headline text-title-lg text-light-primary">AC</span>
+        </button>
+        <button type="button" data-key="+/-" class="min-h-touch-target py-gutter-lg flex items-center justify-center bg-light-surface-container-lowest hover:bg-light-surface-container-low active:bg-light-surface-container transition-colors duration-state-change">
+          <span data-design-text-token="title-lg" class="font-headline text-title-lg text-light-on-surface">+/−</span>
+        </button>
+        <button type="button" data-key="%" class="min-h-touch-target py-gutter-lg flex items-center justify-center bg-light-surface-container-lowest hover:bg-light-surface-container-low active:bg-light-surface-container transition-colors duration-state-change">
+          <span data-design-text-token="title-lg" class="font-headline text-title-lg text-light-on-surface">%</span>
+        </button>
+        <button type="button" data-key="÷" aria-label="Divide" class="min-h-touch-target py-gutter-lg flex items-center justify-center bg-accent text-light-on-primary hover:bg-light-primary active:opacity-90 transition-colors duration-state-change">
+          <span data-design-text-token="headline-lg" class="font-headline text-headline-lg">÷</span>
+        </button>
+
+        <!-- Row 2 -->
+        <button type="button" data-key="7" class="min-h-touch-target py-gutter-lg flex items-center justify-center bg-light-surface-container-lowest hover:bg-light-surface-container-low active:bg-light-surface-container transition-colors duration-state-change">
+          <span data-design-text-token="headline-lg" class="font-headline text-headline-lg text-light-on-surface tabular-nums">7</span>
+        </button>
+        <button type="button" data-key="8" class="min-h-touch-target py-gutter-lg flex items-center justify-center bg-light-surface-container-lowest hover:bg-light-surface-container-low active:bg-light-surface-container transition-colors duration-state-change">
+          <span data-design-text-token="headline-lg" class="font-headline text-headline-lg text-light-on-surface tabular-nums">8</span>
+        </button>
+        <button type="button" data-key="9" class="min-h-touch-target py-gutter-lg flex items-center justify-center bg-light-surface-container-lowest hover:bg-light-surface-container-low active:bg-light-surface-container transition-colors duration-state-change">
+          <span data-design-text-token="headline-lg" class="font-headline text-headline-lg text-light-on-surface tabular-nums">9</span>
+        </button>
+        <button type="button" data-key="×" aria-label="Multiply" class="min-h-touch-target py-gutter-lg flex items-center justify-center bg-accent text-light-on-primary hover:bg-light-primary active:opacity-90 transition-colors duration-state-change">
+          <span data-design-text-token="headline-lg" class="font-headline text-headline-lg">×</span>
+        </button>
+
+        <!-- Row 3 -->
+        <button type="button" data-key="4" class="min-h-touch-target py-gutter-lg flex items-center justify-center bg-light-surface-container-lowest hover:bg-light-surface-container-low active:bg-light-surface-container transition-colors duration-state-change">
+          <span data-design-text-token="headline-lg" class="font-headline text-headline-lg text-light-on-surface tabular-nums">4</span>
+        </button>
+        <button type="button" data-key="5" class="min-h-touch-target py-gutter-lg flex items-center justify-center bg-light-surface-container-lowest hover:bg-light-surface-container-low active:bg-light-surface-container transition-colors duration-state-change">
+          <span data-design-text-token="headline-lg" class="font-headline text-headline-lg text-light-on-surface tabular-nums">5</span>
+        </button>
+        <button type="button" data-key="6" class="min-h-touch-target py-gutter-lg flex items-center justify-center bg-light-surface-container-lowest hover:bg-light-surface-container-low active:bg-light-surface-container transition-colors duration-state-change">
+          <span data-design-text-token="headline-lg" class="font-headline text-headline-lg text-light-on-surface tabular-nums">6</span>
+        </button>
+        <button type="button" data-key="-" aria-label="Subtract" class="min-h-touch-target py-gutter-lg flex items-center justify-center bg-accent text-light-on-primary hover:bg-light-primary active:opacity-90 transition-colors duration-state-change">
+          <span data-design-text-token="headline-lg" class="font-headline text-headline-lg">−</span>
+        </button>
+
+        <!-- Row 4 -->
+        <button type="button" data-key="1" class="min-h-touch-target py-gutter-lg flex items-center justify-center bg-light-surface-container-lowest hover:bg-light-surface-container-low active:bg-light-surface-container transition-colors duration-state-change">
+          <span data-design-text-token="headline-lg" class="font-headline text-headline-lg text-light-on-surface tabular-nums">1</span>
+        </button>
+        <button type="button" data-key="2" class="min-h-touch-target py-gutter-lg flex items-center justify-center bg-light-surface-container-lowest hover:bg-light-surface-container-low active:bg-light-surface-container transition-colors duration-state-change">
+          <span data-design-text-token="headline-lg" class="font-headline text-headline-lg text-light-on-surface tabular-nums">2</span>
+        </button>
+        <button type="button" data-key="3" class="min-h-touch-target py-gutter-lg flex items-center justify-center bg-light-surface-container-lowest hover:bg-light-surface-container-low active:bg-light-surface-container transition-colors duration-state-change">
+          <span data-design-text-token="headline-lg" class="font-headline text-headline-lg text-light-on-surface tabular-nums">3</span>
+        </button>
+        <button type="button" data-key="+" aria-label="Add" class="min-h-touch-target py-gutter-lg flex items-center justify-center bg-accent text-light-on-primary hover:bg-light-primary active:opacity-90 transition-colors duration-state-change">
+          <span data-design-text-token="headline-lg" class="font-headline text-headline-lg">+</span>
+        </button>
+
+        <!-- Row 5 -->
+        <button type="button" data-key="0" class="min-h-touch-target py-gutter-lg flex items-center justify-center bg-light-surface-container-lowest hover:bg-light-surface-container-low active:bg-light-surface-container transition-colors duration-state-change">
+          <span data-design-text-token="headline-lg" class="font-headline text-headline-lg text-light-on-surface tabular-nums">0</span>
+        </button>
+        <button type="button" data-key="." class="min-h-touch-target py-gutter-lg flex items-center justify-center bg-light-surface-container-lowest hover:bg-light-surface-container-low active:bg-light-surface-container transition-colors duration-state-change">
+          <span data-design-text-token="headline-lg" class="font-headline text-headline-lg text-light-on-surface">.</span>
+        </button>
+        <button type="button" data-key="BACK" aria-label="Backspace" class="min-h-touch-target py-gutter-lg flex items-center justify-center bg-light-surface-container-lowest hover:bg-light-surface-container-low active:bg-light-surface-container transition-colors duration-state-change">
+          <span class="material-symbols-outlined text-headline-md text-light-on-surface">backspace</span>
+        </button>
+        <button type="button" data-key="=" aria-label="Equals" class="min-h-touch-target py-gutter-lg flex items-center justify-center bg-accent text-light-on-primary hover:bg-light-primary active:opacity-90 transition-colors duration-state-change">
+          <span data-design-text-token="headline-lg" class="font-headline text-headline-lg">=</span>
+        </button>
+      </div>
+      <!-- Safe area bottom spacing for Android gesture bar -->
+      <div class="h-gutter-md bg-light-surface-container-lowest"></div>
+    </section>
+
+  </div>
+
+  <script>
+    (function () {
+      const exprEl = document.getElementById('expressionDisplay');
+      const resEl = document.getElementById('resultDisplay');
+      const angleBtn = document.getElementById('angleToggle');
+      let expr = '(25 × 4) + 60 ÷ 3';
+      let isDeg = true;
+
+      angleBtn.addEventListener('click', () => {
+        isDeg = !isDeg;
+        angleBtn.querySelector('span').textContent = isDeg ? 'DEG' : 'RAD';
+      });
+
+      document.querySelectorAll('[data-key]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const key = btn.getAttribute('data-key');
+          if (key === 'AC') {
+            expr = '0';
+            resEl.textContent = '0';
+          } else if (key === 'BACK') {
+            expr = expr.length > 1 ? expr.slice(0, -1).trimEnd() : '0';
+          } else if (key === '=') {
+            try {
+              const sanitized = expr.replace(/×/g, '*').replace(/÷/g, '/').replace(/−/g, '-');
+              const val = Function('"use strict";return (' + sanitized + ')')();
+              resEl.textContent = Number.isFinite(val) ? String(Number(val.toFixed(8))) : 'Error';
+            } catch {
+              resEl.textContent = 'Error';
+            }
+          } else if (key === '+/-') {
+            expr = expr.startsWith('-') ? expr.slice(1) : '-' + expr;
+          } else {
+            expr = expr === '0' ? key : expr + (['+', '-', '×', '÷'].includes(key) ? ' ' + key + ' ' : key);
+          }
+          exprEl.textContent = expr;
+        });
+      });
+    })();
+  </script>
+
+
+</body></html>

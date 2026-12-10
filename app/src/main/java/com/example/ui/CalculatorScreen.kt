@@ -5,27 +5,79 @@ import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.*
-import androidx.compose.material3.*
-import androidx.compose.runtime.*
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.Backspace
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.Menu
+import androidx.compose.material.icons.outlined.BookmarkBorder
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.audio.SoundKeyType
 import com.example.audio.TactileFeedbackManager
+import com.example.math.AngleUnit
 import com.example.math.SaveValidationResult
-import com.example.ui.components.CalqDisplay
-import com.example.ui.components.CalqKeycap
-import com.example.ui.components.CalqTopBar
-import com.example.ui.theme.ChakraPetchFontFamily
-import com.example.ui.theme.InterFontFamily
+import com.example.ui.components.CalqDialog
+import com.example.ui.components.CalqKeypadCell
+import com.example.ui.components.CalqOutlinedButton
+import com.example.ui.components.CalqPrimaryButton
+import com.example.ui.components.CalqScientificKey
+import com.example.ui.components.CalqWordmark
+import com.example.ui.theme.CalqMonoTypography
+import com.example.ui.theme.CalqShapes
+import com.example.ui.theme.CalqSpacing
 import com.example.ui.theme.LocalCalqColors
+import com.example.ui.theme.MulishFontFamily
 import com.example.ui.theme.calqChassisTextFieldColors
 import com.example.viewmodel.CalculatorMode
 import com.example.viewmodel.CalculatorUiState
@@ -37,6 +89,8 @@ fun CalculatorScreen(
     soundManager: TactileFeedbackManager,
     onOpenMenu: () -> Unit,
     onSaveCalculation: (expression: String, result: String, title: String) -> Unit,
+    onNavigateToGraphing: () -> Unit = {},
+    onNavigateToMatrix: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
@@ -44,136 +98,311 @@ fun CalculatorScreen(
 
     var showSaveDialog by remember { mutableStateOf(false) }
     var saveTitle by remember { mutableStateOf("") }
+    var modeDropdownExpanded by remember { mutableStateOf(false) }
 
     val canSave = uiState.canSaveCalculation
+    val isScientific = uiState.mode == CalculatorMode.SCIENTIFIC
 
     Box(
         modifier = modifier
             .fillMaxSize()
-            .background(colors.chassisBg)
+            .background(colors.background)
             .statusBarsPadding()
             .navigationBarsPadding(),
-        contentAlignment = Alignment.Center
+        contentAlignment = Alignment.TopCenter
     ) {
         Column(
             modifier = Modifier
-                .widthIn(max = 460.dp)
+                .widthIn(max = 560.dp)
                 .fillMaxSize()
-                .padding(horizontal = 12.dp, vertical = 6.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.SpaceBetween
         ) {
-            // 1. Top Control Bar (Hamburger Menu + Mode, Angle, Save, Sound, Haptics, Theme)
-            CalqTopBar(
-                isDarkTheme = uiState.isDarkTheme,
-                mode = uiState.mode,
-                angleUnit = uiState.angleUnit,
-                soundEnabled = uiState.isSoundEnabled,
-                hapticsEnabled = uiState.isHapticsEnabled,
-                canSaveCalculation = canSave,
-                onOpenMenu = onOpenMenu,
-                onToggleTheme = { viewModel.toggleTheme() },
-                onToggleMode = { viewModel.toggleMode() },
-                onToggleAngleUnit = { viewModel.toggleAngleUnit() },
-                onToggleSound = { viewModel.toggleSound() },
-                onToggleHaptics = { viewModel.toggleHaptics() },
-                onSaveCalculation = {
-                    saveTitle = ""
-                    showSaveDialog = true
-                }
-            )
+            // 1. Stitch Top Brand Header: CALQ wordmark + Bookmark + Menu + 1dp structural divider
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(64.dp)
+                    .padding(start = CalqSpacing.pageMargin, end = 8.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                CalqWordmark(fontSize = 20.sp)
 
-            // 2. LCD Display Screen Window (presentation formatting decoupled from internal state)
-            CalqDisplay(
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    IconButton(
+                        onClick = {
+                            saveTitle = ""
+                            showSaveDialog = true
+                        },
+                        enabled = canSave,
+                        modifier = Modifier
+                            .size(CalqSpacing.touchTarget)
+                            .testTag("save_calculation_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.BookmarkBorder,
+                            contentDescription = "Save Calculation",
+                            tint = if (canSave) colors.onSurface else colors.onSurfaceVariant.copy(alpha = 0.38f),
+                            modifier = Modifier.size(22.dp)
+                        )
+                    }
+                    IconButton(
+                        onClick = onOpenMenu,
+                        modifier = Modifier
+                            .size(CalqSpacing.touchTarget)
+                            .testTag("hamburger_menu_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Menu,
+                            contentDescription = "Open Navigation Menu",
+                            tint = colors.onSurface,
+                            modifier = Modifier.size(22.dp)
+                        )
+                    }
+                }
+            }
+            HorizontalDivider(thickness = CalqSpacing.divider, color = colors.gridBorder)
+
+            // 2. Mode & Angle Sub-bar (DEG/RAD • Standard/Scientific ▾  |  2nd in Scientific)
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = CalqSpacing.pageMargin, vertical = 4.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    // Angle Unit Toggle (DEG / RAD)
+                    Box(
+                        modifier = Modifier
+                            .defaultMinSize(minWidth = CalqSpacing.touchTarget, minHeight = CalqSpacing.touchTarget)
+                            .clip(CalqShapes.default)
+                            .clickable(role = Role.Button) { viewModel.toggleAngleUnit() }
+                            .testTag("toggle_angle_button")
+                            .semantics {
+                                contentDescription = if (uiState.angleUnit == AngleUnit.DEG) {
+                                    "Angle unit Degrees, tap to switch to Radians"
+                                } else {
+                                    "Angle unit Radians, tap to switch to Degrees"
+                                }
+                            },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        if (isScientific) {
+                            Surface(
+                                shape = CalqShapes.default,
+                                color = colors.surfaceContainerLow,
+                                border = BorderStroke(CalqSpacing.divider, colors.outlineVariant)
+                            ) {
+                                Text(
+                                    text = if (uiState.angleUnit == AngleUnit.DEG) "DEG" else "RAD",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = colors.onSurface,
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                                )
+                            }
+                        } else {
+                            Text(
+                                text = if (uiState.angleUnit == AngleUnit.DEG) "DEG" else "RAD",
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = FontWeight.Medium,
+                                color = colors.onSurfaceVariant,
+                                modifier = Modifier.padding(horizontal = 6.dp)
+                            )
+                        }
+                    }
+
+                    Text(
+                        text = "•",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = colors.onSurfaceVariant
+                    )
+
+                    // Mode Selector Dropdown (Standard / Scientific / Graphing / Matrix)
+                    Box {
+                        Row(
+                            modifier = Modifier
+                                .defaultMinSize(minHeight = CalqSpacing.touchTarget)
+                                .clip(CalqShapes.default)
+                                .clickable(role = Role.DropdownList) { modeDropdownExpanded = true }
+                                .padding(horizontal = 8.dp)
+                                .testTag("toggle_mode_button"),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(2.dp)
+                        ) {
+                            Text(
+                                text = if (isScientific) "Scientific" else "Standard",
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = FontWeight.Medium,
+                                color = colors.onSurface
+                            )
+                            Icon(
+                                imageVector = Icons.Default.KeyboardArrowDown,
+                                contentDescription = "Switch Calculator Mode",
+                                tint = colors.onSurface,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+
+                        DropdownMenu(
+                            expanded = modeDropdownExpanded,
+                            onDismissRequest = { modeDropdownExpanded = false },
+                            modifier = Modifier
+                                .background(if (colors.isDark) colors.surfaceContainerLow else colors.surfaceContainerLowest)
+                                .border(CalqSpacing.divider, colors.outlineVariant, CalqShapes.default)
+                        ) {
+                            DropdownMenuItem(
+                                text = {
+                                    Text(
+                                        text = "Standard",
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        fontWeight = if (!isScientific) FontWeight.SemiBold else FontWeight.Normal,
+                                        color = if (!isScientific) colors.primary else colors.onSurface
+                                    )
+                                },
+                                onClick = {
+                                    modeDropdownExpanded = false
+                                    viewModel.setMode(CalculatorMode.STANDARD)
+                                },
+                                modifier = Modifier.testTag("mode_menu_standard")
+                            )
+                            DropdownMenuItem(
+                                text = {
+                                    Text(
+                                        text = "Scientific",
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        fontWeight = if (isScientific) FontWeight.SemiBold else FontWeight.Normal,
+                                        color = if (isScientific) colors.primary else colors.onSurface
+                                    )
+                                },
+                                onClick = {
+                                    modeDropdownExpanded = false
+                                    viewModel.setMode(CalculatorMode.SCIENTIFIC)
+                                },
+                                modifier = Modifier.testTag("mode_menu_scientific")
+                            )
+                            HorizontalDivider(thickness = CalqSpacing.divider, color = colors.outlineVariant)
+                            DropdownMenuItem(
+                                text = {
+                                    Text(
+                                        text = "Graphing",
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = colors.onSurface
+                                    )
+                                },
+                                onClick = {
+                                    modeDropdownExpanded = false
+                                    onNavigateToGraphing()
+                                },
+                                modifier = Modifier.testTag("mode_menu_graphing")
+                            )
+                            DropdownMenuItem(
+                                text = {
+                                    Text(
+                                        text = "Matrix",
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = colors.onSurface
+                                    )
+                                },
+                                onClick = {
+                                    modeDropdownExpanded = false
+                                    onNavigateToMatrix()
+                                },
+                                modifier = Modifier.testTag("mode_menu_matrix")
+                            )
+                        }
+                    }
+                }
+
+                // Right side: 2nd inverse modifier in Scientific mode
+                if (isScientific) {
+                    Box(
+                        modifier = Modifier
+                            .defaultMinSize(minWidth = CalqSpacing.touchTarget, minHeight = CalqSpacing.touchTarget)
+                            .clip(CalqShapes.default)
+                            .clickable(role = Role.Button) { viewModel.toggleInverse() }
+                            .testTag("key_inverse")
+                            .semantics {
+                                contentDescription = if (uiState.isInverse) "Inverse functions active" else "Enable inverse functions"
+                            },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Surface(
+                            shape = CalqShapes.default,
+                            color = if (uiState.isInverse) colors.primary else colors.surfaceContainerLow,
+                            border = BorderStroke(
+                                CalqSpacing.divider,
+                                if (uiState.isInverse) colors.primary else colors.outlineVariant
+                            )
+                        ) {
+                            Text(
+                                text = "2nd",
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.SemiBold,
+                                color = if (uiState.isInverse) colors.onPrimary else colors.onSurface,
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
+                            )
+                        }
+                    }
+                }
+            }
+
+            // 3. Stitch Minimal Display Area (Expression + Live Preview + Result)
+            StitchCalculatorDisplay(
                 expression = uiState.expression,
                 displayValue = uiState.formattedDisplayValue,
                 livePreview = uiState.formattedLivePreview,
                 hasError = uiState.hasError,
                 errorMessage = uiState.errorMessage,
-                angleUnit = uiState.angleUnit,
-                mode = uiState.mode,
-                isInverse = uiState.isInverse,
-                soundEnabled = uiState.isSoundEnabled,
+                compact = isScientific,
                 onBackspace = { viewModel.onBackspace() },
-                modifier = Modifier.weight(1f, fill = false)
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth()
             )
 
-            Spacer(modifier = Modifier.height(6.dp))
-
-            // 3. Keypad Enclosure
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(bottom = 8.dp),
-                verticalArrangement = Arrangement.spacedBy(2.dp)
+            // 4. Scientific 3x5 Function Strip (Animated unfold)
+            AnimatedVisibility(
+                visible = isScientific,
+                enter = expandVertically() + fadeIn(),
+                exit = shrinkVertically() + fadeOut()
             ) {
-                AnimatedVisibility(
-                    visible = uiState.mode == CalculatorMode.SCIENTIFIC,
-                    enter = expandVertically() + fadeIn(),
-                    exit = shrinkVertically() + fadeOut()
-                ) {
-                    ScientificKeypad(
-                        uiState = uiState,
-                        soundManager = soundManager,
-                        viewModel = viewModel
-                    )
-                }
-
-                StandardKeypad(
+                ScientificKeypad(
                     uiState = uiState,
                     soundManager = soundManager,
                     viewModel = viewModel
                 )
             }
+
+            // 5. Stitch 4x5 Edge-to-Edge Architectural Keypad
+            StandardKeypad(
+                uiState = uiState,
+                soundManager = soundManager,
+                viewModel = viewModel,
+                rowHeight = if (isScientific) 56.dp else 68.dp
+            )
         }
     }
 
     if (showSaveDialog) {
         val validation = uiState.saveValidation
         val validPayload = validation as? SaveValidationResult.Valid
-        AlertDialog(
+        CalqDialog(
+            title = "Save Calculation",
             onDismissRequest = { showSaveDialog = false },
-            containerColor = colors.chassisBg,
-            titleContentColor = colors.onChassis,
-            textContentColor = colors.onChassis,
-            title = {
-                Text(
-                    text = "Save Calculation",
-                    fontFamily = ChakraPetchFontFamily,
-                    fontWeight = FontWeight.Bold
+            dismissAction = {
+                CalqOutlinedButton(
+                    text = "Cancel",
+                    onClick = { showSaveDialog = false },
+                    borderColor = colors.outlineVariant
                 )
             },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    if (validPayload != null) {
-                        Text(
-                            text = "${validPayload.expression} = ${validPayload.canonicalResult}",
-                            fontFamily = ChakraPetchFontFamily,
-                            fontSize = 14.sp,
-                            color = colors.keyOpBg
-                        )
-                    } else if (validation is SaveValidationResult.Invalid) {
-                        Text(
-                            text = validation.reason,
-                            fontFamily = InterFontFamily,
-                            fontSize = 13.sp,
-                            color = colors.keyNumBg
-                        )
-                    }
-                    OutlinedTextField(
-                        value = saveTitle,
-                        onValueChange = { saveTitle = it },
-                        label = { Text("Custom Title (Optional)", fontFamily = InterFontFamily) },
-                        singleLine = true,
-                        colors = calqChassisTextFieldColors(),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .testTag("save_calculation_title_input")
-                    )
-                }
-            },
-            confirmButton = {
-                Button(
+            confirmAction = {
+                CalqPrimaryButton(
+                    text = "Save",
                     enabled = validPayload != null,
                     onClick = {
                         if (validPayload != null) {
@@ -181,261 +410,418 @@ fun CalculatorScreen(
                             showSaveDialog = false
                         }
                     },
-                    modifier = Modifier.testTag("confirm_save_calculation_button")
+                    testTag = "confirm_save_calculation_button"
+                )
+            }
+        ) {
+            if (validPayload != null) {
+                Surface(
+                    shape = CalqShapes.default,
+                    color = colors.surfaceContainerLow,
+                    border = BorderStroke(CalqSpacing.divider, colors.outlineVariant),
+                    modifier = Modifier.fillMaxWidth()
                 ) {
-                    Text("Save", fontFamily = InterFontFamily)
+                    Text(
+                        text = "${validPayload.expression} = ${validPayload.canonicalResult}",
+                        style = CalqMonoTypography.monoMedium,
+                        color = colors.onSurface,
+                        modifier = Modifier.padding(12.dp)
+                    )
                 }
-            },
-            dismissButton = {
-                TextButton(onClick = { showSaveDialog = false }) {
-                    Text("Cancel", fontFamily = InterFontFamily, color = colors.onChassis)
+            } else if (validation is SaveValidationResult.Invalid) {
+                Surface(
+                    shape = CalqShapes.default,
+                    color = colors.errorContainer,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(
+                        text = validation.reason,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = colors.onErrorContainer,
+                        modifier = Modifier.padding(12.dp)
+                    )
                 }
             }
-        )
+            Spacer(modifier = Modifier.height(12.dp))
+            OutlinedTextField(
+                value = saveTitle,
+                onValueChange = { saveTitle = it },
+                label = { Text("Title (optional)") },
+                placeholder = { Text("e.g., Monthly Budget") },
+                singleLine = true,
+                shape = CalqShapes.default,
+                colors = calqChassisTextFieldColors(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("save_calculation_title_input")
+            )
+        }
+    }
+}
+
+@Composable
+private fun StitchCalculatorDisplay(
+    expression: String,
+    displayValue: String,
+    livePreview: String?,
+    hasError: Boolean,
+    errorMessage: String?,
+    compact: Boolean,
+    onBackspace: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val colors = LocalCalqColors.current
+    val exprScrollState = rememberScrollState()
+    val resultScrollState = rememberScrollState()
+
+    LaunchedEffect(expression) {
+        exprScrollState.scrollTo(exprScrollState.maxValue)
+    }
+    LaunchedEffect(displayValue) {
+        resultScrollState.scrollTo(resultScrollState.maxValue)
+    }
+
+    val resultText = if (hasError) (errorMessage ?: "Error") else displayValue
+    val resultFontSize = when {
+        hasError -> 28.sp
+        resultText.length > 16 -> 26.sp
+        resultText.length > 12 -> 34.sp
+        resultText.length > 9 -> 40.sp
+        compact -> 44.sp
+        else -> 48.sp
+    }
+
+    Column(
+        modifier = modifier
+            .pointerInput(Unit) {
+                detectTapGestures(onDoubleTap = { onBackspace() })
+            }
+            .padding(
+                start = CalqSpacing.lg20,
+                end = CalqSpacing.lg20,
+                top = 8.dp,
+                bottom = if (compact) 12.dp else 20.dp
+            )
+            .testTag("calculator_display"),
+        verticalArrangement = Arrangement.Bottom,
+        horizontalAlignment = Alignment.End
+    ) {
+        // Expression line (horizontally scrollable, right-aligned)
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .horizontalScroll(exprScrollState),
+            contentAlignment = Alignment.CenterEnd
+        ) {
+            Text(
+                text = expression.ifEmpty { " " },
+                style = MaterialTheme.typography.headlineMedium.copy(
+                    fontWeight = FontWeight.Normal,
+                    fontSize = if (compact) 20.sp else 22.sp,
+                    fontFeatureSettings = "tnum"
+                ),
+                color = colors.onSurfaceVariant,
+                textAlign = TextAlign.End,
+                maxLines = 1,
+                modifier = Modifier.testTag("display_expression_text")
+            )
+        }
+
+        // Subtle live evaluation preview when typing an expression
+        if (!hasError && livePreview != null && livePreview != displayValue) {
+            Spacer(modifier = Modifier.height(4.dp))
+            Text(
+                text = "= $livePreview",
+                style = MaterialTheme.typography.labelLarge.copy(fontFeatureSettings = "tnum"),
+                color = colors.primary,
+                textAlign = TextAlign.End,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.testTag("display_live_preview_text")
+            )
+        }
+
+        Spacer(modifier = Modifier.height(if (compact) 4.dp else 8.dp))
+
+        // Primary Numeric Output (Display Large, tabular Mulish, right-aligned)
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .horizontalScroll(resultScrollState),
+            contentAlignment = Alignment.CenterEnd
+        ) {
+            Text(
+                text = resultText,
+                fontFamily = MulishFontFamily,
+                fontWeight = FontWeight.Medium,
+                fontSize = resultFontSize,
+                lineHeight = (resultFontSize.value + 6f).sp,
+                letterSpacing = (-0.75).sp,
+                style = MaterialTheme.typography.displayLarge.copy(
+                    fontSize = resultFontSize,
+                    lineHeight = (resultFontSize.value + 6f).sp,
+                    fontFeatureSettings = "tnum"
+                ),
+                color = if (hasError) colors.error else colors.onSurface,
+                textAlign = TextAlign.End,
+                maxLines = 1,
+                modifier = Modifier.testTag("display_main_text")
+            )
+        }
     }
 }
 
 /**
- * Standard Keypad Grid preserving tactile industrial design:
- * Row 1: AC/C, +/-, %, ÷
+ * Stitch 4x5 Edge-to-Edge Architectural Keypad Grid:
+ * Row 1: AC/C, +/−, %, ÷
  * Row 2: 7, 8, 9, ×
- * Row 3: 4, 5, 6, -
+ * Row 3: 4, 5, 6, −
  * Row 4: 1, 2, 3, +
- * Row 5: 0 (double-width), ., =
+ * Row 5: 0, ., ⌫, =
  */
 @Composable
 fun StandardKeypad(
     uiState: CalculatorUiState,
     soundManager: TactileFeedbackManager,
     viewModel: CalculatorViewModel,
+    rowHeight: Dp = 68.dp,
     modifier: Modifier = Modifier
 ) {
     val colors = LocalCalqColors.current
+    val clearLabel = if (uiState.expression.isEmpty() && uiState.displayValue == "0") "AC" else "C"
 
     Column(
-        modifier = modifier.fillMaxWidth(),
-        verticalArrangement = Arrangement.spacedBy(2.dp)
+        modifier = modifier
+            .fillMaxWidth()
+            .background(colors.gridBorder)
+            .padding(top = CalqSpacing.divider),
+        verticalArrangement = Arrangement.spacedBy(CalqSpacing.divider)
     ) {
-        // Row 1: AC, +/-, %, ÷
-        Row(modifier = Modifier.fillMaxWidth().height(68.dp)) {
-            CalqKeycap(
-                text = if (uiState.expression.isEmpty() && uiState.displayValue == "0") "AC" else "C",
-                modifier = Modifier.weight(1f).fillMaxHeight(),
-                backgroundColor = colors.keyUtilBg,
-                contentColor = colors.keyUtilText,
+        // Row 1: AC/C, +/−, %, ÷
+        KeypadRow(height = rowHeight) {
+            CalqKeypadCell(
+                label = clearLabel,
+                backgroundColor = colors.keypadCellBg,
+                pressedBackgroundColor = colors.keypadCellPressedBg,
+                contentColor = colors.primary,
+                textStyle = CalqMonoTypography.keypadUtility,
+                contentDescriptionText = if (clearLabel == "AC") "All Clear" else "Clear",
                 keyType = SoundKeyType.UTILITY,
                 soundManager = soundManager,
                 testTag = "key_clear",
+                modifier = Modifier.weight(1f).fillMaxHeight(),
                 onClick = { viewModel.onClear() }
             )
-            CalqKeycap(
-                text = "+/-",
-                modifier = Modifier.weight(1f).fillMaxHeight(),
-                backgroundColor = colors.keyUtilBg,
-                contentColor = colors.keyUtilText,
+            CalqKeypadCell(
+                label = "+/−",
+                backgroundColor = colors.keypadCellBg,
+                pressedBackgroundColor = colors.keypadCellPressedBg,
+                contentColor = colors.onSurface,
+                textStyle = CalqMonoTypography.keypadUtility,
+                contentDescriptionText = "Toggle Sign",
                 keyType = SoundKeyType.UTILITY,
                 soundManager = soundManager,
                 testTag = "key_negate",
+                modifier = Modifier.weight(1f).fillMaxHeight(),
                 onClick = { viewModel.onNegate() }
             )
-            CalqKeycap(
-                text = "%",
-                modifier = Modifier.weight(1f).fillMaxHeight(),
-                backgroundColor = colors.keyUtilBg,
-                contentColor = colors.keyUtilText,
+            CalqKeypadCell(
+                label = "%",
+                backgroundColor = colors.keypadCellBg,
+                pressedBackgroundColor = colors.keypadCellPressedBg,
+                contentColor = colors.onSurface,
+                textStyle = CalqMonoTypography.keypadUtility,
+                contentDescriptionText = "Percent",
                 keyType = SoundKeyType.UTILITY,
                 soundManager = soundManager,
                 testTag = "key_percent",
+                modifier = Modifier.weight(1f).fillMaxHeight(),
                 onClick = { viewModel.onPercentage() }
             )
-            CalqKeycap(
-                text = "÷",
-                modifier = Modifier.weight(1f).fillMaxHeight(),
-                backgroundColor = colors.keyOpBg,
-                contentColor = colors.keyOpText,
-                fontSize = 30.sp,
+            CalqKeypadCell(
+                label = "÷",
+                backgroundColor = colors.keypadOperatorBg,
+                pressedBackgroundColor = colors.keypadOperatorPressedBg,
+                contentColor = colors.keypadOperatorContent,
+                textStyle = CalqMonoTypography.keypadOperator,
+                contentDescriptionText = "Divide",
                 keyType = SoundKeyType.OPERATOR,
                 soundManager = soundManager,
                 testTag = "key_divide",
+                modifier = Modifier.weight(1f).fillMaxHeight(),
                 onClick = { viewModel.onOperator("÷") }
             )
         }
 
         // Row 2: 7, 8, 9, ×
-        Row(modifier = Modifier.fillMaxWidth().height(68.dp)) {
-            CalqKeycap(
-                text = "7",
-                modifier = Modifier.weight(1f).fillMaxHeight(),
-                backgroundColor = colors.keyNumBg,
-                contentColor = colors.keyNumText,
-                keyType = SoundKeyType.NUMBER,
-                soundManager = soundManager,
-                testTag = "key_7",
-                onClick = { viewModel.onDigit("7") }
-            )
-            CalqKeycap(
-                text = "8",
-                modifier = Modifier.weight(1f).fillMaxHeight(),
-                backgroundColor = colors.keyNumBg,
-                contentColor = colors.keyNumText,
-                keyType = SoundKeyType.NUMBER,
-                soundManager = soundManager,
-                testTag = "key_8",
-                onClick = { viewModel.onDigit("8") }
-            )
-            CalqKeycap(
-                text = "9",
-                modifier = Modifier.weight(1f).fillMaxHeight(),
-                backgroundColor = colors.keyNumBg,
-                contentColor = colors.keyNumText,
-                keyType = SoundKeyType.NUMBER,
-                soundManager = soundManager,
-                testTag = "key_9",
-                onClick = { viewModel.onDigit("9") }
-            )
-            CalqKeycap(
-                text = "×",
-                modifier = Modifier.weight(1f).fillMaxHeight(),
-                backgroundColor = colors.keyOpBg,
-                contentColor = colors.keyOpText,
-                fontSize = 28.sp,
+        KeypadRow(height = rowHeight) {
+            listOf("7", "8", "9").forEach { digit ->
+                CalqKeypadCell(
+                    label = digit,
+                    backgroundColor = colors.keypadCellBg,
+                    pressedBackgroundColor = colors.keypadCellPressedBg,
+                    contentColor = colors.onSurface,
+                    textStyle = CalqMonoTypography.keypadDigit,
+                    keyType = SoundKeyType.NUMBER,
+                    soundManager = soundManager,
+                    testTag = "key_$digit",
+                    modifier = Modifier.weight(1f).fillMaxHeight(),
+                    onClick = { viewModel.onDigit(digit) }
+                )
+            }
+            CalqKeypadCell(
+                label = "×",
+                backgroundColor = colors.keypadOperatorBg,
+                pressedBackgroundColor = colors.keypadOperatorPressedBg,
+                contentColor = colors.keypadOperatorContent,
+                textStyle = CalqMonoTypography.keypadOperator,
+                contentDescriptionText = "Multiply",
                 keyType = SoundKeyType.OPERATOR,
                 soundManager = soundManager,
                 testTag = "key_multiply",
+                modifier = Modifier.weight(1f).fillMaxHeight(),
                 onClick = { viewModel.onOperator("×") }
             )
         }
 
-        // Row 3: 4, 5, 6, -
-        Row(modifier = Modifier.fillMaxWidth().height(68.dp)) {
-            CalqKeycap(
-                text = "4",
-                modifier = Modifier.weight(1f).fillMaxHeight(),
-                backgroundColor = colors.keyNumBg,
-                contentColor = colors.keyNumText,
-                keyType = SoundKeyType.NUMBER,
-                soundManager = soundManager,
-                testTag = "key_4",
-                onClick = { viewModel.onDigit("4") }
-            )
-            CalqKeycap(
-                text = "5",
-                modifier = Modifier.weight(1f).fillMaxHeight(),
-                backgroundColor = colors.keyNumBg,
-                contentColor = colors.keyNumText,
-                keyType = SoundKeyType.NUMBER,
-                soundManager = soundManager,
-                testTag = "key_5",
-                onClick = { viewModel.onDigit("5") }
-            )
-            CalqKeycap(
-                text = "6",
-                modifier = Modifier.weight(1f).fillMaxHeight(),
-                backgroundColor = colors.keyNumBg,
-                contentColor = colors.keyNumText,
-                keyType = SoundKeyType.NUMBER,
-                soundManager = soundManager,
-                testTag = "key_6",
-                onClick = { viewModel.onDigit("6") }
-            )
-            CalqKeycap(
-                text = "-",
-                modifier = Modifier.weight(1f).fillMaxHeight(),
-                backgroundColor = colors.keyOpBg,
-                contentColor = colors.keyOpText,
-                fontSize = 32.sp,
+        // Row 3: 4, 5, 6, −
+        KeypadRow(height = rowHeight) {
+            listOf("4", "5", "6").forEach { digit ->
+                CalqKeypadCell(
+                    label = digit,
+                    backgroundColor = colors.keypadCellBg,
+                    pressedBackgroundColor = colors.keypadCellPressedBg,
+                    contentColor = colors.onSurface,
+                    textStyle = CalqMonoTypography.keypadDigit,
+                    keyType = SoundKeyType.NUMBER,
+                    soundManager = soundManager,
+                    testTag = "key_$digit",
+                    modifier = Modifier.weight(1f).fillMaxHeight(),
+                    onClick = { viewModel.onDigit(digit) }
+                )
+            }
+            CalqKeypadCell(
+                label = "−",
+                backgroundColor = colors.keypadOperatorBg,
+                pressedBackgroundColor = colors.keypadOperatorPressedBg,
+                contentColor = colors.keypadOperatorContent,
+                textStyle = CalqMonoTypography.keypadOperator,
+                contentDescriptionText = "Subtract",
                 keyType = SoundKeyType.OPERATOR,
                 soundManager = soundManager,
                 testTag = "key_subtract",
+                modifier = Modifier.weight(1f).fillMaxHeight(),
                 onClick = { viewModel.onOperator("-") }
             )
         }
 
         // Row 4: 1, 2, 3, +
-        Row(modifier = Modifier.fillMaxWidth().height(68.dp)) {
-            CalqKeycap(
-                text = "1",
-                modifier = Modifier.weight(1f).fillMaxHeight(),
-                backgroundColor = colors.keyNumBg,
-                contentColor = colors.keyNumText,
-                keyType = SoundKeyType.NUMBER,
-                soundManager = soundManager,
-                testTag = "key_1",
-                onClick = { viewModel.onDigit("1") }
-            )
-            CalqKeycap(
-                text = "2",
-                modifier = Modifier.weight(1f).fillMaxHeight(),
-                backgroundColor = colors.keyNumBg,
-                contentColor = colors.keyNumText,
-                keyType = SoundKeyType.NUMBER,
-                soundManager = soundManager,
-                testTag = "key_2",
-                onClick = { viewModel.onDigit("2") }
-            )
-            CalqKeycap(
-                text = "3",
-                modifier = Modifier.weight(1f).fillMaxHeight(),
-                backgroundColor = colors.keyNumBg,
-                contentColor = colors.keyNumText,
-                keyType = SoundKeyType.NUMBER,
-                soundManager = soundManager,
-                testTag = "key_3",
-                onClick = { viewModel.onDigit("3") }
-            )
-            CalqKeycap(
-                text = "+",
-                modifier = Modifier.weight(1f).fillMaxHeight(),
-                backgroundColor = colors.keyOpBg,
-                contentColor = colors.keyOpText,
-                fontSize = 28.sp,
+        KeypadRow(height = rowHeight) {
+            listOf("1", "2", "3").forEach { digit ->
+                CalqKeypadCell(
+                    label = digit,
+                    backgroundColor = colors.keypadCellBg,
+                    pressedBackgroundColor = colors.keypadCellPressedBg,
+                    contentColor = colors.onSurface,
+                    textStyle = CalqMonoTypography.keypadDigit,
+                    keyType = SoundKeyType.NUMBER,
+                    soundManager = soundManager,
+                    testTag = "key_$digit",
+                    modifier = Modifier.weight(1f).fillMaxHeight(),
+                    onClick = { viewModel.onDigit(digit) }
+                )
+            }
+            CalqKeypadCell(
+                label = "+",
+                backgroundColor = colors.keypadOperatorBg,
+                pressedBackgroundColor = colors.keypadOperatorPressedBg,
+                contentColor = colors.keypadOperatorContent,
+                textStyle = CalqMonoTypography.keypadOperator,
+                contentDescriptionText = "Add",
                 keyType = SoundKeyType.OPERATOR,
                 soundManager = soundManager,
                 testTag = "key_add",
+                modifier = Modifier.weight(1f).fillMaxHeight(),
                 onClick = { viewModel.onOperator("+") }
             )
         }
 
-        // Row 5: 0 (double width keycap), ., =
-        Row(modifier = Modifier.fillMaxWidth().height(68.dp)) {
-            CalqKeycap(
-                text = "0",
-                modifier = Modifier.weight(2f).fillMaxHeight(),
-                backgroundColor = colors.keyNumBg,
-                contentColor = colors.keyNumText,
+        // Row 5: 0, ., Backspace, =
+        KeypadRow(height = rowHeight) {
+            CalqKeypadCell(
+                label = "0",
+                backgroundColor = colors.keypadCellBg,
+                pressedBackgroundColor = colors.keypadCellPressedBg,
+                contentColor = colors.onSurface,
+                textStyle = CalqMonoTypography.keypadDigit,
                 keyType = SoundKeyType.NUMBER,
                 soundManager = soundManager,
                 testTag = "key_0",
+                modifier = Modifier.weight(1f).fillMaxHeight(),
                 onClick = { viewModel.onDigit("0") }
             )
-            CalqKeycap(
-                text = ".",
-                modifier = Modifier.weight(1f).fillMaxHeight(),
-                backgroundColor = colors.keyNumBg,
-                contentColor = colors.keyNumText,
-                fontSize = 32.sp,
+            CalqKeypadCell(
+                label = ".",
+                backgroundColor = colors.keypadCellBg,
+                pressedBackgroundColor = colors.keypadCellPressedBg,
+                contentColor = colors.onSurface,
+                textStyle = CalqMonoTypography.keypadDigit,
+                contentDescriptionText = "Decimal Point",
                 keyType = SoundKeyType.NUMBER,
                 soundManager = soundManager,
                 testTag = "key_decimal",
+                modifier = Modifier.weight(1f).fillMaxHeight(),
                 onClick = { viewModel.onDecimal() }
             )
-            CalqKeycap(
-                text = "=",
+            CalqKeypadCell(
+                label = "⌫",
+                icon = Icons.AutoMirrored.Outlined.Backspace,
+                backgroundColor = colors.keypadCellBg,
+                pressedBackgroundColor = colors.keypadCellPressedBg,
+                contentColor = colors.onSurface,
+                contentDescriptionText = "Backspace",
+                keyType = SoundKeyType.UTILITY,
+                soundManager = soundManager,
+                testTag = "key_backspace",
                 modifier = Modifier.weight(1f).fillMaxHeight(),
-                backgroundColor = colors.keyOpBg,
-                contentColor = colors.keyOpText,
-                fontSize = 28.sp,
+                onClick = { viewModel.onBackspace() }
+            )
+            CalqKeypadCell(
+                label = "=",
+                backgroundColor = colors.keypadOperatorBg,
+                pressedBackgroundColor = colors.keypadOperatorPressedBg,
+                contentColor = colors.keypadOperatorContent,
+                textStyle = CalqMonoTypography.keypadOperator,
+                contentDescriptionText = "Equals",
                 keyType = SoundKeyType.EQUALS,
                 soundManager = soundManager,
                 testTag = "key_equals",
+                modifier = Modifier.weight(1f).fillMaxHeight(),
                 onClick = { viewModel.onEquals() }
             )
         }
     }
 }
 
+@Composable
+private fun KeypadRow(
+    height: Dp,
+    content: @Composable androidx.compose.foundation.layout.RowScope.() -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(height),
+        horizontalArrangement = Arrangement.spacedBy(CalqSpacing.divider),
+        content = content
+    )
+}
+
 /**
- * Scientific Functions grid that unfolds when Scientific mode is toggled on.
+ * Stitch 3x5 Scientific Function Strip above the 4x5 Standard Keypad.
+ * Row 1: sin/sin⁻¹, cos/cos⁻¹, tan/tan⁻¹, log/10ˣ, ln/eˣ
+ * Row 2: x², xʸ, √x, ∛x, n!
+ * Row 3: π, e, (, ), 1/x
  */
 @Composable
 fun ScientificKeypad(
@@ -444,190 +830,150 @@ fun ScientificKeypad(
     viewModel: CalculatorViewModel,
     modifier: Modifier = Modifier
 ) {
-    val colors = LocalCalqColors.current
-    val sciBg = if (colors.isDark) Color(0xFF262A2E) else Color(0xFFD6CBC0)
-    val sciText = if (colors.isDark) Color(0xFFE5DDD3) else Color(0xFF2C2F33)
-
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .padding(bottom = 6.dp),
-        verticalArrangement = Arrangement.spacedBy(2.dp)
+            .padding(horizontal = CalqSpacing.pageMargin, vertical = 8.dp),
+        verticalArrangement = Arrangement.spacedBy(CalqSpacing.xs)
     ) {
-        // Scientific Row 1: INV, sin, cos, tan, π
-        Row(modifier = Modifier.fillMaxWidth().height(48.dp)) {
-            CalqKeycap(
-                text = "INV",
-                modifier = Modifier.weight(1f).fillMaxHeight(),
-                backgroundColor = if (uiState.isInverse) colors.keyNumBg else sciBg,
-                contentColor = if (uiState.isInverse) colors.keyNumText else sciText,
-                fontSize = 14.sp,
-                keyType = SoundKeyType.UTILITY,
-                soundManager = soundManager,
-                testTag = "key_inverse",
-                onClick = { viewModel.toggleInverse() }
-            )
-            CalqKeycap(
-                text = if (uiState.isInverse) "sin⁻¹" else "sin",
-                modifier = Modifier.weight(1f).fillMaxHeight(),
-                backgroundColor = sciBg,
-                contentColor = sciText,
-                fontSize = 14.sp,
-                keyType = SoundKeyType.UTILITY,
+        // Row 1: sin, cos, tan, log, ln
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(CalqSpacing.xs)
+        ) {
+            CalqScientificKey(
+                label = if (uiState.isInverse) "sin⁻¹" else "sin",
+                contentDescriptionText = if (uiState.isInverse) "Inverse Sine" else "Sine",
                 soundManager = soundManager,
                 testTag = "key_sin",
+                modifier = Modifier.weight(1f),
                 onClick = { viewModel.onScientificFunction("sin") }
             )
-            CalqKeycap(
-                text = if (uiState.isInverse) "cos⁻¹" else "cos",
-                modifier = Modifier.weight(1f).fillMaxHeight(),
-                backgroundColor = sciBg,
-                contentColor = sciText,
-                fontSize = 14.sp,
-                keyType = SoundKeyType.UTILITY,
+            CalqScientificKey(
+                label = if (uiState.isInverse) "cos⁻¹" else "cos",
+                contentDescriptionText = if (uiState.isInverse) "Inverse Cosine" else "Cosine",
                 soundManager = soundManager,
                 testTag = "key_cos",
+                modifier = Modifier.weight(1f),
                 onClick = { viewModel.onScientificFunction("cos") }
             )
-            CalqKeycap(
-                text = if (uiState.isInverse) "tan⁻¹" else "tan",
-                modifier = Modifier.weight(1f).fillMaxHeight(),
-                backgroundColor = sciBg,
-                contentColor = sciText,
-                fontSize = 14.sp,
-                keyType = SoundKeyType.UTILITY,
+            CalqScientificKey(
+                label = if (uiState.isInverse) "tan⁻¹" else "tan",
+                contentDescriptionText = if (uiState.isInverse) "Inverse Tangent" else "Tangent",
                 soundManager = soundManager,
                 testTag = "key_tan",
+                modifier = Modifier.weight(1f),
                 onClick = { viewModel.onScientificFunction("tan") }
             )
-            CalqKeycap(
-                text = "π",
-                modifier = Modifier.weight(1f).fillMaxHeight(),
-                backgroundColor = sciBg,
-                contentColor = sciText,
-                fontSize = 16.sp,
-                keyType = SoundKeyType.UTILITY,
-                soundManager = soundManager,
-                testTag = "key_pi",
-                onClick = { viewModel.onConstant("π") }
-            )
-        }
-
-        // Scientific Row 2: ln, log, √, x^y, e
-        Row(modifier = Modifier.fillMaxWidth().height(48.dp)) {
-            CalqKeycap(
-                text = if (uiState.isInverse) "eˣ" else "ln",
-                modifier = Modifier.weight(1f).fillMaxHeight(),
-                backgroundColor = sciBg,
-                contentColor = sciText,
-                fontSize = 14.sp,
-                keyType = SoundKeyType.UTILITY,
-                soundManager = soundManager,
-                testTag = "key_ln",
-                onClick = { viewModel.onScientificFunction("ln") }
-            )
-            CalqKeycap(
-                text = if (uiState.isInverse) "10ˣ" else "log",
-                modifier = Modifier.weight(1f).fillMaxHeight(),
-                backgroundColor = sciBg,
-                contentColor = sciText,
-                fontSize = 14.sp,
-                keyType = SoundKeyType.UTILITY,
+            CalqScientificKey(
+                label = if (uiState.isInverse) "10ˣ" else "log",
+                contentDescriptionText = if (uiState.isInverse) "Ten to the power of x" else "Base 10 Logarithm",
                 soundManager = soundManager,
                 testTag = "key_log",
+                modifier = Modifier.weight(1f),
                 onClick = { viewModel.onScientificFunction("log") }
             )
-            CalqKeycap(
-                text = "√",
-                modifier = Modifier.weight(1f).fillMaxHeight(),
-                backgroundColor = sciBg,
-                contentColor = sciText,
-                fontSize = 16.sp,
-                keyType = SoundKeyType.UTILITY,
+            CalqScientificKey(
+                label = if (uiState.isInverse) "eˣ" else "ln",
+                contentDescriptionText = if (uiState.isInverse) "Euler number to the power of x" else "Natural Logarithm",
                 soundManager = soundManager,
-                testTag = "key_sqrt",
-                onClick = { viewModel.onScientificFunction("sqrt") }
-            )
-            CalqKeycap(
-                text = "xʸ",
-                modifier = Modifier.weight(1f).fillMaxHeight(),
-                backgroundColor = sciBg,
-                contentColor = sciText,
-                fontSize = 14.sp,
-                keyType = SoundKeyType.UTILITY,
-                soundManager = soundManager,
-                testTag = "key_power",
-                onClick = { viewModel.onScientificFunction("pow") }
-            )
-            CalqKeycap(
-                text = "e",
-                modifier = Modifier.weight(1f).fillMaxHeight(),
-                backgroundColor = sciBg,
-                contentColor = sciText,
-                fontSize = 16.sp,
-                keyType = SoundKeyType.UTILITY,
-                soundManager = soundManager,
-                testTag = "key_e",
-                onClick = { viewModel.onConstant("e") }
+                testTag = "key_ln",
+                modifier = Modifier.weight(1f),
+                onClick = { viewModel.onScientificFunction("ln") }
             )
         }
 
-        // Scientific Row 3: (, ), x!, x², ⌫ (Backspace)
-        Row(modifier = Modifier.fillMaxWidth().height(48.dp)) {
-            CalqKeycap(
-                text = "(",
-                modifier = Modifier.weight(1f).fillMaxHeight(),
-                backgroundColor = sciBg,
-                contentColor = sciText,
-                fontSize = 16.sp,
-                keyType = SoundKeyType.UTILITY,
-                soundManager = soundManager,
-                testTag = "key_paren_open",
-                onClick = { viewModel.onParenthesis(true) }
-            )
-            CalqKeycap(
-                text = ")",
-                modifier = Modifier.weight(1f).fillMaxHeight(),
-                backgroundColor = sciBg,
-                contentColor = sciText,
-                fontSize = 16.sp,
-                keyType = SoundKeyType.UTILITY,
-                soundManager = soundManager,
-                testTag = "key_paren_close",
-                onClick = { viewModel.onParenthesis(false) }
-            )
-            CalqKeycap(
-                text = "x!",
-                modifier = Modifier.weight(1f).fillMaxHeight(),
-                backgroundColor = sciBg,
-                contentColor = sciText,
-                fontSize = 14.sp,
-                keyType = SoundKeyType.UTILITY,
-                soundManager = soundManager,
-                testTag = "key_factorial",
-                onClick = { viewModel.onScientificFunction("fact") }
-            )
-            CalqKeycap(
-                text = "x²",
-                modifier = Modifier.weight(1f).fillMaxHeight(),
-                backgroundColor = sciBg,
-                contentColor = sciText,
-                fontSize = 14.sp,
-                keyType = SoundKeyType.UTILITY,
+        // Row 2: x², xʸ, √x, ∛x, n!
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(CalqSpacing.xs)
+        ) {
+            CalqScientificKey(
+                label = "x²",
+                contentDescriptionText = "Square",
                 soundManager = soundManager,
                 testTag = "key_square",
+                modifier = Modifier.weight(1f),
                 onClick = { viewModel.onScientificFunction("sqr") }
             )
-            CalqKeycap(
-                text = "⌫",
-                modifier = Modifier.weight(1f).fillMaxHeight(),
-                backgroundColor = sciBg,
-                contentColor = colors.keyNumBg,
-                fontSize = 16.sp,
-                keyType = SoundKeyType.UTILITY,
+            CalqScientificKey(
+                label = "xʸ",
+                contentDescriptionText = "Power",
                 soundManager = soundManager,
-                testTag = "key_backspace",
-                onClick = { viewModel.onBackspace() }
+                testTag = "key_power",
+                modifier = Modifier.weight(1f),
+                onClick = { viewModel.onScientificFunction("pow") }
+            )
+            CalqScientificKey(
+                label = "√x",
+                contentDescriptionText = "Square Root",
+                soundManager = soundManager,
+                testTag = "key_sqrt",
+                modifier = Modifier.weight(1f),
+                onClick = { viewModel.onScientificFunction("sqrt") }
+            )
+            CalqScientificKey(
+                label = "∛x",
+                contentDescriptionText = "Cube Root",
+                soundManager = soundManager,
+                testTag = "key_cbrt",
+                modifier = Modifier.weight(1f),
+                onClick = { viewModel.onScientificFunction("cbrt") }
+            )
+            CalqScientificKey(
+                label = "n!",
+                contentDescriptionText = "Factorial",
+                soundManager = soundManager,
+                testTag = "key_factorial",
+                modifier = Modifier.weight(1f),
+                onClick = { viewModel.onScientificFunction("fact") }
+            )
+        }
+
+        // Row 3: π, e, (, ), 1/x
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(CalqSpacing.xs)
+        ) {
+            CalqScientificKey(
+                label = "π",
+                contentDescriptionText = "Pi",
+                soundManager = soundManager,
+                testTag = "key_pi",
+                modifier = Modifier.weight(1f),
+                onClick = { viewModel.onConstant("π") }
+            )
+            CalqScientificKey(
+                label = "e",
+                contentDescriptionText = "Euler Constant e",
+                soundManager = soundManager,
+                testTag = "key_e",
+                modifier = Modifier.weight(1f),
+                onClick = { viewModel.onConstant("e") }
+            )
+            CalqScientificKey(
+                label = "(",
+                contentDescriptionText = "Open Parenthesis",
+                soundManager = soundManager,
+                testTag = "key_paren_open",
+                modifier = Modifier.weight(1f),
+                onClick = { viewModel.onParenthesis(true) }
+            )
+            CalqScientificKey(
+                label = ")",
+                contentDescriptionText = "Close Parenthesis",
+                soundManager = soundManager,
+                testTag = "key_paren_close",
+                modifier = Modifier.weight(1f),
+                onClick = { viewModel.onParenthesis(false) }
+            )
+            CalqScientificKey(
+                label = "1/x",
+                contentDescriptionText = "Reciprocal",
+                soundManager = soundManager,
+                testTag = "key_reciprocal",
+                modifier = Modifier.weight(1f),
+                onClick = { viewModel.onScientificFunction("reciprocal") }
             )
         }
     }

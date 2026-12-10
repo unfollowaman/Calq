@@ -2,43 +2,75 @@ package com.example.ui
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.ArrowDropDown
+import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.SwapVert
-import androidx.compose.material3.*
-import androidx.compose.runtime.*
+import androidx.compose.material.icons.outlined.ErrorOutline
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.math.ConversionCategory
+import com.example.math.ConversionResult
 import com.example.math.ConversionUnit
 import com.example.math.NumberFormatStyle
 import com.example.math.NumberFormatter
+import com.example.math.UnitConverterEngine
+import com.example.ui.components.CalqChip
 import com.example.ui.components.CalqSectionTopBar
-import com.example.ui.theme.ChakraPetchFontFamily
-import com.example.ui.theme.InterFontFamily
+import com.example.ui.theme.CalqMonoTypography
+import com.example.ui.theme.CalqShapes
+import com.example.ui.theme.CalqSpacing
 import com.example.ui.theme.LocalCalqColors
 import com.example.ui.theme.calqScreenTextFieldColors
 import com.example.viewmodel.UnitConverterViewModel
+import java.math.BigDecimal
 
 @Composable
 fun UnitConverterScreen(
     viewModel: UnitConverterViewModel,
     numberFormat: NumberFormatStyle,
     onOpenMenu: () -> Unit,
+    onNavigateBack: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
@@ -49,59 +81,60 @@ fun UnitConverterScreen(
         else NumberFormatter.formatRawString(uiState.outputRaw, numberFormat)
     }
 
+    val referenceFactorText = remember(uiState.sourceUnit, uiState.targetUnit, numberFormat) {
+        if (uiState.selectedCategory == ConversionCategory.TEMPERATURE) {
+            val zeroCheck = UnitConverterEngine.convert(BigDecimal.ZERO, uiState.sourceUnit, uiState.targetUnit)
+            val oneCheck = UnitConverterEngine.convert(BigDecimal.ONE, uiState.sourceUnit, uiState.targetUnit)
+            when {
+                zeroCheck is ConversionResult.Success && uiState.sourceUnit.id != "k" ->
+                    "0 ${uiState.sourceUnit.symbol} = ${NumberFormatter.formatRawString(zeroCheck.rawCanonical, numberFormat)} ${uiState.targetUnit.symbol}"
+                oneCheck is ConversionResult.Success ->
+                    "1 ${uiState.sourceUnit.symbol} = ${NumberFormatter.formatRawString(oneCheck.rawCanonical, numberFormat)} ${uiState.targetUnit.symbol}"
+                else -> "Exact thermodynamic conversion"
+            }
+        } else {
+            when (val res = UnitConverterEngine.convert(BigDecimal.ONE, uiState.sourceUnit, uiState.targetUnit)) {
+                is ConversionResult.Success ->
+                    "1 ${uiState.sourceUnit.symbol} = ${NumberFormatter.formatRawString(res.rawCanonical, numberFormat)} ${uiState.targetUnit.symbol}"
+                else -> "—"
+            }
+        }
+    }
+
     Column(
         modifier = modifier
             .fillMaxSize()
-            .background(colors.chassisBg)
+            .background(colors.background)
             .statusBarsPadding()
             .navigationBarsPadding()
             .testTag("unit_converter_screen")
     ) {
         CalqSectionTopBar(
             title = "Conversions",
-            subtitle = "${uiState.selectedCategory.displayName} • Offline exact formulas",
-            onOpenMenu = onOpenMenu
+            onOpenMenu = onOpenMenu,
+            onNavigateBack = onNavigateBack,
+            strongDivider = true
         )
 
-        HorizontalDivider(color = colors.chassisBorder)
-
-        // Category selector chips
+        // Category selector chips (all 7 categories, horizontal scroll, >= 48dp touch targets)
         Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .horizontalScroll(rememberScrollState())
-                .padding(horizontal = 16.dp, vertical = 12.dp),
+                .padding(horizontal = CalqSpacing.pageMargin, vertical = 10.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             ConversionCategory.entries.forEach { category ->
-                val selected = uiState.selectedCategory == category
-                Surface(
+                CalqChip(
+                    label = category.displayName,
+                    selected = uiState.selectedCategory == category,
                     onClick = { viewModel.selectCategory(category) },
-                    shape = RoundedCornerShape(14.dp),
-                    color = if (selected) colors.keyNumBg else colors.screenBg,
-                    border = BorderStroke(
-                        1.dp,
-                        if (selected) colors.keyNumBg else colors.chassisBorder
-                    ),
-                    modifier = Modifier
-                        .height(48.dp)
-                        .testTag("converter_category_${category.name}")
-                ) {
-                    Box(
-                        modifier = Modifier.padding(horizontal = 14.dp),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Text(
-                            text = category.displayName,
-                            fontFamily = ChakraPetchFontFamily,
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 12.sp,
-                            color = if (selected) colors.keyNumText else colors.screenText
-                        )
-                    }
-                }
+                    testTag = "converter_category_${category.name}"
+                )
             }
         }
+
+        HorizontalDivider(thickness = CalqSpacing.divider, color = colors.outlineVariant)
 
         LazyColumn(
             modifier = Modifier
@@ -109,55 +142,60 @@ fun UnitConverterScreen(
                 .weight(1f)
                 .widthIn(max = 600.dp)
                 .align(Alignment.CenterHorizontally),
-            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
+            contentPadding = PaddingValues(CalqSpacing.pageMargin),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            // Source card
+            // Source Input Card (Stitch surfaceContainerLow, 12dp, 1dp outlineVariant)
             item {
                 Surface(
-                    shape = RoundedCornerShape(18.dp),
-                    color = colors.screenBg,
-                    border = BorderStroke(1.dp, colors.chassisBorder),
+                    shape = CalqShapes.md,
+                    color = colors.surfaceContainerLow,
+                    border = BorderStroke(
+                        CalqSpacing.divider,
+                        if (uiState.errorMessage != null) colors.error else colors.outlineVariant
+                    ),
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    Column(modifier = Modifier.padding(16.dp)) {
-                        Text(
-                            text = "FROM",
-                            fontFamily = ChakraPetchFontFamily,
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 11.sp,
-                            letterSpacing = 1.2.sp,
-                            color = colors.keyOpBg
-                        )
-                        Spacer(modifier = Modifier.height(8.dp))
-
-                        UnitDropdownSelector(
-                            selectedUnit = uiState.sourceUnit,
-                            units = uiState.availableUnits,
-                            onSelect = { viewModel.selectSourceUnit(it) },
-                            testTag = "converter_source_unit_dropdown"
-                        )
-
-                        Spacer(modifier = Modifier.height(12.dp))
+                    Column(
+                        modifier = Modifier.padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = "From",
+                                style = MaterialTheme.typography.labelLarge,
+                                color = colors.onSurfaceVariant
+                            )
+                            UnitDropdownSelector(
+                                selectedUnit = uiState.sourceUnit,
+                                units = uiState.availableUnits,
+                                onSelect = { viewModel.selectSourceUnit(it) },
+                                testTag = "converter_source_unit_dropdown"
+                            )
+                        }
 
                         OutlinedTextField(
                             value = uiState.inputText,
                             onValueChange = { viewModel.onInputChanged(it) },
-                            label = {
+                            placeholder = {
                                 Text(
-                                    "Value (${uiState.sourceUnit.symbol})",
-                                    fontFamily = InterFontFamily
+                                    text = "Enter value",
+                                    style = MaterialTheme.typography.headlineMedium,
+                                    color = colors.onSurfaceVariant
                                 )
                             },
                             singleLine = true,
                             isError = uiState.errorMessage != null,
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Text),
-                            textStyle = LocalTextStyle.current.copy(
-                                fontFamily = ChakraPetchFontFamily,
-                                fontSize = 24.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = colors.screenText
+                            textStyle = MaterialTheme.typography.headlineLarge.copy(
+                                color = colors.onSurface,
+                                fontFeatureSettings = "tnum"
                             ),
+                            shape = CalqShapes.default,
                             colors = calqScreenTextFieldColors(),
                             trailingIcon = {
                                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -165,15 +203,13 @@ fun UnitConverterScreen(
                                         TextButton(
                                             onClick = { viewModel.toggleSign() },
                                             modifier = Modifier
-                                                .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                                                .defaultMinSize(minWidth = CalqSpacing.touchTarget, minHeight = CalqSpacing.touchTarget)
                                                 .testTag("converter_toggle_sign_button")
                                         ) {
                                             Text(
-                                                "+/−",
-                                                fontFamily = ChakraPetchFontFamily,
-                                                fontWeight = FontWeight.Bold,
-                                                fontSize = 13.sp,
-                                                color = colors.keyOpBg
+                                                text = "+/−",
+                                                style = CalqMonoTypography.monoMedium.copy(fontWeight = FontWeight.SemiBold),
+                                                color = colors.secondary
                                             )
                                         }
                                     }
@@ -181,14 +217,13 @@ fun UnitConverterScreen(
                                         TextButton(
                                             onClick = { viewModel.clearInput() },
                                             modifier = Modifier
-                                                .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                                                .defaultMinSize(minWidth = CalqSpacing.touchTarget, minHeight = CalqSpacing.touchTarget)
                                                 .testTag("converter_clear_button")
                                         ) {
                                             Text(
-                                                "CLR",
-                                                fontFamily = ChakraPetchFontFamily,
-                                                fontSize = 12.sp,
-                                                color = colors.keyNumBg
+                                                text = "CLR",
+                                                style = MaterialTheme.typography.labelLarge,
+                                                color = colors.primary
                                             )
                                         }
                                     }
@@ -200,113 +235,148 @@ fun UnitConverterScreen(
                         )
 
                         if (uiState.errorMessage != null) {
-                            Spacer(modifier = Modifier.height(6.dp))
-                            Text(
-                                text = uiState.errorMessage!!,
-                                fontFamily = InterFontFamily,
-                                fontSize = 12.sp,
-                                color = colors.keyNumBg,
-                                modifier = Modifier.testTag("converter_error_text")
+                            Surface(
+                                shape = CalqShapes.default,
+                                color = colors.errorContainer,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("converter_error_text")
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Outlined.ErrorOutline,
+                                        contentDescription = null,
+                                        tint = colors.onErrorContainer,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                    Text(
+                                        text = uiState.errorMessage!!,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = colors.onErrorContainer
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Centered Circular Stitch Swap Button (48dp touch target)
+            item {
+                Box(
+                    modifier = Modifier.fillMaxWidth(),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Surface(
+                        onClick = { viewModel.swapUnits() },
+                        shape = CalqShapes.full,
+                        color = if (colors.isDark) colors.surfaceContainerLow else colors.surfaceContainerLowest,
+                        border = BorderStroke(CalqSpacing.divider, colors.gridBorder),
+                        modifier = Modifier
+                            .size(CalqSpacing.touchTarget)
+                            .testTag("converter_swap_button")
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                imageVector = Icons.Default.SwapVert,
+                                contentDescription = "Swap Source and Target Units",
+                                tint = colors.onSurface,
+                                modifier = Modifier.size(22.dp)
                             )
                         }
                     }
                 }
             }
 
-            // Swap button
+            // Destination Output Card (Stitch surfaceContainerLowest, 12dp, 1dp gridBorder/outlineVariant)
             item {
-                Box(
-                    modifier = Modifier.fillMaxWidth(),
-                    contentAlignment = Alignment.Center
+                val hasValidResult = uiState.outputRaw.isNotEmpty()
+                Surface(
+                    shape = CalqShapes.md,
+                    color = if (colors.isDark) colors.surfaceContainerLow else colors.surfaceContainerLowest,
+                    border = BorderStroke(CalqSpacing.divider, colors.gridBorder),
+                    modifier = Modifier.fillMaxWidth()
                 ) {
-                    FilledTonalButton(
-                        onClick = { viewModel.swapUnits() },
-                        shape = RoundedCornerShape(14.dp),
-                        colors = ButtonDefaults.filledTonalButtonColors(
-                            containerColor = colors.keyOpBg,
-                            contentColor = Color.White
-                        ),
-                        modifier = Modifier
-                            .height(48.dp)
-                            .testTag("converter_swap_button")
+                    Column(
+                        modifier = Modifier.padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
-                        Icon(
-                            imageVector = Icons.Default.SwapVert,
-                            contentDescription = "Swap Units"
-                        )
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text(
-                            text = "SWAP UNITS",
-                            fontFamily = ChakraPetchFontFamily,
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 13.sp,
-                            letterSpacing = 1.sp
-                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = "To",
+                                style = MaterialTheme.typography.labelLarge,
+                                color = colors.onSurfaceVariant
+                            )
+                            UnitDropdownSelector(
+                                selectedUnit = uiState.targetUnit,
+                                units = uiState.availableUnits,
+                                onSelect = { viewModel.selectTargetUnit(it) },
+                                testTag = "converter_target_unit_dropdown"
+                            )
+                        }
+
+                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Text(
+                                text = if (hasValidResult) "$formattedOutput ${uiState.targetUnit.symbol}" else "—",
+                                style = MaterialTheme.typography.displayMedium.copy(
+                                    fontWeight = FontWeight.SemiBold,
+                                    fontFeatureSettings = "tnum"
+                                ),
+                                color = if (hasValidResult) colors.onSurface else colors.onSurfaceVariant,
+                                modifier = Modifier.testTag("converter_output_text")
+                            )
+                            Text(
+                                text = when {
+                                    hasValidResult -> "${uiState.inputText} ${uiState.sourceUnit.name} = $formattedOutput ${uiState.targetUnit.name}"
+                                    uiState.errorMessage != null -> "Adjust the input value to convert"
+                                    else -> "Enter a numeric value above to convert"
+                                },
+                                style = MaterialTheme.typography.bodySmall,
+                                color = colors.onSurfaceVariant,
+                                modifier = Modifier.testTag("converter_summary_text")
+                            )
+                        }
                     }
                 }
             }
 
-            // Target card
+            // Stitch Conversion Factor Reference Footer
             item {
                 Surface(
-                    shape = RoundedCornerShape(18.dp),
-                    color = colors.screenBg,
-                    border = BorderStroke(1.dp, colors.chassisBorder),
+                    shape = CalqShapes.default,
+                    color = colors.surfaceContainerLow,
+                    border = BorderStroke(CalqSpacing.divider, colors.outlineVariant),
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    Column(modifier = Modifier.padding(16.dp)) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 14.dp, vertical = 12.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
                         Text(
-                            text = "TO",
-                            fontFamily = ChakraPetchFontFamily,
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 11.sp,
-                            letterSpacing = 1.2.sp,
-                            color = colors.keyOpBg
+                            text = "Conversion factor",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = colors.onSurfaceVariant
                         )
-                        Spacer(modifier = Modifier.height(8.dp))
-
-                        UnitDropdownSelector(
-                            selectedUnit = uiState.targetUnit,
-                            units = uiState.availableUnits,
-                            onSelect = { viewModel.selectTargetUnit(it) },
-                            testTag = "converter_target_unit_dropdown"
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            text = referenceFactorText,
+                            style = CalqMonoTypography.monoSmall,
+                            color = colors.onSurface,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.testTag("converter_factor_text")
                         )
-
-                        Spacer(modifier = Modifier.height(14.dp))
-
-                        Surface(
-                            shape = RoundedCornerShape(14.dp),
-                            color = colors.chassisBg.copy(alpha = if (colors.isDark) 0.12f else 0.1f),
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Column(modifier = Modifier.padding(14.dp)) {
-                                val hasValidResult = uiState.outputRaw.isNotEmpty()
-                                Text(
-                                    text = if (hasValidResult) {
-                                        "$formattedOutput ${uiState.targetUnit.symbol}"
-                                    } else {
-                                        "—"
-                                    },
-                                    fontFamily = ChakraPetchFontFamily,
-                                    fontWeight = FontWeight.Bold,
-                                    fontSize = 28.sp,
-                                    color = if (hasValidResult) colors.screenText else colors.screenSubtext,
-                                    modifier = Modifier.testTag("converter_output_text")
-                                )
-                                Spacer(modifier = Modifier.height(4.dp))
-                                Text(
-                                    text = when {
-                                        hasValidResult -> "${uiState.inputText} ${uiState.sourceUnit.name} = $formattedOutput ${uiState.targetUnit.name}"
-                                        uiState.errorMessage != null -> "Adjust the input value to convert"
-                                        else -> "Enter a value to convert"
-                                    },
-                                    fontFamily = InterFontFamily,
-                                    fontSize = 12.sp,
-                                    color = colors.screenSubtext,
-                                    modifier = Modifier.testTag("converter_summary_text")
-                                )
-                            }
-                        }
                     }
                 }
             }
@@ -324,51 +394,53 @@ private fun UnitDropdownSelector(
     val colors = LocalCalqColors.current
     var expanded by remember { mutableStateOf(false) }
 
-    Box(modifier = Modifier.fillMaxWidth()) {
+    Box {
         Surface(
             onClick = { expanded = true },
-            shape = RoundedCornerShape(12.dp),
-            color = colors.keyOpBg.copy(alpha = 0.16f),
-            border = BorderStroke(1.dp, colors.keyOpBg.copy(alpha = 0.5f)),
+            shape = CalqShapes.default,
+            color = if (colors.isDark) colors.surfaceContainer else colors.surfaceContainerLowest,
+            border = BorderStroke(CalqSpacing.divider, colors.outlineVariant),
             modifier = Modifier
-                .fillMaxWidth()
-                .height(48.dp)
+                .defaultMinSize(minHeight = CalqSpacing.touchTarget)
                 .testTag(testTag)
         ) {
             Row(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(horizontal = 14.dp),
+                modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
                 Text(
                     text = "${selectedUnit.name} (${selectedUnit.symbol})",
-                    fontFamily = InterFontFamily,
-                    fontWeight = FontWeight.SemiBold,
-                    fontSize = 14.sp,
-                    color = colors.screenText,
+                    style = MaterialTheme.typography.labelLarge,
+                    color = colors.onSurface,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
                 Icon(
-                    imageVector = Icons.Default.ArrowDropDown,
+                    imageVector = Icons.Default.KeyboardArrowDown,
                     contentDescription = "Select unit",
-                    tint = colors.screenText
+                    tint = colors.onSurface,
+                    modifier = Modifier.size(18.dp)
                 )
             }
         }
 
         DropdownMenu(
             expanded = expanded,
-            onDismissRequest = { expanded = false }
+            onDismissRequest = { expanded = false },
+            modifier = Modifier
+                .background(if (colors.isDark) colors.surfaceContainerLow else colors.surfaceContainerLowest)
+                .border(CalqSpacing.divider, colors.outlineVariant, CalqShapes.default)
         ) {
             units.forEach { unit ->
+                val isCurrent = unit.id == selectedUnit.id
                 DropdownMenuItem(
                     text = {
                         Text(
                             text = "${unit.name} (${unit.symbol})",
-                            fontFamily = InterFontFamily
+                            style = MaterialTheme.typography.bodyMedium,
+                            fontWeight = if (isCurrent) FontWeight.SemiBold else FontWeight.Normal,
+                            color = if (isCurrent) colors.primary else colors.onSurface
                         )
                     },
                     onClick = {

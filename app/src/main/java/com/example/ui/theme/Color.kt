@@ -1,88 +1,231 @@
 package com.example.ui.theme
 
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.unit.dp
 
-// Light Theme (Warm sand/beige chassis + Charcoal inverted display/cards)
-val CalqSandChassisLight = Color(0xFFE4DCD3)
-val CalqOnChassisLight = Color(0xFF1E2124)
-val CalqOnChassisSubtextLight = Color(0xFF52565B)
-val CalqChassisInputBgLight = Color(0xFFF0EAE3)
-val CalqScreenBgLight = Color(0xFF1E2124)
-val CalqScreenInputBgLight = Color(0xFF282C30)
-val CalqScreenTextLight = Color(0xFFE5DDD3)
-val CalqScreenSubtextLight = Color(0xFFA7ACB2)
-val CalqKeyNumBgLight = Color(0xFFE75A4D)
-val CalqKeyNumTextLight = Color(0xFFFFFFFF)
-val CalqKeyOpBgLight = Color(0xFF6B8FA7)
-val CalqKeyOpTextLight = Color(0xFFFFFFFF)
-val CalqKeyUtilBgLight = Color(0xFF8E9196)
-val CalqKeyUtilTextLight = Color(0xFFFFFFFF)
-val CalqBevelHighlightLight = Color(0x35FFFFFF)
-val CalqBevelShadowLight = Color(0x2E000000)
-val CalqChassisBorderLight = Color(0xFFC7BBB0)
+// -----------------------------------------------------------------------------
+// Stitch Design System — Brand & Surface Palette (Light & Dark)
+// -----------------------------------------------------------------------------
 
-// Dark Theme (Matte charcoal chassis + Warm cream inverted display/cards)
-val CalqCharcoalChassisDark = Color(0xFF1B1D1F)
-val CalqOnChassisDark = Color(0xFFE5DDD3)
-val CalqOnChassisSubtextDark = Color(0xFFA8A39B)
-val CalqChassisInputBgDark = Color(0xFF25282C)
-val CalqScreenBgDark = Color(0xFFE5DDD3)
-val CalqScreenInputBgDark = Color(0xFFF0EAE2)
-val CalqScreenTextDark = Color(0xFF1B1D1F)
-val CalqScreenSubtextDark = Color(0xFF53504A)
-val CalqKeyNumBgDark = Color(0xFFE75A4D)
-val CalqKeyNumTextDark = Color(0xFFFFFFFF)
-val CalqKeyOpBgDark = Color(0xFF6B8FA7)
-val CalqKeyOpTextDark = Color(0xFFFFFFFF)
-val CalqKeyUtilBgDark = Color(0xFF43474B)
-val CalqKeyUtilTextDark = Color(0xFFE5DDD3)
-val CalqBevelHighlightDark = Color(0x25FFFFFF)
-val CalqBevelShadowDark = Color(0x55000000)
-val CalqChassisBorderDark = Color(0xFF34383D)
+// Signature Brand Accent
+val StitchAccent = Color(0xFFF43F50)
+val StitchOnAccentDark = Color(0xFF1E1E1E)
+
+// Light Theme Surfaces & Neutrals
+val StitchBackgroundLight = Color(0xFFF8F6F2)
+val StitchSurfaceLight = Color(0xFFF8F6F2)
+val StitchOnSurfaceLight = Color(0xFF111111)
+val StitchOnSurfaceVariantLight = Color(0xFF5C5A56)
+val StitchSurfaceDimLight = Color(0xFFECE9E2)
+val StitchSurfaceBrightLight = Color(0xFFFFFFFF)
+val StitchSurfaceContainerLowestLight = Color(0xFFFFFFFF)
+val StitchSurfaceContainerLowLight = Color(0xFFF3F0EA)
+val StitchSurfaceContainerLight = Color(0xFFECE8E0)
+val StitchSurfaceContainerHighLight = Color(0xFFE4DFD6)
+val StitchSurfaceContainerHighestLight = Color(0xFFDAD4CA)
+val StitchOutlineLight = Color(0xFF8C8881)
+val StitchOutlineVariantLight = Color(0xFFE2DFD9)
+val StitchInverseSurfaceLight = Color(0xFF1C1C1A)
+val StitchInverseOnSurfaceLight = Color(0xFFF5F3EE)
+val StitchGridBorderLight = Color(0xFF111111)
+
+// Light Theme Semantic Accents
+val StitchPrimaryLight = Color(0xFFC91F30)
+val StitchOnPrimaryLight = Color(0xFFFFFFFF)
+val StitchPrimaryContainerLight = Color(0xFFFFEDEC)
+val StitchOnPrimaryContainerLight = Color(0xFF680013)
+val StitchSecondaryLight = Color(0xFF2B59C3)
+val StitchOnSecondaryLight = Color(0xFFFFFFFF)
+val StitchSecondaryContainerLight = Color(0xFFE8EEFF)
+val StitchOnSecondaryContainerLight = Color(0xFF0F296B)
+val StitchTertiaryLight = Color(0xFF007A63)
+val StitchOnTertiaryLight = Color(0xFFFFFFFF)
+val StitchTertiaryContainerLight = Color(0xFFE0F5F0)
+val StitchOnTertiaryContainerLight = Color(0xFF00382B)
+val StitchErrorLight = Color(0xFFBA1A1A)
+val StitchOnErrorLight = Color(0xFFFFFFFF)
+val StitchErrorContainerLight = Color(0xFFFFDAD6)
+val StitchOnErrorContainerLight = Color(0xFF93000A)
+
+// Dark Theme Surfaces & Neutrals
+val StitchBackgroundDark = Color(0xFF141413)
+val StitchSurfaceDark = Color(0xFF141413)
+val StitchOnSurfaceDark = Color(0xFFF5F3EE)
+val StitchOnSurfaceVariantDark = Color(0xFFA8A49C)
+val StitchSurfaceDimDark = Color(0xFF0F0F0E)
+val StitchSurfaceBrightDark = Color(0xFF2A2A27)
+val StitchSurfaceContainerLowestDark = Color(0xFF10100F)
+val StitchSurfaceContainerLowDark = Color(0xFF1C1C1A)
+val StitchSurfaceContainerDark = Color(0xFF242422)
+val StitchSurfaceContainerHighDark = Color(0xFF2E2E2B)
+val StitchSurfaceContainerHighestDark = Color(0xFF383834)
+val StitchOutlineDark = Color(0xFF73706A)
+val StitchOutlineVariantDark = Color(0xFF2F2F2C)
+val StitchInverseSurfaceDark = Color(0xFFF5F3EE)
+val StitchInverseOnSurfaceDark = Color(0xFF1C1C1A)
+val StitchGridBorderDark = Color(0xFFF5F3EE)
+
+// Dark Theme Semantic Accents
+val StitchPrimaryDark = Color(0xFFFF5A68)
+val StitchOnPrimaryDark = Color(0xFF2B0005)
+val StitchPrimaryContainerDark = Color(0xFF5C101B)
+val StitchOnPrimaryContainerDark = Color(0xFFFFDAD9)
+val StitchSecondaryDark = Color(0xFF7AA2FF)
+val StitchOnSecondaryDark = Color(0xFF0A1E52)
+val StitchSecondaryContainerDark = Color(0xFF1B3370)
+val StitchOnSecondaryContainerDark = Color(0xFFDCE5FF)
+val StitchTertiaryDark = Color(0xFF47BE9D)
+val StitchOnTertiaryDark = Color(0xFF002920)
+val StitchTertiaryContainerDark = Color(0xFF004D3C)
+val StitchOnTertiaryContainerDark = Color(0xFFBAFFE6)
+val StitchErrorDark = Color(0xFFFFB4AB)
+val StitchOnErrorDark = Color(0xFF690005)
+val StitchErrorContainerDark = Color(0xFF93000A)
+val StitchOnErrorContainerDark = Color(0xFFFFDAD6)
+
+// -----------------------------------------------------------------------------
+// Stitch Spacing, Shape & Motion Constants
+// -----------------------------------------------------------------------------
+
+object CalqSpacing {
+    val xs = 4.dp
+    val sm = 8.dp
+    val md12 = 12.dp
+    val md = 16.dp
+    val pageMargin = 16.dp
+    val lg20 = 20.dp
+    val lg = 24.dp
+    val xl = 32.dp
+    val touchTarget = 48.dp
+    val divider = 1.dp
+}
+
+object CalqShapes {
+    val none = RoundedCornerShape(0.dp)
+    val sm = RoundedCornerShape(4.dp)
+    val default = RoundedCornerShape(8.dp)
+    val md = RoundedCornerShape(12.dp)
+    val lg = RoundedCornerShape(16.dp)
+    val full = CircleShape
+}
+
+object CalqMotion {
+    const val pressDurationMs = 90
+    const val enterDurationMs = 220
+    const val exitDurationMs = 150
+}
+
+// -----------------------------------------------------------------------------
+// Unified CALQ Theme Palette (Stitch Tokens + Backwards-Compatible Aliases)
+// -----------------------------------------------------------------------------
 
 @Immutable
 data class CalqThemeColors(
-    val chassisBg: Color,
-    val onChassis: Color,
-    val onChassisSubtext: Color,
-    val chassisInputBg: Color,
-    val chassisBorder: Color,
-    val screenBg: Color,
-    val screenInputBg: Color,
-    val screenText: Color,
-    val screenSubtext: Color,
-    val keyNumBg: Color,
-    val keyNumText: Color,
-    val keyOpBg: Color,
-    val keyOpText: Color,
-    val keyUtilBg: Color,
-    val keyUtilText: Color,
-    val bevelHighlight: Color,
-    val bevelShadow: Color,
-    val isDark: Boolean
+    // Stitch Design System Tokens
+    val accent: Color,
+    val primary: Color,
+    val onPrimary: Color,
+    val primaryContainer: Color,
+    val onPrimaryContainer: Color,
+    val secondary: Color,
+    val onSecondary: Color,
+    val secondaryContainer: Color,
+    val onSecondaryContainer: Color,
+    val tertiary: Color,
+    val onTertiary: Color,
+    val tertiaryContainer: Color,
+    val onTertiaryContainer: Color,
+    val error: Color,
+    val onError: Color,
+    val errorContainer: Color,
+    val onErrorContainer: Color,
+    val background: Color,
+    val surface: Color,
+    val onSurface: Color,
+    val onSurfaceVariant: Color,
+    val surfaceDim: Color,
+    val surfaceBright: Color,
+    val surfaceContainerLowest: Color,
+    val surfaceContainerLow: Color,
+    val surfaceContainer: Color,
+    val surfaceContainerHigh: Color,
+    val surfaceContainerHighest: Color,
+    val outline: Color,
+    val outlineVariant: Color,
+    val inverseSurface: Color,
+    val inverseOnSurface: Color,
+    val gridBorder: Color,
+    val keypadCellBg: Color,
+    val keypadCellPressedBg: Color,
+    val keypadOperatorBg: Color,
+    val keypadOperatorContent: Color,
+    val keypadOperatorPressedBg: Color,
+    val isDark: Boolean,
+
+    // Legacy aliases mapped cleanly to Stitch tokens so existing tests & helpers stay valid
+    val chassisBg: Color = background,
+    val onChassis: Color = onSurface,
+    val onChassisSubtext: Color = onSurfaceVariant,
+    val chassisInputBg: Color = surfaceContainerLow,
+    val chassisBorder: Color = outlineVariant,
+    val screenBg: Color = if (isDark) surfaceContainerLow else surfaceContainerLowest,
+    val screenInputBg: Color = if (isDark) surfaceContainer else surfaceContainerLow,
+    val screenText: Color = onSurface,
+    val screenSubtext: Color = onSurfaceVariant,
+    val keyNumBg: Color = primary,
+    val keyNumText: Color = onPrimary,
+    val keyOpBg: Color = secondary,
+    val keyOpText: Color = onSecondary,
+    val keyUtilBg: Color = surfaceContainerHigh,
+    val keyUtilText: Color = onSurface,
+    val bevelHighlight: Color = Color.Transparent,
+    val bevelShadow: Color = Color.Transparent
 )
 
 val LocalCalqColors = staticCompositionLocalOf {
     CalqThemeColors(
-        chassisBg = CalqSandChassisLight,
-        onChassis = CalqOnChassisLight,
-        onChassisSubtext = CalqOnChassisSubtextLight,
-        chassisInputBg = CalqChassisInputBgLight,
-        chassisBorder = CalqChassisBorderLight,
-        screenBg = CalqScreenBgLight,
-        screenInputBg = CalqScreenInputBgLight,
-        screenText = CalqScreenTextLight,
-        screenSubtext = CalqScreenSubtextLight,
-        keyNumBg = CalqKeyNumBgLight,
-        keyNumText = CalqKeyNumTextLight,
-        keyOpBg = CalqKeyOpBgLight,
-        keyOpText = CalqKeyOpTextLight,
-        keyUtilBg = CalqKeyUtilBgLight,
-        keyUtilText = CalqKeyUtilTextLight,
-        bevelHighlight = CalqBevelHighlightLight,
-        bevelShadow = CalqBevelShadowLight,
+        accent = StitchAccent,
+        primary = StitchPrimaryLight,
+        onPrimary = StitchOnPrimaryLight,
+        primaryContainer = StitchPrimaryContainerLight,
+        onPrimaryContainer = StitchOnPrimaryContainerLight,
+        secondary = StitchSecondaryLight,
+        onSecondary = StitchOnSecondaryLight,
+        secondaryContainer = StitchSecondaryContainerLight,
+        onSecondaryContainer = StitchOnSecondaryContainerLight,
+        tertiary = StitchTertiaryLight,
+        onTertiary = StitchOnTertiaryLight,
+        tertiaryContainer = StitchTertiaryContainerLight,
+        onTertiaryContainer = StitchOnTertiaryContainerLight,
+        error = StitchErrorLight,
+        onError = StitchOnErrorLight,
+        errorContainer = StitchErrorContainerLight,
+        onErrorContainer = StitchOnErrorContainerLight,
+        background = StitchBackgroundLight,
+        surface = StitchSurfaceLight,
+        onSurface = StitchOnSurfaceLight,
+        onSurfaceVariant = StitchOnSurfaceVariantLight,
+        surfaceDim = StitchSurfaceDimLight,
+        surfaceBright = StitchSurfaceBrightLight,
+        surfaceContainerLowest = StitchSurfaceContainerLowestLight,
+        surfaceContainerLow = StitchSurfaceContainerLowLight,
+        surfaceContainer = StitchSurfaceContainerLight,
+        surfaceContainerHigh = StitchSurfaceContainerHighLight,
+        surfaceContainerHighest = StitchSurfaceContainerHighestLight,
+        outline = StitchOutlineLight,
+        outlineVariant = StitchOutlineVariantLight,
+        inverseSurface = StitchInverseSurfaceLight,
+        inverseOnSurface = StitchInverseOnSurfaceLight,
+        gridBorder = StitchGridBorderLight,
+        keypadCellBg = StitchSurfaceContainerLowestLight,
+        keypadCellPressedBg = StitchSurfaceContainerLowLight,
+        keypadOperatorBg = StitchAccent,
+        keypadOperatorContent = Color.White,
+        keypadOperatorPressedBg = StitchPrimaryLight,
         isDark = false
     )
 }

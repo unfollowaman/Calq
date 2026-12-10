@@ -1,18 +1,50 @@
 package com.example.ui
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.*
-import androidx.compose.runtime.*
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material3.DrawerValue
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalDrawerSheet
+import androidx.compose.material3.ModalNavigationDrawer
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.rememberDrawerState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -25,8 +57,10 @@ import com.example.BuildConfig
 import com.example.audio.TactileFeedbackManager
 import com.example.navigation.CalqRoutes
 import com.example.navigation.DrawerDestination
-import com.example.ui.theme.ChakraPetchFontFamily
-import com.example.ui.theme.InterFontFamily
+import com.example.ui.components.CalqWordmark
+import com.example.ui.theme.CalqMonoTypography
+import com.example.ui.theme.CalqShapes
+import com.example.ui.theme.CalqSpacing
 import com.example.ui.theme.LocalCalqColors
 import com.example.viewmodel.CalculatorMode
 import com.example.viewmodel.CalculatorViewModel
@@ -50,7 +84,6 @@ fun CalqAppShell(
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
-    val colors = LocalCalqColors.current
     val navController = rememberNavController()
     val drawerState = rememberDrawerState(initialValue = DrawerValue.Closed)
     val scope = rememberCoroutineScope()
@@ -75,6 +108,10 @@ fun CalqAppShell(
         scope.launch { drawerState.open() }
     }
 
+    val closeDrawer: () -> Unit = {
+        scope.launch { drawerState.close() }
+    }
+
     fun navigateToTopLevel(route: String) {
         scope.launch { drawerState.close() }
         if (currentRoute == route) return
@@ -90,6 +127,12 @@ fun CalqAppShell(
         }
     }
 
+    val navigateBackToPrevious: () -> Unit = {
+        if (!navController.popBackStack()) {
+            navigateToTopLevel(CalqRoutes.CALCULATOR)
+        }
+    }
+
     BackHandler(enabled = drawerState.isOpen) {
         scope.launch { drawerState.close() }
     }
@@ -100,7 +143,8 @@ fun CalqAppShell(
         drawerContent = {
             CalqNavigationDrawerSheet(
                 activeDestination = activeDestination,
-                onSelectDestination = { dest -> navigateToTopLevel(dest.route) }
+                onSelectDestination = { dest -> navigateToTopLevel(dest.route) },
+                onClose = closeDrawer
             )
         },
         modifier = modifier.fillMaxSize()
@@ -121,6 +165,16 @@ fun CalqAppShell(
                             scope.launch {
                                 snackbarHostState.showSnackbar("Saved calculation")
                             }
+                        },
+                        onNavigateToGraphing = {
+                            navController.navigate(CalqRoutes.GRAPHING) {
+                                launchSingleTop = true
+                            }
+                        },
+                        onNavigateToMatrix = {
+                            navController.navigate(CalqRoutes.MATRIX) {
+                                launchSingleTop = true
+                            }
                         }
                     )
                 }
@@ -129,6 +183,7 @@ fun CalqAppShell(
                     ModesScreen(
                         currentCalculatorMode = calcState.mode,
                         onOpenMenu = openDrawer,
+                        onNavigateBack = navigateBackToPrevious,
                         onSelectStandard = {
                             calculatorViewModel.setMode(CalculatorMode.STANDARD)
                             navigateToTopLevel(CalqRoutes.CALCULATOR)
@@ -154,6 +209,7 @@ fun CalqAppShell(
                     HistoryScreen(
                         calculatorViewModel = calculatorViewModel,
                         onOpenMenu = openDrawer,
+                        onNavigateBack = navigateBackToPrevious,
                         onRecallCalculation = { entity ->
                             calculatorViewModel.recallCalculation(entity)
                             navigateToTopLevel(CalqRoutes.CALCULATOR)
@@ -171,7 +227,8 @@ fun CalqAppShell(
                     UnitConverterScreen(
                         viewModel = unitConverterViewModel,
                         numberFormat = prefs.numberFormat,
-                        onOpenMenu = openDrawer
+                        onOpenMenu = openDrawer,
+                        onNavigateBack = navigateBackToPrevious
                     )
                 }
 
@@ -181,6 +238,7 @@ fun CalqAppShell(
                         numberFormat = prefs.numberFormat,
                         angleUnit = prefs.angleUnit,
                         onOpenMenu = openDrawer,
+                        onNavigateBack = navigateBackToPrevious,
                         onRecallSaved = { saved ->
                             calculatorViewModel.recallSavedCalculation(saved)
                             navigateToTopLevel(CalqRoutes.CALCULATOR)
@@ -191,26 +249,31 @@ fun CalqAppShell(
                 composable(CalqRoutes.FORMULA_LIBRARY) {
                     FormulaLibraryScreen(
                         viewModel = formulaLibraryViewModel,
-                        onOpenMenu = openDrawer
+                        onOpenMenu = openDrawer,
+                        onNavigateBack = navigateBackToPrevious
                     )
                 }
 
                 composable(CalqRoutes.SETTINGS) {
                     SettingsScreen(
                         viewModel = settingsViewModel,
-                        onOpenMenu = openDrawer
+                        onOpenMenu = openDrawer,
+                        onNavigateBack = navigateBackToPrevious
                     )
                 }
 
                 composable(CalqRoutes.ABOUT) {
-                    AboutScreen(onOpenMenu = openDrawer)
+                    AboutScreen(
+                        onOpenMenu = openDrawer,
+                        onNavigateBack = navigateBackToPrevious
+                    )
                 }
 
                 composable(CalqRoutes.GRAPHING) {
                     GraphingScreen(
                         viewModel = graphingViewModel,
                         onOpenMenu = openDrawer,
-                        onNavigateBack = { navController.popBackStack() }
+                        onNavigateBack = navigateBackToPrevious
                     )
                 }
 
@@ -219,7 +282,7 @@ fun CalqAppShell(
                         viewModel = matrixViewModel,
                         numberFormat = prefs.numberFormat,
                         onOpenMenu = openDrawer,
-                        onNavigateBack = { navController.popBackStack() }
+                        onNavigateBack = navigateBackToPrevious
                     )
                 }
             }
@@ -238,15 +301,17 @@ fun CalqAppShell(
 @Composable
 private fun CalqNavigationDrawerSheet(
     activeDestination: DrawerDestination,
-    onSelectDestination: (DrawerDestination) -> Unit
+    onSelectDestination: (DrawerDestination) -> Unit,
+    onClose: () -> Unit
 ) {
     val colors = LocalCalqColors.current
 
     ModalDrawerSheet(
-        drawerContainerColor = colors.chassisBg,
-        drawerContentColor = colors.onChassis,
+        drawerContainerColor = colors.background,
+        drawerContentColor = colors.onSurface,
+        drawerShape = CalqShapes.none,
         modifier = Modifier
-            .widthIn(max = 300.dp)
+            .widthIn(max = 320.dp)
             .testTag("navigation_drawer_sheet")
     ) {
         Column(
@@ -254,72 +319,112 @@ private fun CalqNavigationDrawerSheet(
                 .fillMaxSize()
                 .statusBarsPadding()
                 .navigationBarsPadding()
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = 12.dp, vertical = 14.dp)
         ) {
-            // Brand header
-            Surface(
-                shape = RoundedCornerShape(16.dp),
-                color = colors.screenBg,
+            // Stitch Drawer Header: CALQ Wordmark + Inverse Close Square Button
+            Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 4.dp, vertical = 6.dp)
+                    .height(72.dp)
+                    .padding(horizontal = CalqSpacing.lg20),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                Column(modifier = Modifier.padding(16.dp)) {
-                    Text(
-                        text = "CALQ",
-                        fontFamily = ChakraPetchFontFamily,
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 24.sp,
-                        letterSpacing = 3.sp,
-                        color = colors.screenText
-                    )
-                    Spacer(modifier = Modifier.height(2.dp))
-                    Text(
-                        text = "Mathematical Utility • v${BuildConfig.VERSION_NAME}",
-                        fontFamily = InterFontFamily,
-                        fontSize = 12.sp,
-                        color = colors.screenSubtext
-                    )
+                CalqWordmark(fontSize = 22.sp)
+
+                Surface(
+                    onClick = onClose,
+                    shape = CalqShapes.default,
+                    color = colors.inverseSurface,
+                    modifier = Modifier
+                        .size(CalqSpacing.touchTarget)
+                        .testTag("drawer_close_button")
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            imageVector = Icons.Default.Close,
+                            contentDescription = "Close Navigation Menu",
+                            tint = colors.inverseOnSurface,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
                 }
             }
 
-            Spacer(modifier = Modifier.height(10.dp))
-            HorizontalDivider(color = colors.chassisBorder)
-            Spacer(modifier = Modifier.height(10.dp))
+            HorizontalDivider(thickness = CalqSpacing.divider, color = colors.gridBorder)
 
-            DrawerDestination.entries.forEach { destination ->
-                val selected = destination == activeDestination
-                NavigationDrawerItem(
-                    label = {
-                        Text(
-                            text = destination.label,
-                            fontFamily = ChakraPetchFontFamily,
-                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                            fontSize = 15.sp
-                        )
-                    },
-                    icon = {
+            // Hairline-divided Destinations List
+            Column(
+                modifier = Modifier
+                    .weight(1f)
+                    .verticalScroll(rememberScrollState())
+            ) {
+                DrawerDestination.entries.forEachIndexed { index, destination ->
+                    val selected = destination == activeDestination
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .defaultMinSize(minHeight = 60.dp)
+                            .background(
+                                if (selected) colors.primaryContainer.copy(alpha = 0.45f)
+                                else colors.background
+                            )
+                            .clickable(role = Role.Tab) { onSelectDestination(destination) }
+                            .padding(horizontal = CalqSpacing.lg20, vertical = 14.dp)
+                            .testTag("drawer_item_${destination.route}"),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(14.dp)
+                    ) {
                         Icon(
                             imageVector = destination.icon,
-                            contentDescription = destination.label
+                            contentDescription = null,
+                            tint = if (selected) colors.primary else colors.onSurfaceVariant,
+                            modifier = Modifier.size(22.dp)
                         )
-                    },
-                    selected = selected,
-                    onClick = { onSelectDestination(destination) },
-                    shape = RoundedCornerShape(14.dp),
-                    colors = NavigationDrawerItemDefaults.colors(
-                        selectedContainerColor = colors.keyNumBg,
-                        selectedIconColor = colors.keyNumText,
-                        selectedTextColor = colors.keyNumText,
-                        unselectedContainerColor = Color.Transparent,
-                        unselectedIconColor = colors.onChassis,
-                        unselectedTextColor = colors.onChassis
-                    ),
-                    modifier = Modifier
-                        .padding(vertical = 2.dp)
-                        .testTag("drawer_item_${destination.route}")
+                        Text(
+                            text = destination.label,
+                            style = MaterialTheme.typography.titleLarge.copy(
+                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
+                            ),
+                            color = if (selected) colors.primary else colors.onSurface,
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                    if (index < DrawerDestination.entries.lastIndex) {
+                        HorizontalDivider(
+                            thickness = CalqSpacing.divider,
+                            color = colors.outlineVariant,
+                            modifier = Modifier.padding(horizontal = CalqSpacing.lg20)
+                        )
+                    }
+                }
+            }
+
+            // Subtle Stitch Footer Metadata
+            HorizontalDivider(thickness = CalqSpacing.divider, color = colors.outlineVariant)
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = CalqSpacing.lg20, vertical = 14.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "Offline Mathematical Utility",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = colors.onSurfaceVariant
                 )
+                Surface(
+                    shape = CalqShapes.sm,
+                    color = colors.surfaceContainerLow,
+                    border = BorderStroke(CalqSpacing.divider, colors.outlineVariant)
+                ) {
+                    Text(
+                        text = "v${BuildConfig.VERSION_NAME}",
+                        style = CalqMonoTypography.monoSmall,
+                        color = colors.onSurfaceVariant,
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                    )
+                }
             }
         }
     }

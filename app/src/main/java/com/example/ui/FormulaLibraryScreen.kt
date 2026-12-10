@@ -3,36 +3,68 @@ package com.example.ui
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.defaultMinSize
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Bookmark
 import androidx.compose.material.icons.filled.Clear
-import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.automirrored.outlined.MenuBook
 import androidx.compose.material.icons.outlined.BookmarkBorder
-import androidx.compose.material3.*
-import androidx.compose.runtime.*
+import androidx.compose.material.icons.outlined.ContentCopy
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.data.FormulaCategory
 import com.example.data.FormulaEntry
+import com.example.ui.components.CalqChip
+import com.example.ui.components.CalqEmptyState
+import com.example.ui.components.CalqOutlinedButton
+import com.example.ui.components.CalqPrimaryButton
 import com.example.ui.components.CalqSectionTopBar
-import com.example.ui.theme.ChakraPetchFontFamily
-import com.example.ui.theme.InterFontFamily
+import com.example.ui.theme.CalqMonoTypography
+import com.example.ui.theme.CalqShapes
+import com.example.ui.theme.CalqSpacing
 import com.example.ui.theme.LocalCalqColors
 import com.example.ui.theme.calqChassisTextFieldColors
 import com.example.viewmodel.FormulaLibraryViewModel
@@ -42,6 +74,7 @@ import kotlinx.coroutines.launch
 fun FormulaLibraryScreen(
     viewModel: FormulaLibraryViewModel,
     onOpenMenu: () -> Unit,
+    onNavigateBack: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
@@ -57,7 +90,7 @@ fun FormulaLibraryScreen(
     }
 
     Scaffold(
-        containerColor = colors.chassisBg,
+        containerColor = colors.background,
         snackbarHost = { SnackbarHost(snackbarHostState) },
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
         modifier = modifier
@@ -88,80 +121,82 @@ fun FormulaLibraryScreen(
             ) {
                 CalqSectionTopBar(
                     title = "Formula Library",
-                    subtitle = "${uiState.filteredFormulas.size} formulas available offline",
                     onOpenMenu = onOpenMenu,
+                    onNavigateBack = onNavigateBack,
+                    strongDivider = true,
                     actions = {
                         IconButton(
                             onClick = { viewModel.toggleBookmarkedOnly() },
                             modifier = Modifier
-                                .size(48.dp)
+                                .size(CalqSpacing.touchTarget)
                                 .testTag("formula_bookmark_filter_button")
                         ) {
                             Icon(
                                 imageVector = if (uiState.showBookmarkedOnly) Icons.Default.Bookmark else Icons.Outlined.BookmarkBorder,
                                 contentDescription = if (uiState.showBookmarkedOnly) "Show all formulas" else "Show bookmarked only",
-                                tint = if (uiState.showBookmarkedOnly) colors.keyNumBg else colors.keyOpBg
+                                tint = if (uiState.showBookmarkedOnly) colors.primary else colors.onSurface,
+                                modifier = Modifier.size(22.dp)
                             )
                         }
                     }
                 )
 
-                HorizontalDivider(color = colors.chassisBorder)
-
-                // Search field
+                // Stitch Search Field (12dp rounded, surfaceContainerLowest, 1dp outlineVariant)
                 OutlinedTextField(
                     value = uiState.searchQuery,
                     onValueChange = { viewModel.onSearchQueryChanged(it) },
                     placeholder = {
                         Text(
-                            "Search formulas by name or topic...",
-                            fontFamily = InterFontFamily,
-                            fontSize = 14.sp
+                            text = "Search formulas by name or symbol...",
+                            style = MaterialTheme.typography.bodyMedium
                         )
                     },
                     leadingIcon = {
                         Icon(
                             imageVector = Icons.Default.Search,
                             contentDescription = "Search",
-                            tint = colors.onChassisSubtext
+                            tint = colors.onSurfaceVariant
                         )
                     },
                     trailingIcon = {
                         if (uiState.searchQuery.isNotEmpty()) {
-                            IconButton(onClick = { viewModel.onSearchQueryChanged("") }) {
+                            IconButton(
+                                onClick = { viewModel.onSearchQueryChanged("") },
+                                modifier = Modifier.size(CalqSpacing.touchTarget)
+                            ) {
                                 Icon(
                                     imageVector = Icons.Default.Clear,
                                     contentDescription = "Clear search",
-                                    tint = colors.onChassisSubtext
+                                    tint = colors.onSurfaceVariant
                                 )
                             }
                         }
                     },
                     singleLine = true,
-                    shape = RoundedCornerShape(14.dp),
+                    shape = CalqShapes.md,
                     colors = calqChassisTextFieldColors(),
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 10.dp)
+                        .padding(horizontal = CalqSpacing.pageMargin, vertical = 12.dp)
                         .testTag("formula_search_input")
                 )
 
-                // Category filter chips
+                // Stitch Category Filter Chips (>= 48dp touch targets)
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
                         .horizontalScroll(rememberScrollState())
-                        .padding(horizontal = 16.dp, vertical = 4.dp),
+                        .padding(horizontal = CalqSpacing.pageMargin),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    CategoryChip(
+                    CalqChip(
                         label = "All",
                         selected = uiState.selectedCategory == null,
                         testTag = "formula_category_ALL",
                         onClick = { viewModel.selectCategory(null) }
                     )
                     FormulaCategory.entries.forEach { category ->
-                        CategoryChip(
+                        CalqChip(
                             label = category.displayName,
                             selected = uiState.selectedCategory == category,
                             testTag = "formula_category_${category.name}",
@@ -170,24 +205,25 @@ fun FormulaLibraryScreen(
                     }
                 }
 
-                Spacer(modifier = Modifier.height(6.dp))
+                Spacer(modifier = Modifier.height(8.dp))
+                HorizontalDivider(thickness = CalqSpacing.divider, color = colors.outlineVariant)
 
                 if (uiState.filteredFormulas.isEmpty()) {
-                    Box(
+                    Column(
                         modifier = Modifier
                             .fillMaxWidth()
                             .weight(1f),
-                        contentAlignment = Alignment.Center
+                        verticalArrangement = Arrangement.Center,
+                        horizontalAlignment = Alignment.CenterHorizontally
                     ) {
-                        Text(
-                            text = if (uiState.showBookmarkedOnly) {
-                                "No bookmarked formulas match your filter."
+                        CalqEmptyState(
+                            icon = Icons.AutoMirrored.Outlined.MenuBook,
+                            title = if (uiState.showBookmarkedOnly) "No bookmarked formulas" else "No matching formulas",
+                            subtitle = if (uiState.showBookmarkedOnly) {
+                                "Tap the bookmark icon on any formula to pin it for quick access."
                             } else {
-                                "No formulas match \"${uiState.searchQuery}\"."
-                            },
-                            fontFamily = InterFontFamily,
-                            fontSize = 14.sp,
-                            color = colors.onChassisSubtext
+                                "Try a different keyword or select another category."
+                            }
                         )
                     }
                 } else {
@@ -198,17 +234,25 @@ fun FormulaLibraryScreen(
                             .widthIn(max = 600.dp)
                             .align(Alignment.CenterHorizontally)
                             .testTag("formula_list"),
-                        contentPadding = PaddingValues(16.dp),
-                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                        contentPadding = PaddingValues(bottom = 24.dp)
                     ) {
-                        items(uiState.filteredFormulas, key = { it.id }) { entry ->
+                        itemsIndexed(uiState.filteredFormulas, key = { _, entry -> entry.id }) { index, entry ->
                             val bookmarked = entry.id in uiState.bookmarkedIds
-                            FormulaListItemCard(
+                            FormulaListRow(
                                 entry = entry,
                                 isBookmarked = bookmarked,
                                 onClick = { viewModel.openFormulaDetail(entry) },
                                 onToggleBookmark = { viewModel.toggleBookmark(entry.id) }
                             )
+                            if (index < uiState.filteredFormulas.lastIndex) {
+                                HorizontalDivider(
+                                    thickness = CalqSpacing.divider,
+                                    color = colors.outlineVariant,
+                                    modifier = Modifier.padding(horizontal = CalqSpacing.pageMargin)
+                                )
+                            } else {
+                                HorizontalDivider(thickness = CalqSpacing.divider, color = colors.outlineVariant)
+                            }
                         }
                     }
                 }
@@ -218,103 +262,58 @@ fun FormulaLibraryScreen(
 }
 
 @Composable
-private fun CategoryChip(
-    label: String,
-    selected: Boolean,
-    testTag: String,
-    onClick: () -> Unit
-) {
-    val colors = LocalCalqColors.current
-    Surface(
-        onClick = onClick,
-        shape = RoundedCornerShape(14.dp),
-        color = if (selected) colors.keyOpBg else colors.screenBg,
-        border = BorderStroke(1.dp, if (selected) colors.keyOpBg else colors.chassisBorder),
-        modifier = Modifier
-            .height(34.dp)
-            .testTag(testTag)
-    ) {
-        Box(
-            modifier = Modifier.padding(horizontal = 12.dp),
-            contentAlignment = Alignment.Center
-        ) {
-            Text(
-                text = label,
-                fontFamily = ChakraPetchFontFamily,
-                fontWeight = FontWeight.Bold,
-                fontSize = 11.sp,
-                color = if (selected) Color.White else colors.screenText
-            )
-        }
-    }
-}
-
-@Composable
-private fun FormulaListItemCard(
+private fun FormulaListRow(
     entry: FormulaEntry,
     isBookmarked: Boolean,
     onClick: () -> Unit,
     onToggleBookmark: () -> Unit
 ) {
     val colors = LocalCalqColors.current
-    Surface(
-        onClick = onClick,
-        shape = RoundedCornerShape(16.dp),
-        color = colors.screenBg,
-        border = BorderStroke(1.dp, colors.chassisBorder),
+    Row(
         modifier = Modifier
             .fillMaxWidth()
-            .testTag("formula_card_${entry.id}")
+            .defaultMinSize(minHeight = 76.dp)
+            .clickable(role = Role.Button, onClick = onClick)
+            .padding(start = CalqSpacing.pageMargin, end = 6.dp, top = 12.dp, bottom = 12.dp)
+            .testTag("formula_card_${entry.id}"),
+        verticalAlignment = Alignment.CenterVertically
     ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 14.dp, vertical = 12.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = entry.category.displayName.uppercase(),
-                    fontFamily = ChakraPetchFontFamily,
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 10.sp,
-                    letterSpacing = 1.sp,
-                    color = colors.keyOpBg
-                )
-                Spacer(modifier = Modifier.height(2.dp))
-                Text(
-                    text = entry.name,
-                    fontFamily = InterFontFamily,
-                    fontWeight = FontWeight.SemiBold,
-                    fontSize = 15.sp,
-                    color = colors.screenText,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-                Spacer(modifier = Modifier.height(4.dp))
-                Text(
-                    text = entry.expression,
-                    fontFamily = ChakraPetchFontFamily,
-                    fontWeight = FontWeight.Medium,
-                    fontSize = 15.sp,
-                    color = colors.keyNumBg,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = entry.category.displayName.uppercase(),
+                style = MaterialTheme.typography.labelSmall,
+                color = colors.onSurfaceVariant
+            )
+            Spacer(modifier = Modifier.height(2.dp))
+            Text(
+                text = entry.name,
+                style = MaterialTheme.typography.titleMedium,
+                color = colors.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Spacer(modifier = Modifier.height(4.dp))
+            Text(
+                text = entry.expression,
+                style = CalqMonoTypography.monoMedium.copy(fontWeight = FontWeight.Medium),
+                color = colors.primary,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
 
-            IconButton(
-                onClick = onToggleBookmark,
-                modifier = Modifier
-                    .size(48.dp)
-                    .testTag("formula_bookmark_btn_${entry.id}")
-            ) {
-                Icon(
-                    imageVector = if (isBookmarked) Icons.Default.Bookmark else Icons.Outlined.BookmarkBorder,
-                    contentDescription = if (isBookmarked) "Remove bookmark" else "Bookmark formula",
-                    tint = if (isBookmarked) colors.keyNumBg else colors.screenSubtext
-                )
-            }
+        IconButton(
+            onClick = onToggleBookmark,
+            modifier = Modifier
+                .size(CalqSpacing.touchTarget)
+                .testTag("formula_bookmark_btn_${entry.id}")
+        ) {
+            Icon(
+                imageVector = if (isBookmarked) Icons.Default.Bookmark else Icons.Outlined.BookmarkBorder,
+                contentDescription = if (isBookmarked) "Remove bookmark" else "Bookmark formula",
+                tint = if (isBookmarked) colors.primary else colors.onSurfaceVariant,
+                modifier = Modifier.size(20.dp)
+            )
         }
     }
 }
@@ -333,42 +332,15 @@ private fun FormulaDetailContent(
     Column(
         modifier = modifier
             .fillMaxSize()
+            .background(colors.background)
             .testTag("formula_detail_screen")
     ) {
         CalqSectionTopBar(
-            title = formula.name,
-            subtitle = formula.category.displayName,
+            title = "${formula.category.displayName} · Detail",
             onOpenMenu = null,
             onNavigateBack = onBack,
-            actions = {
-                IconButton(
-                    onClick = onCopy,
-                    modifier = Modifier
-                        .size(48.dp)
-                        .testTag("formula_copy_button")
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.ContentCopy,
-                        contentDescription = "Copy formula expression",
-                        tint = colors.keyOpBg
-                    )
-                }
-                IconButton(
-                    onClick = onToggleBookmark,
-                    modifier = Modifier
-                        .size(48.dp)
-                        .testTag("formula_detail_bookmark_button")
-                ) {
-                    Icon(
-                        imageVector = if (isBookmarked) Icons.Default.Bookmark else Icons.Outlined.BookmarkBorder,
-                        contentDescription = if (isBookmarked) "Remove bookmark" else "Bookmark formula",
-                        tint = if (isBookmarked) colors.keyNumBg else colors.screenSubtext
-                    )
-                }
-            }
+            strongDivider = true
         )
-
-        HorizontalDivider(color = colors.chassisBorder)
 
         LazyColumn(
             modifier = Modifier
@@ -376,96 +348,116 @@ private fun FormulaDetailContent(
                 .weight(1f)
                 .widthIn(max = 600.dp)
                 .align(Alignment.CenterHorizontally),
-            contentPadding = PaddingValues(16.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp)
+            contentPadding = PaddingValues(CalqSpacing.pageMargin),
+            verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
-            // Expression display
+            item {
+                Text(
+                    text = formula.name,
+                    style = MaterialTheme.typography.headlineMedium,
+                    color = colors.onSurface
+                )
+            }
+
+            // Stitch Monospace Equation Box
             item {
                 Surface(
-                    shape = RoundedCornerShape(18.dp),
-                    color = colors.screenBg,
-                    border = BorderStroke(1.dp, colors.chassisBorder),
+                    shape = CalqShapes.md,
+                    color = colors.surfaceContainerLow,
+                    border = BorderStroke(CalqSpacing.divider, colors.gridBorder),
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    Column(modifier = Modifier.padding(18.dp)) {
-                        Text(
-                            text = "EXPRESSION",
-                            fontFamily = ChakraPetchFontFamily,
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 11.sp,
-                            letterSpacing = 1.2.sp,
-                            color = colors.keyOpBg
-                        )
-                        Spacer(modifier = Modifier.height(10.dp))
-                        Text(
-                            text = formula.expression,
-                            fontFamily = ChakraPetchFontFamily,
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 22.sp,
-                            lineHeight = 30.sp,
-                            color = colors.screenText
-                        )
-                        Spacer(modifier = Modifier.height(12.dp))
-                        OutlinedButton(
-                            onClick = onCopy,
-                            border = BorderStroke(1.dp, colors.keyOpBg)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.ContentCopy,
-                                contentDescription = null,
-                                tint = colors.keyOpBg,
-                                modifier = Modifier.size(16.dp)
-                            )
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text(
-                                text = "Copy Expression",
-                                fontFamily = InterFontFamily,
-                                color = colors.keyOpBg
-                            )
+                    Text(
+                        text = formula.expression,
+                        style = CalqMonoTypography.monoLarge.copy(fontWeight = FontWeight.SemiBold),
+                        color = colors.onSurface,
+                        modifier = Modifier.padding(18.dp)
+                    )
+                }
+            }
+
+            // Variables Section
+            item {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(
+                        text = "VARIABLES",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = colors.onSurfaceVariant
+                    )
+                    Surface(
+                        shape = CalqShapes.md,
+                        color = if (colors.isDark) colors.surfaceContainerLow else colors.surfaceContainerLowest,
+                        border = BorderStroke(CalqSpacing.divider, colors.outlineVariant),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(modifier = Modifier.padding(14.dp)) {
+                            formula.variables.forEachIndexed { idx, v ->
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(vertical = 6.dp),
+                                    verticalAlignment = Alignment.Top
+                                ) {
+                                    Text(
+                                        text = v.symbol,
+                                        style = CalqMonoTypography.monoMedium.copy(fontWeight = FontWeight.SemiBold),
+                                        color = colors.primary,
+                                        modifier = Modifier.width(84.dp)
+                                    )
+                                    Text(
+                                        text = v.description,
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = colors.onSurface,
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                }
+                                if (idx < formula.variables.lastIndex) {
+                                    HorizontalDivider(thickness = CalqSpacing.divider, color = colors.outlineVariant)
+                                }
+                            }
                         }
                     }
                 }
             }
 
-            // Variable definitions
+            // Explanation & Units Section
             item {
-                Surface(
-                    shape = RoundedCornerShape(18.dp),
-                    color = colors.screenBg,
-                    border = BorderStroke(1.dp, colors.chassisBorder),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Column(
-                        modifier = Modifier.padding(18.dp),
-                        verticalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        Text(
-                            text = "VARIABLES",
-                            fontFamily = ChakraPetchFontFamily,
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 11.sp,
-                            letterSpacing = 1.2.sp,
-                            color = colors.keyOpBg
-                        )
-                        formula.variables.forEach { v ->
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        text = "EXPLANATION",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = colors.onSurfaceVariant
+                    )
+                    Text(
+                        text = formula.explanation,
+                        style = MaterialTheme.typography.bodyLarge,
+                        color = colors.onSurface
+                    )
+
+                    if (!formula.units.isNullOrBlank()) {
+                        Spacer(modifier = Modifier.height(6.dp))
+                        Surface(
+                            shape = CalqShapes.default,
+                            color = colors.surfaceContainerLow,
+                            border = BorderStroke(CalqSpacing.divider, colors.outlineVariant),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
                             Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                verticalAlignment = Alignment.Top
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 14.dp, vertical = 10.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Text(
-                                    text = v.symbol,
-                                    fontFamily = ChakraPetchFontFamily,
-                                    fontWeight = FontWeight.Bold,
-                                    fontSize = 15.sp,
-                                    color = colors.keyNumBg,
-                                    modifier = Modifier.width(84.dp)
+                                    text = "Typical units",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = colors.onSurfaceVariant
                                 )
                                 Text(
-                                    text = v.description,
-                                    fontFamily = InterFontFamily,
-                                    fontSize = 14.sp,
-                                    color = colors.screenText,
-                                    modifier = Modifier.weight(1f)
+                                    text = formula.units,
+                                    style = CalqMonoTypography.monoSmall,
+                                    color = colors.onSurface
                                 )
                             }
                         }
@@ -473,52 +465,28 @@ private fun FormulaDetailContent(
                 }
             }
 
-            // Explanation & Units
+            // Action Row: Copy Formula + Bookmark
             item {
-                Surface(
-                    shape = RoundedCornerShape(18.dp),
-                    color = colors.screenBg,
-                    border = BorderStroke(1.dp, colors.chassisBorder),
-                    modifier = Modifier.fillMaxWidth()
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    Column(
-                        modifier = Modifier.padding(18.dp),
-                        verticalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        Text(
-                            text = "EXPLANATION",
-                            fontFamily = ChakraPetchFontFamily,
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 11.sp,
-                            letterSpacing = 1.2.sp,
-                            color = colors.keyOpBg
-                        )
-                        Text(
-                            text = formula.explanation,
-                            fontFamily = InterFontFamily,
-                            fontSize = 14.sp,
-                            lineHeight = 20.sp,
-                            color = colors.screenText
-                        )
-
-                        if (!formula.units.isNullOrBlank()) {
-                            HorizontalDivider(color = colors.screenSubtext.copy(alpha = 0.2f))
-                            Text(
-                                text = "TYPICAL UNITS",
-                                fontFamily = ChakraPetchFontFamily,
-                                fontWeight = FontWeight.Bold,
-                                fontSize = 11.sp,
-                                letterSpacing = 1.2.sp,
-                                color = colors.keyOpBg
-                            )
-                            Text(
-                                text = formula.units,
-                                fontFamily = ChakraPetchFontFamily,
-                                fontSize = 13.sp,
-                                color = colors.screenSubtext
-                            )
-                        }
-                    }
+                    CalqPrimaryButton(
+                        text = "Copy formula",
+                        icon = Icons.Outlined.ContentCopy,
+                        onClick = onCopy,
+                        testTag = "formula_copy_button",
+                        modifier = Modifier.weight(1f)
+                    )
+                    CalqOutlinedButton(
+                        text = if (isBookmarked) "Saved" else "Bookmark",
+                        icon = if (isBookmarked) Icons.Default.Bookmark else Icons.Outlined.BookmarkBorder,
+                        onClick = onToggleBookmark,
+                        borderColor = if (isBookmarked) colors.primary else colors.gridBorder,
+                        contentColor = if (isBookmarked) colors.primary else colors.onSurface,
+                        testTag = "formula_detail_bookmark_button",
+                        modifier = Modifier.weight(1f)
+                    )
                 }
             }
         }

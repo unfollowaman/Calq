@@ -4,40 +4,65 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
-import androidx.compose.material3.*
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.data.preferences.AccentColorPreset
 import com.example.math.AngleUnit
 import com.example.math.NumberFormatStyle
 import com.example.math.NumberFormatter
+import com.example.ui.components.CalqPillSwitch
 import com.example.ui.components.CalqSectionTopBar
-import com.example.ui.theme.ChakraPetchFontFamily
-import com.example.ui.theme.InterFontFamily
+import com.example.ui.theme.CalqMonoTypography
+import com.example.ui.theme.CalqShapes
+import com.example.ui.theme.CalqSpacing
 import com.example.ui.theme.LocalCalqColors
-import com.example.ui.theme.calqScreenRadioColors
-import com.example.ui.theme.calqScreenSwitchColors
 import com.example.viewmodel.SettingsViewModel
 
 @Composable
 fun SettingsScreen(
     viewModel: SettingsViewModel,
     onOpenMenu: () -> Unit,
+    onNavigateBack: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     val prefs by viewModel.preferences.collectAsStateWithLifecycle()
@@ -46,18 +71,17 @@ fun SettingsScreen(
     Column(
         modifier = modifier
             .fillMaxSize()
-            .background(colors.chassisBg)
+            .background(colors.background)
             .statusBarsPadding()
             .navigationBarsPadding()
             .testTag("settings_screen")
     ) {
         CalqSectionTopBar(
             title = "Settings",
-            subtitle = "Preferences are saved automatically",
-            onOpenMenu = onOpenMenu
+            onOpenMenu = onOpenMenu,
+            onNavigateBack = onNavigateBack,
+            strongDivider = true
         )
-
-        HorizontalDivider(color = colors.chassisBorder)
 
         LazyColumn(
             modifier = Modifier
@@ -65,313 +89,331 @@ fun SettingsScreen(
                 .weight(1f)
                 .widthIn(max = 600.dp)
                 .align(Alignment.CenterHorizontally),
-            contentPadding = PaddingValues(16.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp)
+            contentPadding = PaddingValues(bottom = 32.dp)
         ) {
-            // 1. Appearance: Theme & Accent Color
+            // 1. Angle Unit Dropdown Row
             item {
-                SettingsCard(title = "APPEARANCE") {
+                SettingsDropdownRow(
+                    title = "Angle Unit",
+                    subtitle = "Trigonometric input and evaluation unit",
+                    selectedLabel = if (prefs.angleUnit == AngleUnit.DEG) "Degree (DEG)" else "Radian (RAD)",
+                    options = AngleUnit.entries,
+                    optionLabel = { unit -> if (unit == AngleUnit.DEG) "Degree (DEG)" else "Radian (RAD)" },
+                    isOptionSelected = { it == prefs.angleUnit },
+                    onSelect = { viewModel.setAngleUnit(it) },
+                    testTag = "settings_angle_${prefs.angleUnit.name}",
+                    optionTestTag = { "settings_angle_${it.name}" }
+                )
+                SettingsRowDivider()
+            }
+
+            // 2. Display Format Dropdown Row (with live numeric preview)
+            item {
+                val currentSample = NumberFormatter.formatDouble(12345.6789, prefs.numberFormat)
+                SettingsDropdownRow(
+                    title = "Display Format",
+                    subtitle = "Preview: $currentSample",
+                    selectedLabel = prefs.numberFormat.label,
+                    options = NumberFormatStyle.entries,
+                    optionLabel = { style ->
+                        "${style.label}  (${NumberFormatter.formatDouble(12345.6789, style)})"
+                    },
+                    isOptionSelected = { it == prefs.numberFormat },
+                    onSelect = { viewModel.setNumberFormat(it) },
+                    testTag = "settings_format_${prefs.numberFormat.name}",
+                    optionTestTag = { "settings_format_${it.name}" }
+                )
+                SettingsRowDivider()
+            }
+
+            // 3. Haptic Feedback Monochrome Pill Switch
+            item {
+                SettingsToggleRow(
+                    title = "Haptic Feedback",
+                    subtitle = "Subtle key press vibration",
+                    checked = prefs.isHapticsEnabled,
+                    onCheckedChange = { viewModel.setHapticsEnabled(it) },
+                    testTag = "settings_haptics_switch"
+                )
+                SettingsRowDivider()
+            }
+
+            // 4. Sound Effects Monochrome Pill Switch
+            item {
+                SettingsToggleRow(
+                    title = "Sound Effects",
+                    subtitle = "Acoustic tactile key clicks",
+                    checked = prefs.isSoundEnabled,
+                    onCheckedChange = { viewModel.setSoundEnabled(it) },
+                    testTag = "settings_sound_switch"
+                )
+                SettingsRowDivider()
+            }
+
+            // 5. Accent Color Circular Swatches (all 5 AccentColorPresets with >= 48dp touch targets)
+            item {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = CalqSpacing.pageMargin, vertical = 16.dp)
+                ) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = "Dark Theme",
-                                fontFamily = InterFontFamily,
-                                fontWeight = FontWeight.SemiBold,
-                                fontSize = 15.sp,
-                                color = colors.screenText
-                            )
-                            Text(
-                                text = if (prefs.isDarkTheme) "Matte charcoal chassis, cream display" else "Warm sand chassis, charcoal display",
-                                fontFamily = InterFontFamily,
-                                fontSize = 12.sp,
-                                color = colors.screenSubtext
-                            )
-                        }
-                        Switch(
-                            checked = prefs.isDarkTheme,
-                            onCheckedChange = { viewModel.setDarkTheme(it) },
-                            colors = calqScreenSwitchColors(),
-                            modifier = Modifier.testTag("settings_dark_theme_switch")
+                        Text(
+                            text = "Accent Color",
+                            style = MaterialTheme.typography.titleMedium,
+                            color = colors.onSurface
+                        )
+                        Text(
+                            text = prefs.accentColor.displayName,
+                            style = MaterialTheme.typography.labelLarge,
+                            color = colors.onSurfaceVariant
                         )
                     }
-
-                    Spacer(modifier = Modifier.height(14.dp))
-                    HorizontalDivider(color = colors.screenSubtext.copy(alpha = 0.2f))
-                    Spacer(modifier = Modifier.height(14.dp))
-
-                    Text(
-                        text = "Accent Color",
-                        fontFamily = InterFontFamily,
-                        fontWeight = FontWeight.SemiBold,
-                        fontSize = 15.sp,
-                        color = colors.screenText
-                    )
-                    Spacer(modifier = Modifier.height(8.dp))
-
-                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Spacer(modifier = Modifier.height(10.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
                         AccentColorPreset.entries.forEach { preset ->
                             val selected = prefs.accentColor == preset
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .heightIn(min = 48.dp)
-                                    .clip(RoundedCornerShape(12.dp))
-                                    .background(
-                                        if (selected) colors.keyOpBg.copy(alpha = 0.16f) else Color.Transparent
-                                    )
-                                    .clickable { viewModel.setAccentColor(preset) }
-                                    .padding(horizontal = 10.dp, vertical = 8.dp)
-                                    .testTag("accent_preset_${preset.name}"),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.SpaceBetween
-                            ) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                                ) {
-                                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                                        Box(
-                                            modifier = Modifier
-                                                .size(20.dp)
-                                                .clip(CircleShape)
-                                                .background(Color(preset.primaryHex))
-                                        )
-                                        Box(
-                                            modifier = Modifier
-                                                .size(20.dp)
-                                                .clip(CircleShape)
-                                                .background(Color(preset.secondaryHex))
-                                        )
-                                    }
-                                    Text(
-                                        text = preset.displayName,
-                                        fontFamily = InterFontFamily,
-                                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
-                                        fontSize = 14.sp,
-                                        color = colors.screenText
-                                    )
-                                }
-                                if (selected) {
-                                    Icon(
-                                        imageVector = Icons.Default.Check,
-                                        contentDescription = "Selected",
-                                        tint = colors.keyNumBg,
-                                        modifier = Modifier.size(18.dp)
-                                    )
-                                }
+                            val swatchColor = if (colors.isDark) {
+                                Color(preset.darkPrimaryHex)
+                            } else {
+                                Color(preset.accentHex)
                             }
-                        }
-                    }
-                }
-            }
-
-            // 2. Mathematics: Angle Unit & Number Format
-            item {
-                SettingsCard(title = "MATHEMATICS & DISPLAY") {
-                    Text(
-                        text = "Angle Unit",
-                        fontFamily = InterFontFamily,
-                        fontWeight = FontWeight.SemiBold,
-                        fontSize = 15.sp,
-                        color = colors.screenText
-                    )
-                    Spacer(modifier = Modifier.height(8.dp))
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        AngleUnit.entries.forEach { unit ->
-                            val selected = prefs.angleUnit == unit
-                            Surface(
-                                onClick = { viewModel.setAngleUnit(unit) },
-                                shape = RoundedCornerShape(12.dp),
-                                color = if (selected) colors.keyOpBg else Color.Transparent,
-                                border = BorderStroke(
-                                    1.dp,
-                                    if (selected) colors.keyOpBg else colors.screenSubtext.copy(alpha = 0.4f)
-                                ),
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .height(48.dp)
-                                    .testTag("settings_angle_${unit.name}")
-                            ) {
-                                Box(contentAlignment = Alignment.Center) {
-                                    Text(
-                                        text = if (unit == AngleUnit.DEG) "Degrees (DEG)" else "Radians (RAD)",
-                                        fontFamily = ChakraPetchFontFamily,
-                                        fontWeight = FontWeight.Bold,
-                                        fontSize = 13.sp,
-                                        color = if (selected) Color.White else colors.screenText
-                                    )
-                                }
+                            val checkColor = if (colors.isDark) {
+                                Color(preset.onDarkPrimaryHex)
+                            } else {
+                                Color.White
                             }
-                        }
-                    }
 
-                    Spacer(modifier = Modifier.height(16.dp))
-                    HorizontalDivider(color = colors.screenSubtext.copy(alpha = 0.2f))
-                    Spacer(modifier = Modifier.height(14.dp))
-
-                    Text(
-                        text = "Number Display Format",
-                        fontFamily = InterFontFamily,
-                        fontWeight = FontWeight.SemiBold,
-                        fontSize = 15.sp,
-                        color = colors.screenText
-                    )
-                    Text(
-                        text = "Formatting changes presentation only; internal calculation precision is unaffected.",
-                        fontFamily = InterFontFamily,
-                        fontSize = 12.sp,
-                        color = colors.screenSubtext
-                    )
-                    Spacer(modifier = Modifier.height(10.dp))
-
-                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        NumberFormatStyle.entries.forEach { style ->
-                            val selected = prefs.numberFormat == style
-                            val samplePreview = NumberFormatter.formatDouble(12345.6789, style)
-                            Surface(
-                                onClick = { viewModel.setNumberFormat(style) },
-                                shape = RoundedCornerShape(12.dp),
-                                color = if (selected) colors.keyOpBg.copy(alpha = 0.16f) else Color.Transparent,
-                                border = BorderStroke(
-                                    1.dp,
-                                    if (selected) colors.keyOpBg else colors.screenSubtext.copy(alpha = 0.25f)
-                                ),
+                            Box(
                                 modifier = Modifier
-                                    .fillMaxWidth()
-                                    .testTag("settings_format_${style.name}")
+                                    .size(CalqSpacing.touchTarget)
+                                    .clip(CalqShapes.full)
+                                    .clickable(role = Role.RadioButton) { viewModel.setAccentColor(preset) }
+                                    .testTag("accent_preset_${preset.name}")
+                                    .semantics {
+                                        contentDescription = "${preset.displayName}${if (selected) ", selected" else ""}"
+                                    },
+                                contentAlignment = Alignment.Center
                             ) {
-                                Row(
+                                Box(
                                     modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(12.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.SpaceBetween
-                                ) {
-                                    Column(modifier = Modifier.weight(1f)) {
-                                        Text(
-                                            text = style.label,
-                                            fontFamily = InterFontFamily,
-                                            fontWeight = FontWeight.SemiBold,
-                                            fontSize = 14.sp,
-                                            color = colors.screenText
+                                        .size(38.dp)
+                                        .clip(CalqShapes.full)
+                                        .then(
+                                            if (selected) {
+                                                Modifier.border(2.dp, colors.onSurface, CalqShapes.full)
+                                            } else {
+                                                Modifier
+                                            }
                                         )
-                                        Text(
-                                            text = "Preview: $samplePreview",
-                                            fontFamily = ChakraPetchFontFamily,
-                                            fontSize = 12.sp,
-                                            color = colors.keyOpBg
+                                        .padding(if (selected) 3.dp else 0.dp)
+                                        .clip(CalqShapes.full)
+                                        .background(swatchColor),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    if (selected) {
+                                        Icon(
+                                            imageVector = Icons.Default.Check,
+                                            contentDescription = null,
+                                            tint = checkColor,
+                                            modifier = Modifier.size(16.dp)
                                         )
                                     }
-                                    RadioButton(
-                                        selected = selected,
-                                        onClick = { viewModel.setNumberFormat(style) },
-                                        colors = calqScreenRadioColors()
-                                    )
                                 }
                             }
                         }
                     }
                 }
+                SettingsRowDivider()
             }
 
-            // 3. Tactile Feedback: Haptics & Mechanical Sounds
+            // 6. Theme Selector Row (Light / Dark)
             item {
-                SettingsCard(title = "TACTILE FEEDBACK") {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = "Haptic Feedback",
-                                fontFamily = InterFontFamily,
-                                fontWeight = FontWeight.SemiBold,
-                                fontSize = 15.sp,
-                                color = colors.screenText
-                            )
-                            Text(
-                                text = "Subtle key press vibration",
-                                fontFamily = InterFontFamily,
-                                fontSize = 12.sp,
-                                color = colors.screenSubtext
-                            )
-                        }
-                        Switch(
-                            checked = prefs.isHapticsEnabled,
-                            onCheckedChange = { viewModel.setHapticsEnabled(it) },
-                            colors = calqScreenSwitchColors(),
-                            modifier = Modifier.testTag("settings_haptics_switch")
-                        )
-                    }
+                SettingsDropdownRow(
+                    title = "Theme",
+                    subtitle = if (prefs.isDarkTheme) "Warm charcoal dark surfaces" else "Warm paper light surfaces",
+                    selectedLabel = if (prefs.isDarkTheme) "Dark" else "Light",
+                    options = listOf(false, true),
+                    optionLabel = { dark -> if (dark) "Dark" else "Light" },
+                    isOptionSelected = { it == prefs.isDarkTheme },
+                    onSelect = { viewModel.setDarkTheme(it) },
+                    testTag = "settings_dark_theme_switch",
+                    optionTestTag = { dark -> if (dark) "settings_theme_dark" else "settings_theme_light" }
+                )
+                SettingsRowDivider()
+            }
 
-                    Spacer(modifier = Modifier.height(12.dp))
-                    HorizontalDivider(color = colors.screenSubtext.copy(alpha = 0.2f))
-                    Spacer(modifier = Modifier.height(12.dp))
-
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = "Mechanical Key Sounds",
-                                fontFamily = InterFontFamily,
-                                fontWeight = FontWeight.SemiBold,
-                                fontSize = 15.sp,
-                                color = colors.screenText
-                            )
-                            Text(
-                                text = "Synthesized acoustic click feedback",
-                                fontFamily = InterFontFamily,
-                                fontSize = 12.sp,
-                                color = colors.screenSubtext
-                            )
-                        }
-                        Switch(
-                            checked = prefs.isSoundEnabled,
-                            onCheckedChange = { viewModel.setSoundEnabled(it) },
-                            colors = calqScreenSwitchColors(),
-                            modifier = Modifier.testTag("settings_sound_switch")
-                        )
-                    }
-                }
+            item {
+                Text(
+                    text = "All preferences are persisted locally on your device.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = colors.onSurfaceVariant,
+                    modifier = Modifier.padding(horizontal = CalqSpacing.pageMargin, vertical = 16.dp)
+                )
             }
         }
     }
 }
 
 @Composable
-private fun SettingsCard(
+private fun SettingsRowDivider() {
+    val colors = LocalCalqColors.current
+    HorizontalDivider(
+        thickness = CalqSpacing.divider,
+        color = colors.outlineVariant,
+        modifier = Modifier.padding(horizontal = CalqSpacing.pageMargin)
+    )
+}
+
+@Composable
+private fun SettingsToggleRow(
     title: String,
-    content: @Composable ColumnScope.() -> Unit
+    subtitle: String,
+    checked: Boolean,
+    onCheckedChange: (Boolean) -> Unit,
+    testTag: String
 ) {
     val colors = LocalCalqColors.current
-    Surface(
-        shape = RoundedCornerShape(18.dp),
-        color = colors.screenBg,
-        border = BorderStroke(1.dp, colors.chassisBorder),
-        modifier = Modifier.fillMaxWidth()
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .defaultMinSize(minHeight = 72.dp)
+            .clickable(role = Role.Switch) { onCheckedChange(!checked) }
+            .padding(horizontal = CalqSpacing.pageMargin, vertical = 12.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
     ) {
-        Column(modifier = Modifier.padding(16.dp)) {
+        Column(
+            modifier = Modifier
+                .weight(1f)
+                .padding(end = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(2.dp)
+        ) {
             Text(
                 text = title,
-                fontFamily = ChakraPetchFontFamily,
-                fontWeight = FontWeight.Bold,
-                fontSize = 12.sp,
-                letterSpacing = 1.4.sp,
-                color = colors.keyOpBg
+                style = MaterialTheme.typography.titleMedium,
+                color = colors.onSurface
             )
-            Spacer(modifier = Modifier.height(12.dp))
-            content()
+            Text(
+                text = subtitle,
+                style = MaterialTheme.typography.bodySmall,
+                color = colors.onSurfaceVariant
+            )
+        }
+
+        CalqPillSwitch(
+            checked = checked,
+            onCheckedChange = onCheckedChange,
+            contentDescriptionText = title,
+            testTag = testTag
+        )
+    }
+}
+
+@Composable
+private fun <T> SettingsDropdownRow(
+    title: String,
+    subtitle: String,
+    selectedLabel: String,
+    options: List<T>,
+    optionLabel: (T) -> String,
+    isOptionSelected: (T) -> Boolean,
+    onSelect: (T) -> Unit,
+    testTag: String,
+    optionTestTag: (T) -> String
+) {
+    val colors = LocalCalqColors.current
+    var expanded by remember { mutableStateOf(false) }
+
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .defaultMinSize(minHeight = 72.dp)
+            .clickable(role = Role.DropdownList) { expanded = true }
+            .padding(horizontal = CalqSpacing.pageMargin, vertical = 12.dp)
+            .testTag(testTag),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Column(
+            modifier = Modifier
+                .weight(1f)
+                .padding(end = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(2.dp)
+        ) {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.titleMedium,
+                color = colors.onSurface
+            )
+            Text(
+                text = subtitle,
+                style = MaterialTheme.typography.bodySmall,
+                color = colors.onSurfaceVariant
+            )
+        }
+
+        Box {
+            Surface(
+                onClick = { expanded = true },
+                shape = CalqShapes.default,
+                color = colors.surfaceContainerLow,
+                border = BorderStroke(CalqSpacing.divider, colors.outlineVariant),
+                modifier = Modifier.defaultMinSize(minHeight = CalqSpacing.touchTarget)
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Text(
+                        text = selectedLabel,
+                        style = MaterialTheme.typography.labelLarge,
+                        color = colors.onSurface
+                    )
+                    Icon(
+                        imageVector = Icons.Default.KeyboardArrowDown,
+                        contentDescription = "Change $title",
+                        tint = colors.onSurface,
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
+            }
+
+            DropdownMenu(
+                expanded = expanded,
+                onDismissRequest = { expanded = false },
+                modifier = Modifier
+                    .background(if (colors.isDark) colors.surfaceContainerLow else colors.surfaceContainerLowest)
+                    .border(CalqSpacing.divider, colors.outlineVariant, CalqShapes.default)
+            ) {
+                options.forEach { option ->
+                    val selected = isOptionSelected(option)
+                    DropdownMenuItem(
+                        text = {
+                            Text(
+                                text = optionLabel(option),
+                                style = MaterialTheme.typography.bodyMedium,
+                                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                                color = if (selected) colors.primary else colors.onSurface
+                            )
+                        },
+                        onClick = {
+                            onSelect(option)
+                            expanded = false
+                        },
+                        modifier = Modifier.testTag(optionTestTag(option))
+                    )
+                }
+            }
         }
     }
 }

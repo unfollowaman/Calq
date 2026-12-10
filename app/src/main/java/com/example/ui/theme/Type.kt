@@ -8,87 +8,207 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
 import com.example.R
 
-val ChakraPetchFontFamily = FontFamily(
-    Font(R.font.chakra_petch, FontWeight.Normal),
-    Font(R.font.chakra_petch, FontWeight.Medium),
-    Font(R.font.chakra_petch, FontWeight.Bold)
+// -----------------------------------------------------------------------------
+// Stitch Design System — Exact Bundled Font Families
+// -----------------------------------------------------------------------------
+
+val MulishFontFamily = FontFamily(
+    Font(R.font.mulish, FontWeight.Normal),
+    Font(R.font.mulish, FontWeight.Medium),
+    Font(R.font.mulish, FontWeight.SemiBold),
+    Font(R.font.mulish, FontWeight.Bold)
 )
 
-val InterFontFamily = FontFamily(
-    Font(R.font.inter, FontWeight.Normal),
-    Font(R.font.inter, FontWeight.Medium),
-    Font(R.font.inter, FontWeight.SemiBold)
+val InstrumentSansFontFamily = FontFamily(
+    Font(R.font.instrument_sans, FontWeight.Normal),
+    Font(R.font.instrument_sans, FontWeight.Medium),
+    Font(R.font.instrument_sans, FontWeight.SemiBold),
+    Font(R.font.instrument_sans, FontWeight.Bold)
 )
 
-val CalqTypography = Typography(
-    displayLarge = TextStyle(
-        fontFamily = ChakraPetchFontFamily,
-        fontWeight = FontWeight.Bold,
-        fontSize = 52.sp,
-        lineHeight = 58.sp,
-        letterSpacing = 1.sp
-    ),
-    displayMedium = TextStyle(
-        fontFamily = ChakraPetchFontFamily,
+val SplineSansMonoFontFamily = FontFamily(
+    Font(R.font.spline_sans_mono, FontWeight.Normal),
+    Font(R.font.spline_sans_mono, FontWeight.Medium),
+    Font(R.font.spline_sans_mono, FontWeight.SemiBold),
+    Font(R.font.spline_sans_mono, FontWeight.Bold)
+)
+
+// Backwards-compatible aliases mapped directly to Stitch fonts
+val ChakraPetchFontFamily: FontFamily = MulishFontFamily
+val InterFontFamily: FontFamily = InstrumentSansFontFamily
+
+/**
+ * Dedicated Stitch monospace & tabular numeric styles for expressions, equations,
+ * matrix inputs, axis ticks, and calculator outputs.
+ */
+object CalqMonoTypography {
+    val monoLarge = TextStyle(
+        fontFamily = SplineSansMonoFontFamily,
         fontWeight = FontWeight.Medium,
-        fontSize = 38.sp,
-        lineHeight = 44.sp,
-        letterSpacing = 0.5.sp
-    ),
-    displaySmall = TextStyle(
-        fontFamily = ChakraPetchFontFamily,
-        fontWeight = FontWeight.Medium,
-        fontSize = 28.sp,
-        lineHeight = 34.sp,
-        letterSpacing = 0.5.sp
-    ),
-    headlineMedium = TextStyle(
-        fontFamily = ChakraPetchFontFamily,
-        fontWeight = FontWeight.SemiBold,
-        fontSize = 24.sp,
-        lineHeight = 30.sp,
-        letterSpacing = 0.5.sp
-    ),
-    titleMedium = TextStyle(
-        fontFamily = InterFontFamily,
-        fontWeight = FontWeight.SemiBold,
-        fontSize = 16.sp,
-        lineHeight = 22.sp,
-        letterSpacing = 0.2.sp
-    ),
-    bodyLarge = TextStyle(
-        fontFamily = ChakraPetchFontFamily,
-        fontWeight = FontWeight.Normal,
         fontSize = 18.sp,
         lineHeight = 24.sp,
-        letterSpacing = 0.5.sp
-    ),
-    bodyMedium = TextStyle(
-        fontFamily = InterFontFamily,
+        fontFeatureSettings = "tnum"
+    )
+
+    val monoMedium = TextStyle(
+        fontFamily = SplineSansMonoFontFamily,
         fontWeight = FontWeight.Normal,
         fontSize = 14.sp,
         lineHeight = 20.sp,
-        letterSpacing = 0.25.sp
-    ),
-    labelLarge = TextStyle(
-        fontFamily = ChakraPetchFontFamily,
-        fontWeight = FontWeight.Medium,
-        fontSize = 20.sp,
-        lineHeight = 26.sp,
-        letterSpacing = 0.5.sp
-    ),
-    labelMedium = TextStyle(
-        fontFamily = InterFontFamily,
+        fontFeatureSettings = "tnum"
+    )
+
+    val monoSmall = TextStyle(
+        fontFamily = SplineSansMonoFontFamily,
         fontWeight = FontWeight.Medium,
         fontSize = 12.sp,
         lineHeight = 16.sp,
-        letterSpacing = 0.4.sp
+        fontFeatureSettings = "tnum"
+    )
+
+    val keypadDigit = TextStyle(
+        fontFamily = MulishFontFamily,
+        fontWeight = FontWeight.Normal,
+        fontSize = 26.sp,
+        lineHeight = 32.sp,
+        fontFeatureSettings = "tnum"
+    )
+
+    val keypadOperator = TextStyle(
+        fontFamily = MulishFontFamily,
+        fontWeight = FontWeight.Medium,
+        fontSize = 28.sp,
+        lineHeight = 32.sp,
+        fontFeatureSettings = "tnum"
+    )
+
+    val keypadUtility = TextStyle(
+        fontFamily = InstrumentSansFontFamily,
+        fontWeight = FontWeight.Medium,
+        fontSize = 22.sp,
+        lineHeight = 26.sp,
+        fontFeatureSettings = "tnum"
+    )
+
+    val scientificKey = TextStyle(
+        fontFamily = InstrumentSansFontFamily,
+        fontWeight = FontWeight.Medium,
+        fontSize = 14.sp,
+        lineHeight = 18.sp,
+        letterSpacing = 0.1.sp,
+        fontFeatureSettings = "tnum"
+    )
+}
+
+/**
+ * Material 3 Typography scale mapped 1:1 to Stitch Design System roles:
+ * - Display / Headlines / Title Large: Mulish
+ * - UI Controls / Body / Labels: Instrument Sans
+ */
+val CalqTypography = Typography(
+    displayLarge = TextStyle(
+        fontFamily = MulishFontFamily,
+        fontWeight = FontWeight.Medium,
+        fontSize = 48.sp,
+        lineHeight = 54.sp,
+        letterSpacing = (-0.75).sp,
+        fontFeatureSettings = "tnum"
+    ),
+    displayMedium = TextStyle(
+        fontFamily = MulishFontFamily,
+        fontWeight = FontWeight.Medium,
+        fontSize = 32.sp,
+        lineHeight = 38.sp,
+        letterSpacing = (-0.25).sp,
+        fontFeatureSettings = "tnum"
+    ),
+    displaySmall = TextStyle(
+        fontFamily = MulishFontFamily,
+        fontWeight = FontWeight.SemiBold,
+        fontSize = 28.sp,
+        lineHeight = 34.sp,
+        letterSpacing = (-0.25).sp,
+        fontFeatureSettings = "tnum"
+    ),
+    headlineLarge = TextStyle(
+        fontFamily = MulishFontFamily,
+        fontWeight = FontWeight.SemiBold,
+        fontSize = 28.sp,
+        lineHeight = 34.sp,
+        letterSpacing = (-0.25).sp,
+        fontFeatureSettings = "tnum"
+    ),
+    headlineMedium = TextStyle(
+        fontFamily = MulishFontFamily,
+        fontWeight = FontWeight.SemiBold,
+        fontSize = 22.sp,
+        lineHeight = 28.sp,
+        fontFeatureSettings = "tnum"
+    ),
+    headlineSmall = TextStyle(
+        fontFamily = MulishFontFamily,
+        fontWeight = FontWeight.SemiBold,
+        fontSize = 20.sp,
+        lineHeight = 26.sp
+    ),
+    titleLarge = TextStyle(
+        fontFamily = MulishFontFamily,
+        fontWeight = FontWeight.SemiBold,
+        fontSize = 20.sp,
+        lineHeight = 26.sp
+    ),
+    titleMedium = TextStyle(
+        fontFamily = InstrumentSansFontFamily,
+        fontWeight = FontWeight.SemiBold,
+        fontSize = 16.sp,
+        lineHeight = 22.sp
+    ),
+    titleSmall = TextStyle(
+        fontFamily = InstrumentSansFontFamily,
+        fontWeight = FontWeight.Medium,
+        fontSize = 14.sp,
+        lineHeight = 20.sp,
+        letterSpacing = 0.1.sp
+    ),
+    bodyLarge = TextStyle(
+        fontFamily = InstrumentSansFontFamily,
+        fontWeight = FontWeight.Normal,
+        fontSize = 16.sp,
+        lineHeight = 24.sp
+    ),
+    bodyMedium = TextStyle(
+        fontFamily = InstrumentSansFontFamily,
+        fontWeight = FontWeight.Normal,
+        fontSize = 14.sp,
+        lineHeight = 20.sp,
+        letterSpacing = 0.1.sp
+    ),
+    bodySmall = TextStyle(
+        fontFamily = InstrumentSansFontFamily,
+        fontWeight = FontWeight.Normal,
+        fontSize = 12.sp,
+        lineHeight = 16.sp,
+        letterSpacing = 0.2.sp
+    ),
+    labelLarge = TextStyle(
+        fontFamily = InstrumentSansFontFamily,
+        fontWeight = FontWeight.Medium,
+        fontSize = 14.sp,
+        lineHeight = 20.sp,
+        letterSpacing = 0.1.sp
+    ),
+    labelMedium = TextStyle(
+        fontFamily = InstrumentSansFontFamily,
+        fontWeight = FontWeight.Medium,
+        fontSize = 12.sp,
+        lineHeight = 16.sp,
+        letterSpacing = 0.2.sp
     ),
     labelSmall = TextStyle(
-        fontFamily = InterFontFamily,
-        fontWeight = FontWeight.Normal,
-        fontSize = 10.sp,
+        fontFamily = InstrumentSansFontFamily,
+        fontWeight = FontWeight.Medium,
+        fontSize = 11.sp,
         lineHeight = 14.sp,
-        letterSpacing = 0.5.sp
+        letterSpacing = 0.3.sp
     )
 )

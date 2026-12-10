@@ -1,47 +1,73 @@
 package com.example.ui
 
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Calculate
-import androidx.compose.material3.*
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.BuildConfig
+import com.example.ui.components.CalqDialog
+import com.example.ui.components.CalqPrimaryButton
 import com.example.ui.components.CalqSectionTopBar
-import com.example.ui.theme.ChakraPetchFontFamily
-import com.example.ui.theme.InterFontFamily
+import com.example.ui.components.CalqWordmark
+import com.example.ui.components.LateStudentRunnerGame
+import com.example.ui.theme.CalqMonoTypography
+import com.example.ui.theme.CalqSpacing
 import com.example.ui.theme.LocalCalqColors
 
 @Composable
 fun AboutScreen(
     onOpenMenu: () -> Unit,
+    onNavigateBack: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     val colors = LocalCalqColors.current
+    var showLicensesDialog by remember { mutableStateOf(false) }
+    var showAcknowledgmentsDialog by remember { mutableStateOf(false) }
 
     Column(
         modifier = modifier
             .fillMaxSize()
-            .background(colors.chassisBg)
+            .background(colors.background)
             .statusBarsPadding()
             .navigationBarsPadding()
             .testTag("about_screen")
     ) {
         CalqSectionTopBar(
             title = "About",
-            onOpenMenu = onOpenMenu
+            onOpenMenu = onOpenMenu,
+            onNavigateBack = onNavigateBack,
+            strongDivider = true
         )
-
-        HorizontalDivider(color = colors.chassisBorder)
 
         LazyColumn(
             modifier = Modifier
@@ -49,109 +75,210 @@ fun AboutScreen(
                 .weight(1f)
                 .widthIn(max = 600.dp)
                 .align(Alignment.CenterHorizontally),
-            contentPadding = PaddingValues(16.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp)
+            contentPadding = PaddingValues(vertical = 24.dp),
+            verticalArrangement = Arrangement.spacedBy(28.dp)
         ) {
+            // 1. Brand Identity Block
             item {
-                Surface(
-                    shape = RoundedCornerShape(20.dp),
-                    color = colors.screenBg,
-                    border = BorderStroke(1.dp, colors.chassisBorder),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
+                Column(modifier = Modifier.fillMaxWidth()) {
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(24.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally
-                    ) {
-                        Surface(
-                            shape = RoundedCornerShape(16.dp),
-                            color = colors.keyNumBg,
-                            modifier = Modifier.size(64.dp)
-                        ) {
-                            Box(contentAlignment = Alignment.Center) {
-                                Icon(
-                                    imageVector = Icons.Outlined.Calculate,
-                                    contentDescription = null,
-                                    tint = colors.keyNumText,
-                                    modifier = Modifier.size(36.dp)
-                                )
-                            }
-                        }
-
-                        Spacer(modifier = Modifier.height(14.dp))
-
-                        Text(
-                            text = "CALQ",
-                            fontFamily = ChakraPetchFontFamily,
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 28.sp,
-                            letterSpacing = 3.sp,
-                            color = colors.screenText
-                        )
-
-                        Spacer(modifier = Modifier.height(4.dp))
-
-                        Text(
-                            text = "Version ${BuildConfig.VERSION_NAME}",
-                            fontFamily = ChakraPetchFontFamily,
-                            fontSize = 13.sp,
-                            color = colors.keyOpBg,
-                            modifier = Modifier.testTag("about_version_text")
-                        )
-
-                        Spacer(modifier = Modifier.height(14.dp))
-
-                        Text(
-                            text = "CALQ is an offline-first mathematical utility application designed for students and mathematics learners. It combines a retro-modern tactile standard and scientific calculator with 2D Cartesian graphing, matrix algebra, unit conversions, an offline formula reference library, and local calculation history.",
-                            fontFamily = InterFontFamily,
-                            fontSize = 14.sp,
-                            lineHeight = 20.sp,
-                            color = colors.screenSubtext
-                        )
-                    }
-                }
-            }
-
-            item {
-                Surface(
-                    shape = RoundedCornerShape(18.dp),
-                    color = colors.screenBg,
-                    border = BorderStroke(1.dp, colors.chassisBorder),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Column(
-                        modifier = Modifier.padding(18.dp),
+                            .padding(horizontal = CalqSpacing.pageMargin)
+                            .padding(bottom = 20.dp),
                         verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
+                        CalqWordmark(fontSize = 32.sp)
                         Text(
-                            text = "CORE CAPABILITIES",
-                            fontFamily = ChakraPetchFontFamily,
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 12.sp,
-                            letterSpacing = 1.4.sp,
-                            color = colors.keyOpBg
+                            text = "A scientific and educational calculator for Android, built for mathematical clarity across arithmetic, trigonometry, 2D graphing, matrices, unit conversions, and reference formulas.",
+                            style = MaterialTheme.typography.bodyLarge,
+                            color = colors.onSurfaceVariant
                         )
-                        val items = listOf(
-                            "Standard & Scientific Calculator (Pure Kotlin Shunting-Yard Engine)",
-                            "2D Cartesian Graphing Calculator with Zoom & Pan",
-                            "2×2 to 4×4 Matrix Algebra Calculator",
-                            "Offline Unit Converter (7 Categories)",
-                            "Student Formula Library with Local Bookmarks",
-                            "Persistent Calculation History & Saved Calculations"
-                        )
-                        items.forEach { line ->
-                            Text(
-                                text = "• $line",
-                                fontFamily = InterFontFamily,
-                                fontSize = 13.sp,
-                                color = colors.screenText
-                            )
-                        }
                     }
+                    HorizontalDivider(thickness = CalqSpacing.divider, color = colors.gridBorder)
                 }
             }
+
+            // 2. Application Details
+            item {
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    Text(
+                        text = "Application",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = colors.onSurfaceVariant,
+                        modifier = Modifier.padding(horizontal = CalqSpacing.pageMargin, vertical = 6.dp)
+                    )
+                    HorizontalDivider(thickness = CalqSpacing.divider, color = colors.gridBorder)
+                    AboutKeyValueRow(
+                        label = "Version",
+                        value = BuildConfig.VERSION_NAME,
+                        monospaceValue = true,
+                        valueTestTag = "about_version_text"
+                    )
+                    HorizontalDivider(thickness = CalqSpacing.divider, color = colors.gridBorder)
+                    AboutKeyValueRow(
+                        label = "Platform",
+                        value = "Android (Jetpack Compose)"
+                    )
+                    HorizontalDivider(thickness = CalqSpacing.divider, color = colors.gridBorder)
+                    AboutKeyValueRow(
+                        label = "Storage",
+                        value = "On-device Room & DataStore"
+                    )
+                    HorizontalDivider(thickness = CalqSpacing.divider, color = colors.gridBorder)
+                }
+            }
+
+            // 3. Credits & Licenses
+            item {
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    Text(
+                        text = "Credits & Licenses",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = colors.onSurfaceVariant,
+                        modifier = Modifier.padding(horizontal = CalqSpacing.pageMargin, vertical = 6.dp)
+                    )
+                    HorizontalDivider(thickness = CalqSpacing.divider, color = colors.gridBorder)
+                    AboutActionRow(
+                        label = "Open-source licenses",
+                        testTag = "about_licenses_button",
+                        onClick = { showLicensesDialog = true }
+                    )
+                    HorizontalDivider(thickness = CalqSpacing.divider, color = colors.gridBorder)
+                    AboutActionRow(
+                        label = "Acknowledgments",
+                        testTag = "about_acknowledgments_button",
+                        onClick = { showAcknowledgmentsDialog = true }
+                    )
+                    HorizontalDivider(thickness = CalqSpacing.divider, color = colors.gridBorder)
+                }
+            }
+
+            // 4. Playable Native Late Student Runner Mini-Game
+            item {
+                LateStudentRunnerGame()
+            }
+
+            item { Spacer(modifier = Modifier.height(12.dp)) }
         }
+    }
+
+    if (showLicensesDialog) {
+        CalqDialog(
+            title = "Open-source licenses",
+            onDismissRequest = { showLicensesDialog = false },
+            confirmAction = {
+                CalqPrimaryButton(
+                    text = "Close",
+                    onClick = { showLicensesDialog = false }
+                )
+            }
+        ) {
+            Text(
+                text = "CALQ incorporates the following open-source libraries and typefaces:",
+                style = MaterialTheme.typography.bodyMedium,
+                color = colors.onSurfaceVariant
+            )
+            Spacer(modifier = Modifier.height(10.dp))
+            val notices = listOf(
+                "AndroidX Jetpack Compose, Material 3, Room, DataStore & Navigation — Apache License 2.0",
+                "Kotlin Standard Library & Kotlinx Coroutines — Apache License 2.0",
+                "Mulish, Instrument Sans & Spline Sans Mono typefaces — SIL Open Font License 1.1"
+            )
+            notices.forEach { line ->
+                Text(
+                    text = "• $line",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = colors.onSurface,
+                    modifier = Modifier.padding(vertical = 3.dp)
+                )
+            }
+        }
+    }
+
+    if (showAcknowledgmentsDialog) {
+        CalqDialog(
+            title = "Acknowledgments",
+            onDismissRequest = { showAcknowledgmentsDialog = false },
+            confirmAction = {
+                CalqPrimaryButton(
+                    text = "Close",
+                    onClick = { showAcknowledgmentsDialog = false }
+                )
+            }
+        ) {
+            Text(
+                text = "Designed for students, engineers, and lifelong learners who want a fast, offline-first mathematical tool without distractions or telemetry.",
+                style = MaterialTheme.typography.bodyMedium,
+                color = colors.onSurface
+            )
+            Spacer(modifier = Modifier.height(8.dp))
+            Text(
+                text = "All calculations, 2D function plots, matrix operations, unit conversions, and formula bookmarks run 100% locally on your Android device.",
+                style = MaterialTheme.typography.bodySmall,
+                color = colors.onSurfaceVariant
+            )
+        }
+    }
+}
+
+@Composable
+private fun AboutKeyValueRow(
+    label: String,
+    value: String,
+    monospaceValue: Boolean = false,
+    valueTestTag: String? = null
+) {
+    val colors = LocalCalqColors.current
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .defaultMinSize(minHeight = CalqSpacing.touchTarget)
+            .padding(horizontal = CalqSpacing.pageMargin, vertical = 12.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.bodyMedium,
+            color = colors.onSurface
+        )
+        Text(
+            text = value,
+            style = if (monospaceValue) CalqMonoTypography.monoMedium else MaterialTheme.typography.bodyMedium,
+            color = colors.onSurfaceVariant,
+            modifier = if (valueTestTag != null) Modifier.testTag(valueTestTag) else Modifier
+        )
+    }
+}
+
+@Composable
+private fun AboutActionRow(
+    label: String,
+    testTag: String,
+    onClick: () -> Unit
+) {
+    val colors = LocalCalqColors.current
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .defaultMinSize(minHeight = CalqSpacing.touchTarget)
+            .clickable(role = Role.Button, onClick = onClick)
+            .padding(horizontal = CalqSpacing.pageMargin, vertical = 12.dp)
+            .testTag(testTag),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.bodyMedium,
+            color = colors.onSurface
+        )
+        Icon(
+            imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+            contentDescription = null,
+            tint = colors.onSurfaceVariant,
+            modifier = Modifier.size(20.dp)
+        )
     }
 }

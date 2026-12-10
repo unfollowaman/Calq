@@ -2,20 +2,45 @@ package com.example.ui
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Delete
-import androidx.compose.material.icons.filled.DeleteSweep
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.outlined.BookmarkAdd
+import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.History
-import androidx.compose.material3.*
-import androidx.compose.runtime.*
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -25,9 +50,14 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.data.CalculationEntity
 import com.example.math.NumberFormatStyle
 import com.example.math.NumberFormatter
+import com.example.ui.components.CalqDialog
+import com.example.ui.components.CalqEmptyState
+import com.example.ui.components.CalqOutlinedButton
+import com.example.ui.components.CalqPrimaryButton
 import com.example.ui.components.CalqSectionTopBar
-import com.example.ui.theme.ChakraPetchFontFamily
-import com.example.ui.theme.InterFontFamily
+import com.example.ui.theme.CalqMonoTypography
+import com.example.ui.theme.CalqShapes
+import com.example.ui.theme.CalqSpacing
 import com.example.ui.theme.LocalCalqColors
 import com.example.ui.theme.calqChassisTextFieldColors
 import com.example.viewmodel.CalculatorViewModel
@@ -76,6 +106,7 @@ private fun isSameDay(a: Calendar, b: Calendar): Boolean {
 fun HistoryScreen(
     calculatorViewModel: CalculatorViewModel,
     onOpenMenu: () -> Unit,
+    onNavigateBack: (() -> Unit)? = null,
     onRecallCalculation: (CalculationEntity) -> Unit,
     onSaveCalculation: (expression: String, result: String, title: String) -> Unit,
     modifier: Modifier = Modifier
@@ -95,69 +126,48 @@ fun HistoryScreen(
     Column(
         modifier = modifier
             .fillMaxSize()
-            .background(colors.chassisBg)
+            .background(colors.background)
             .statusBarsPadding()
             .navigationBarsPadding()
             .testTag("history_screen")
     ) {
         CalqSectionTopBar(
             title = "History",
-            subtitle = "${uiState.persistedHistory.size} recorded calculations",
             onOpenMenu = onOpenMenu,
+            onNavigateBack = onNavigateBack,
+            strongDivider = false,
             actions = {
                 if (uiState.persistedHistory.isNotEmpty()) {
                     IconButton(
                         onClick = { showClearConfirm = true },
                         modifier = Modifier
-                            .size(48.dp)
+                            .size(CalqSpacing.touchTarget)
                             .testTag("history_clear_all_button")
                     ) {
                         Icon(
-                            imageVector = Icons.Default.DeleteSweep,
+                            imageVector = Icons.Outlined.DeleteOutline,
                             contentDescription = "Clear All History",
-                            tint = colors.keyNumBg
+                            tint = colors.primary,
+                            modifier = Modifier.size(22.dp)
                         )
                     }
                 }
             }
         )
 
-        HorizontalDivider(color = colors.chassisBorder)
-
         if (dateGroups.isEmpty()) {
-            Box(
+            Column(
                 modifier = Modifier
                     .fillMaxWidth()
                     .weight(1f),
-                contentAlignment = Alignment.Center
+                verticalArrangement = Arrangement.Center,
+                horizontalAlignment = Alignment.CenterHorizontally
             ) {
-                Column(
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    modifier = Modifier.padding(32.dp)
-                ) {
-                    Icon(
-                        imageVector = Icons.Outlined.History,
-                        contentDescription = null,
-                        tint = colors.onChassisSubtext,
-                        modifier = Modifier.size(52.dp)
-                    )
-                    Spacer(modifier = Modifier.height(12.dp))
-                    Text(
-                        text = "No Calculation History",
-                        fontFamily = ChakraPetchFontFamily,
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 18.sp,
-                        color = colors.onChassis
-                    )
-                    Spacer(modifier = Modifier.height(6.dp))
-                    Text(
-                        text = "Completed calculations are stored automatically and persist across restarts.",
-                        fontFamily = InterFontFamily,
-                        fontSize = 13.sp,
-                        color = colors.onChassisSubtext,
-                        textAlign = TextAlign.Center
-                    )
-                }
+                CalqEmptyState(
+                    icon = Icons.Outlined.History,
+                    title = "No calculation history",
+                    subtitle = "Completed calculations appear here automatically and stay saved across restarts."
+                )
             }
         } else {
             LazyColumn(
@@ -167,24 +177,37 @@ fun HistoryScreen(
                     .widthIn(max = 600.dp)
                     .align(Alignment.CenterHorizontally)
                     .testTag("history_list"),
-                contentPadding = PaddingValues(16.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
+                contentPadding = PaddingValues(bottom = 24.dp)
             ) {
                 dateGroups.forEach { group ->
                     item(key = "header_${group.dateLabel}") {
-                        Text(
-                            text = group.dateLabel.uppercase(),
-                            fontFamily = ChakraPetchFontFamily,
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 12.sp,
-                            letterSpacing = 1.2.sp,
-                            color = colors.keyOpBg,
-                            modifier = Modifier.padding(top = 6.dp, bottom = 2.dp)
-                        )
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .background(colors.surfaceContainerLow)
+                                .padding(horizontal = CalqSpacing.pageMargin, vertical = 10.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = group.dateLabel.uppercase(),
+                                style = MaterialTheme.typography.labelMedium.copy(
+                                    fontWeight = FontWeight.SemiBold,
+                                    letterSpacing = 1.sp
+                                ),
+                                color = colors.onSurfaceVariant
+                            )
+                            Text(
+                                text = "${group.items.size}",
+                                style = CalqMonoTypography.monoSmall,
+                                color = colors.onSurfaceVariant
+                            )
+                        }
+                        HorizontalDivider(thickness = CalqSpacing.divider, color = colors.outlineVariant)
                     }
 
-                    items(group.items, key = { it.id }) { item ->
-                        HistoryEntryCard(
+                    itemsIndexed(group.items, key = { _, item -> item.id }) { index, item ->
+                        HistoryRedesignedRow(
                             item = item,
                             numberFormat = uiState.numberFormat,
                             timeText = timeFormatter.format(Date(item.timestamp)),
@@ -195,6 +218,15 @@ fun HistoryScreen(
                             },
                             onDelete = { calculatorViewModel.deleteHistoryItem(item.id) }
                         )
+                        if (index < group.items.lastIndex) {
+                            HorizontalDivider(
+                                thickness = CalqSpacing.divider,
+                                color = colors.outlineVariant,
+                                modifier = Modifier.padding(horizontal = CalqSpacing.pageMargin)
+                            )
+                        } else {
+                            HorizontalDivider(thickness = CalqSpacing.divider, color = colors.outlineVariant)
+                        }
                     }
                 }
             }
@@ -202,85 +234,90 @@ fun HistoryScreen(
     }
 
     if (showClearConfirm) {
-        AlertDialog(
+        CalqDialog(
+            title = "Clear history?",
             onDismissRequest = { showClearConfirm = false },
-            containerColor = colors.chassisBg,
-            titleContentColor = colors.onChassis,
-            textContentColor = colors.onChassis,
-            title = {
-                Text("Clear Calculation History?", fontFamily = ChakraPetchFontFamily, fontWeight = FontWeight.Bold)
-            },
-            text = {
-                Text(
-                    "This removes all entries from History. Saved Calculations will not be affected.",
-                    fontFamily = InterFontFamily
+            dismissAction = {
+                CalqOutlinedButton(
+                    text = "Cancel",
+                    onClick = { showClearConfirm = false },
+                    borderColor = colors.outlineVariant
                 )
             },
-            confirmButton = {
-                Button(
+            confirmAction = {
+                CalqPrimaryButton(
+                    text = "Clear all",
                     onClick = {
                         calculatorViewModel.clearHistory()
                         showClearConfirm = false
                     },
-                    modifier = Modifier.testTag("confirm_clear_history_button")
-                ) {
-                    Text("Clear All", fontFamily = InterFontFamily)
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { showClearConfirm = false }) {
-                    Text("Cancel", fontFamily = InterFontFamily, color = colors.onChassis)
-                }
+                    testTag = "confirm_clear_history_button"
+                )
             }
-        )
+        ) {
+            Text(
+                text = "This removes all recorded entries from History. Saved Calculations will not be affected.",
+                style = MaterialTheme.typography.bodyMedium,
+                color = colors.onSurfaceVariant
+            )
+        }
     }
 
     itemToBookmark?.let { entry ->
-        AlertDialog(
+        CalqDialog(
+            title = "Save calculation",
             onDismissRequest = { itemToBookmark = null },
-            containerColor = colors.chassisBg,
-            titleContentColor = colors.onChassis,
-            textContentColor = colors.onChassis,
-            title = {
-                Text("Save to Saved Calculations", fontFamily = ChakraPetchFontFamily, fontWeight = FontWeight.Bold)
+            dismissAction = {
+                CalqOutlinedButton(
+                    text = "Cancel",
+                    onClick = { itemToBookmark = null },
+                    borderColor = colors.outlineVariant
+                )
             },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text(
-                        text = "${entry.expression} = ${entry.result}",
-                        fontFamily = ChakraPetchFontFamily,
-                        fontSize = 14.sp,
-                        color = colors.keyOpBg
-                    )
-                    OutlinedTextField(
-                        value = bookmarkTitle,
-                        onValueChange = { bookmarkTitle = it },
-                        label = { Text("Custom Title (Optional)", fontFamily = InterFontFamily) },
-                        singleLine = true,
-                        colors = calqChassisTextFieldColors(),
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                }
-            },
-            confirmButton = {
-                Button(onClick = {
-                    onSaveCalculation(entry.expression, entry.result, bookmarkTitle)
-                    itemToBookmark = null
-                }) {
-                    Text("Save", fontFamily = InterFontFamily)
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { itemToBookmark = null }) {
-                    Text("Cancel", fontFamily = InterFontFamily, color = colors.onChassis)
-                }
+            confirmAction = {
+                CalqPrimaryButton(
+                    text = "Save",
+                    onClick = {
+                        onSaveCalculation(entry.expression, entry.result, bookmarkTitle)
+                        itemToBookmark = null
+                    }
+                )
             }
-        )
+        ) {
+            Surface(
+                shape = CalqShapes.default,
+                color = colors.surfaceContainerLow,
+                border = BorderStroke(CalqSpacing.divider, colors.outlineVariant),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Text(
+                    text = "${entry.expression} = ${entry.result}",
+                    style = CalqMonoTypography.monoMedium,
+                    color = colors.onSurface,
+                    modifier = Modifier.padding(12.dp)
+                )
+            }
+            Spacer(modifier = Modifier.height(12.dp))
+            OutlinedTextField(
+                value = bookmarkTitle,
+                onValueChange = { bookmarkTitle = it },
+                label = { Text("Title (optional)") },
+                singleLine = true,
+                shape = CalqShapes.default,
+                colors = calqChassisTextFieldColors(),
+                modifier = Modifier.fillMaxWidth()
+            )
+        }
     }
 }
 
+/**
+ * Stitch Redesigned History Row (history_redesigned/code.html):
+ * Stacked monospace expression above right-aligned bold Mulish result with primary `=`,
+ * plus accessible 48dp bookmark and delete actions.
+ */
 @Composable
-private fun HistoryEntryCard(
+private fun HistoryRedesignedRow(
     item: CalculationEntity,
     numberFormat: NumberFormatStyle,
     timeText: String,
@@ -293,70 +330,48 @@ private fun HistoryEntryCard(
         NumberFormatter.formatRawString(item.result, numberFormat)
     }
 
-    Surface(
-        onClick = onRecall,
-        shape = RoundedCornerShape(16.dp),
-        color = colors.screenBg,
-        border = BorderStroke(1.dp, colors.chassisBorder),
+    Column(
         modifier = Modifier
             .fillMaxWidth()
+            .clickable(role = Role.Button, onClick = onRecall)
+            .padding(start = CalqSpacing.pageMargin, end = 6.dp, top = 12.dp, bottom = 10.dp)
             .testTag("history_item_${item.id}")
     ) {
+        // Top row: timestamp + expression + inline utility actions
         Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 14.dp, vertical = 12.dp),
-            verticalAlignment = Alignment.CenterVertically
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.Top
         ) {
-            Column(modifier = Modifier.weight(1f)) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(
-                        text = item.expression,
-                        fontFamily = ChakraPetchFontFamily,
-                        fontSize = 14.sp,
-                        color = colors.screenSubtext,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f)
-                    )
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text(
-                        text = timeText,
-                        fontFamily = InterFontFamily,
-                        fontSize = 11.sp,
-                        color = colors.screenSubtext.copy(alpha = 0.8f)
-                    )
-                }
-
-                Spacer(modifier = Modifier.height(4.dp))
-
+            Column(
+                modifier = Modifier
+                    .weight(1f)
+                    .padding(top = 6.dp, end = 6.dp)
+            ) {
                 Text(
-                    text = "= $formattedResult",
-                    fontFamily = ChakraPetchFontFamily,
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 22.sp,
-                    color = colors.screenText,
-                    maxLines = 1,
+                    text = timeText,
+                    style = CalqMonoTypography.monoSmall,
+                    color = colors.onSurfaceVariant.copy(alpha = 0.75f)
+                )
+                Spacer(modifier = Modifier.height(4.dp))
+                Text(
+                    text = item.expression,
+                    style = CalqMonoTypography.monoMedium,
+                    color = colors.onSurfaceVariant,
+                    maxLines = 3,
                     overflow = TextOverflow.Ellipsis
                 )
             }
 
-            Spacer(modifier = Modifier.width(4.dp))
-
             IconButton(
                 onClick = onSave,
                 modifier = Modifier
-                    .size(48.dp)
+                    .size(CalqSpacing.touchTarget)
                     .testTag("save_history_item_${item.id}")
             ) {
                 Icon(
                     imageVector = Icons.Outlined.BookmarkAdd,
                     contentDescription = "Save calculation",
-                    tint = colors.keyOpBg,
+                    tint = colors.onSurfaceVariant,
                     modifier = Modifier.size(20.dp)
                 )
             }
@@ -364,16 +379,44 @@ private fun HistoryEntryCard(
             IconButton(
                 onClick = onDelete,
                 modifier = Modifier
-                    .size(48.dp)
+                    .size(CalqSpacing.touchTarget)
                     .testTag("delete_history_item_${item.id}")
             ) {
                 Icon(
-                    imageVector = Icons.Default.Delete,
+                    imageVector = Icons.Default.Close,
                     contentDescription = "Delete history entry",
-                    tint = colors.screenSubtext,
-                    modifier = Modifier.size(18.dp)
+                    tint = colors.onSurfaceVariant,
+                    modifier = Modifier.size(20.dp)
                 )
             }
+        }
+
+        Spacer(modifier = Modifier.height(6.dp))
+
+        // Bottom row: right-aligned primary '=' + bold Mulish result
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(end = 10.dp),
+            horizontalArrangement = Arrangement.End,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = "=",
+                style = MaterialTheme.typography.headlineLarge,
+                color = colors.primary
+            )
+            Spacer(modifier = Modifier.width(8.dp))
+            Text(
+                text = formattedResult,
+                style = MaterialTheme.typography.headlineLarge.copy(
+                    fontFeatureSettings = "tnum"
+                ),
+                color = colors.onSurface,
+                textAlign = TextAlign.End,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
         }
     }
 }

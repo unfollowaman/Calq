@@ -43,12 +43,12 @@ class GraphingViewModel(
 ) : ViewModel() {
 
     private val palette = listOf(
-        0xFFE75A4D, // Coral Red
-        0xFF3A7BD5, // Cobalt Blue
-        0xFF2E9E6E, // Emerald Green
-        0xFFD9822B, // Amber Orange
-        0xFF8E44AD, // Amethyst Purple
-        0xFF00ACC1  // Cyan Teal
+        0xFFF43F50, // Stitch Signature Red
+        0xFF007A63, // Stitch Tertiary Teal
+        0xFF2B59C3, // Stitch Secondary Cobalt
+        0xFFD95B30, // Terracotta Rust
+        0xFF6C5CE7, // Studio Indigo
+        0xFF00897B  // Deep Teal
     )
     private var colorCursor = 0
 

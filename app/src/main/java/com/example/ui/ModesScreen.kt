@@ -2,27 +2,41 @@ package com.example.ui
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.automirrored.outlined.ShowChart
 import androidx.compose.material.icons.outlined.Calculate
 import androidx.compose.material.icons.outlined.Functions
 import androidx.compose.material.icons.outlined.GridOn
-import androidx.compose.material3.*
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.example.ui.components.CalqSectionTopBar
-import com.example.ui.theme.ChakraPetchFontFamily
-import com.example.ui.theme.InterFontFamily
+import com.example.ui.theme.CalqShapes
+import com.example.ui.theme.CalqSpacing
 import com.example.ui.theme.LocalCalqColors
 import com.example.viewmodel.CalculatorMode
 
@@ -30,6 +44,7 @@ import com.example.viewmodel.CalculatorMode
 fun ModesScreen(
     currentCalculatorMode: CalculatorMode,
     onOpenMenu: () -> Unit,
+    onNavigateBack: (() -> Unit)? = null,
     onSelectStandard: () -> Unit,
     onSelectScientific: () -> Unit,
     onSelectGraphing: () -> Unit,
@@ -41,18 +56,17 @@ fun ModesScreen(
     Column(
         modifier = modifier
             .fillMaxSize()
-            .background(colors.chassisBg)
+            .background(colors.background)
             .statusBarsPadding()
             .navigationBarsPadding()
             .testTag("modes_screen")
     ) {
         CalqSectionTopBar(
             title = "Modes",
-            subtitle = "Select a mathematical calculator mode",
-            onOpenMenu = onOpenMenu
+            onOpenMenu = onOpenMenu,
+            onNavigateBack = onNavigateBack,
+            strongDivider = false
         )
-
-        HorizontalDivider(color = colors.chassisBorder)
 
         LazyColumn(
             modifier = Modifier
@@ -60,15 +74,15 @@ fun ModesScreen(
                 .weight(1f)
                 .widthIn(max = 600.dp)
                 .align(Alignment.CenterHorizontally),
-            contentPadding = PaddingValues(16.dp),
+            contentPadding = PaddingValues(CalqSpacing.pageMargin),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             item {
                 ModeOptionCard(
                     title = "Standard",
-                    description = "Everyday arithmetic, percentages, parentheses, and live expression preview.",
+                    description = "Basic arithmetic, percentages, sign toggle, and live expression preview.",
                     icon = Icons.Outlined.Calculate,
-                    badge = if (currentCalculatorMode == CalculatorMode.STANDARD) "ACTIVE" else null,
+                    isActive = currentCalculatorMode == CalculatorMode.STANDARD,
                     testTag = "mode_card_standard",
                     onClick = onSelectStandard
                 )
@@ -76,9 +90,9 @@ fun ModesScreen(
             item {
                 ModeOptionCard(
                     title = "Scientific",
-                    description = "Trigonometry (DEG/RAD), inverse functions, logarithms, roots, powers, factorials, π & e.",
+                    description = "Trigonometry (DEG/RAD), inverse functions, logarithms, roots, powers, and factorials.",
                     icon = Icons.Outlined.Functions,
-                    badge = if (currentCalculatorMode == CalculatorMode.SCIENTIFIC) "ACTIVE" else null,
+                    isActive = currentCalculatorMode == CalculatorMode.SCIENTIFIC,
                     testTag = "mode_card_scientific",
                     onClick = onSelectScientific
                 )
@@ -86,9 +100,9 @@ fun ModesScreen(
             item {
                 ModeOptionCard(
                     title = "Graphing",
-                    description = "Interactive 2D Cartesian plotter for f(x) functions with zoom, pan, and multi-curve overlays.",
+                    description = "2D Cartesian plotter for y = f(x) functions with multi-curve overlays, zoom, and pan.",
                     icon = Icons.AutoMirrored.Outlined.ShowChart,
-                    badge = "2D PLOT",
+                    isActive = false,
                     testTag = "mode_card_graphing",
                     onClick = onSelectGraphing
                 )
@@ -96,9 +110,9 @@ fun ModesScreen(
             item {
                 ModeOptionCard(
                     title = "Matrix",
-                    description = "2×2 to 4×4 matrix addition, subtraction, multiplication, scalar scaling, transpose, determinant & inverse.",
+                    description = "2×2 to 4×4 matrix addition, multiplication, scalar scaling, transpose, determinant, and inverse.",
                     icon = Icons.Outlined.GridOn,
-                    badge = "2×2 – 4×4",
+                    isActive = false,
                     testTag = "mode_card_matrix",
                     onClick = onSelectMatrix
                 )
@@ -112,17 +126,29 @@ private fun ModeOptionCard(
     title: String,
     description: String,
     icon: ImageVector,
-    badge: String?,
+    isActive: Boolean,
     testTag: String,
     onClick: () -> Unit
 ) {
     val colors = LocalCalqColors.current
+    val containerColor = if (isActive) {
+        colors.primary
+    } else if (colors.isDark) {
+        colors.surfaceContainerLow
+    } else {
+        colors.surfaceContainerLowest
+    }
+    val borderColor = if (isActive) colors.primary else colors.gridBorder
+    val titleColor = if (isActive) colors.onPrimary else colors.onSurface
+    val descColor = if (isActive) colors.onPrimary.copy(alpha = 0.86f) else colors.onSurfaceVariant
+    val iconContainerBg = if (isActive) colors.onPrimary.copy(alpha = 0.16f) else colors.surfaceContainerLow
+    val iconTint = if (isActive) colors.onPrimary else colors.onSurface
 
     Surface(
         onClick = onClick,
-        shape = RoundedCornerShape(18.dp),
-        color = colors.screenBg,
-        border = BorderStroke(1.dp, colors.chassisBorder),
+        shape = CalqShapes.md,
+        color = containerColor,
+        border = BorderStroke(CalqSpacing.divider, borderColor),
         modifier = Modifier
             .fillMaxWidth()
             .testTag(testTag)
@@ -134,16 +160,17 @@ private fun ModeOptionCard(
             verticalAlignment = Alignment.CenterVertically
         ) {
             Surface(
-                shape = RoundedCornerShape(14.dp),
-                color = colors.keyNumBg.copy(alpha = 0.16f),
+                shape = CalqShapes.default,
+                color = iconContainerBg,
+                border = if (isActive) null else BorderStroke(CalqSpacing.divider, colors.outlineVariant),
                 modifier = Modifier.size(48.dp)
             ) {
                 Box(contentAlignment = Alignment.Center) {
                     Icon(
                         imageVector = icon,
                         contentDescription = null,
-                        tint = colors.keyNumBg,
-                        modifier = Modifier.size(26.dp)
+                        tint = iconTint,
+                        modifier = Modifier.size(24.dp)
                     )
                 }
             }
@@ -151,49 +178,26 @@ private fun ModeOptionCard(
             Spacer(modifier = Modifier.width(14.dp))
 
             Column(modifier = Modifier.weight(1f)) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    Text(
-                        text = title,
-                        fontFamily = ChakraPetchFontFamily,
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 18.sp,
-                        color = colors.screenText
-                    )
-                    if (badge != null) {
-                        Surface(
-                            shape = RoundedCornerShape(8.dp),
-                            color = colors.keyOpBg.copy(alpha = 0.22f)
-                        ) {
-                            Text(
-                                text = badge,
-                                fontFamily = ChakraPetchFontFamily,
-                                fontWeight = FontWeight.Bold,
-                                fontSize = 10.sp,
-                                color = colors.keyOpBg,
-                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
-                            )
-                        }
-                    }
-                }
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.titleMedium,
+                    color = titleColor
+                )
                 Spacer(modifier = Modifier.height(4.dp))
                 Text(
                     text = description,
-                    fontFamily = InterFontFamily,
-                    fontSize = 13.sp,
-                    color = colors.screenSubtext,
-                    lineHeight = 18.sp
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = descColor
                 )
             }
 
-            Spacer(modifier = Modifier.width(8.dp))
+            Spacer(modifier = Modifier.width(10.dp))
 
             Icon(
-                imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                imageVector = Icons.AutoMirrored.Filled.ArrowForward,
                 contentDescription = "Open $title mode",
-                tint = colors.screenSubtext
+                tint = if (isActive) colors.onPrimary else colors.onSurfaceVariant,
+                modifier = Modifier.size(20.dp)
             )
         }
     }

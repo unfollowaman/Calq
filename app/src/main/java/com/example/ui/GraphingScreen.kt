@@ -1,27 +1,54 @@
 package com.example.ui
 
 import android.graphics.Paint
+import android.graphics.Typeface
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.CenterFocusStrong
-import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material.icons.filled.ZoomIn
 import androidx.compose.material.icons.filled.ZoomOut
-import androidx.compose.material3.*
-import androidx.compose.runtime.*
+import androidx.compose.material.icons.automirrored.outlined.ShowChart
+import androidx.compose.material.icons.outlined.ErrorOutline
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.VerticalDivider
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -35,16 +62,19 @@ import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.math.AngleUnit
 import com.example.math.GraphEvaluator
+import com.example.ui.components.CalqEmptyState
+import com.example.ui.components.CalqPrimaryButton
 import com.example.ui.components.CalqSectionTopBar
-import com.example.ui.theme.ChakraPetchFontFamily
-import com.example.ui.theme.InterFontFamily
+import com.example.ui.theme.CalqMonoTypography
+import com.example.ui.theme.CalqShapes
+import com.example.ui.theme.CalqSpacing
 import com.example.ui.theme.LocalCalqColors
 import com.example.ui.theme.calqChassisTextFieldColors
 import com.example.viewmodel.GraphViewport
@@ -66,45 +96,53 @@ fun GraphingScreen(
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val colors = LocalCalqColors.current
+    val hasActiveCurves = uiState.functions.any { it.isEnabled && it.compiled != null }
 
     Column(
         modifier = modifier
             .fillMaxSize()
-            .background(colors.chassisBg)
+            .background(colors.background)
             .statusBarsPadding()
             .navigationBarsPadding()
             .testTag("graphing_screen")
     ) {
         CalqSectionTopBar(
             title = "Graphing",
-            subtitle = "2D Cartesian Plotter (y = f(x))",
             onOpenMenu = onOpenMenu,
             onNavigateBack = onNavigateBack,
+            strongDivider = true,
             actions = {
-                TextButton(
-                    onClick = { viewModel.toggleAngleUnit() },
-                    modifier = Modifier.testTag("graph_angle_toggle")
+                Box(
+                    modifier = Modifier
+                        .defaultMinSize(minWidth = CalqSpacing.touchTarget, minHeight = CalqSpacing.touchTarget)
+                        .clip(CalqShapes.default)
+                        .clickable(role = Role.Button) { viewModel.toggleAngleUnit() }
+                        .testTag("graph_angle_toggle"),
+                    contentAlignment = Alignment.Center
                 ) {
-                    Text(
-                        text = uiState.angleUnit.name,
-                        fontFamily = ChakraPetchFontFamily,
-                        fontWeight = FontWeight.Bold,
-                        color = colors.keyOpBg
-                    )
+                    Surface(
+                        shape = CalqShapes.default,
+                        color = colors.surfaceContainerLow,
+                        border = BorderStroke(CalqSpacing.divider, colors.outlineVariant)
+                    ) {
+                        Text(
+                            text = uiState.angleUnit.name,
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.SemiBold,
+                            color = colors.onSurface,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                        )
+                    }
                 }
             }
         )
 
-        HorizontalDivider(color = colors.chassisBorder)
-
-        // Interactive 2D Coordinate Canvas
+        // Full-width Stitch Cartesian Graph Canvas
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .weight(1.1f)
-                .padding(horizontal = 12.dp, vertical = 8.dp)
-                .clip(RoundedCornerShape(18.dp))
-                .background(colors.screenBg)
+                .weight(1.05f)
+                .background(if (colors.isDark) colors.surfaceContainerLowest else colors.surfaceContainerLowest)
                 .testTag("graph_canvas_container")
         ) {
             CartesianGraphCanvas(
@@ -116,75 +154,142 @@ fun GraphingScreen(
                 modifier = Modifier.fillMaxSize()
             )
 
-            // Floating Zoom & Reset Controls
-            Column(
+            if (!hasActiveCurves) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(colors.background.copy(alpha = 0.78f)),
+                    contentAlignment = Alignment.Center
+                ) {
+                    CalqEmptyState(
+                        icon = Icons.AutoMirrored.Outlined.ShowChart,
+                        title = "No active curves",
+                        subtitle = "Enter an expression like sin(x) or x^2 - 2 below to plot on the Cartesian grid."
+                    )
+                }
+            }
+
+            // Stitch Floating Bottom-Right Zoom & Reset Control Bar
+            Surface(
+                shape = CalqShapes.default,
+                color = if (colors.isDark) colors.surfaceContainerLow.copy(alpha = 0.94f) else colors.surfaceContainerLowest.copy(alpha = 0.94f),
+                border = BorderStroke(CalqSpacing.divider, colors.outlineVariant),
                 modifier = Modifier
                     .align(Alignment.BottomEnd)
-                    .padding(10.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp)
+                    .padding(12.dp)
             ) {
-                GraphControlButton(
-                    icon = Icons.Default.ZoomIn,
-                    contentDescription = "Zoom In",
-                    testTag = "graph_zoom_in",
-                    onClick = { viewModel.zoom(0.7) }
-                )
-                GraphControlButton(
-                    icon = Icons.Default.ZoomOut,
-                    contentDescription = "Zoom Out",
-                    testTag = "graph_zoom_out",
-                    onClick = { viewModel.zoom(1.4) }
-                )
-                GraphControlButton(
-                    icon = Icons.Default.CenterFocusStrong,
-                    contentDescription = "Reset View",
-                    testTag = "graph_reset_view",
-                    onClick = { viewModel.resetViewport() }
-                )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.height(CalqSpacing.touchTarget)
+                ) {
+                    IconButton(
+                        onClick = { viewModel.zoom(0.7) },
+                        modifier = Modifier
+                            .size(CalqSpacing.touchTarget)
+                            .testTag("graph_zoom_in")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.ZoomIn,
+                            contentDescription = "Zoom In",
+                            tint = colors.onSurface,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
+                    VerticalDivider(thickness = CalqSpacing.divider, color = colors.outlineVariant)
+                    IconButton(
+                        onClick = { viewModel.zoom(1.4) },
+                        modifier = Modifier
+                            .size(CalqSpacing.touchTarget)
+                            .testTag("graph_zoom_out")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.ZoomOut,
+                            contentDescription = "Zoom Out",
+                            tint = colors.onSurface,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
+                    VerticalDivider(thickness = CalqSpacing.divider, color = colors.outlineVariant)
+                    IconButton(
+                        onClick = { viewModel.resetViewport() },
+                        modifier = Modifier
+                            .size(CalqSpacing.touchTarget)
+                            .testTag("graph_reset_view")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.CenterFocusStrong,
+                            contentDescription = "Reset Viewport",
+                            tint = colors.onSurface,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
+                }
             }
         }
 
-        // Function Input & Active Curve List
+        HorizontalDivider(thickness = CalqSpacing.divider, color = colors.gridBorder)
+
+        // Stitch Functions Panel
         Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .weight(0.95f)
-                .padding(horizontal = 12.dp)
+                .padding(horizontal = CalqSpacing.pageMargin, vertical = 10.dp)
         ) {
-            // Quick math helper chips
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "Functions",
+                    style = MaterialTheme.typography.titleMedium,
+                    color = colors.onSurface
+                )
+                Text(
+                    text = "${uiState.functions.size} plotted",
+                    style = CalqMonoTypography.monoSmall,
+                    color = colors.onSurfaceVariant
+                )
+            }
+
+            Spacer(modifier = Modifier.height(6.dp))
+
+            // Quick math helper chips (>= 48dp accessible touch targets)
             val snippets = listOf("x", "^2", "sin(", "cos(", "tan(", "sqrt(", "ln(", "abs(", "pi")
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .horizontalScroll(rememberScrollState())
-                    .padding(bottom = 6.dp),
+                    .horizontalScroll(rememberScrollState()),
                 horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
                 snippets.forEach { snippet ->
-                    Surface(
-                        onClick = { viewModel.appendSnippet(snippet) },
-                        shape = RoundedCornerShape(10.dp),
-                        color = colors.screenBg,
-                        border = BorderStroke(1.dp, colors.chassisBorder),
-                        modifier = Modifier.height(40.dp)
+                    Box(
+                        modifier = Modifier
+                            .defaultMinSize(minWidth = CalqSpacing.touchTarget, minHeight = CalqSpacing.touchTarget)
+                            .clip(CalqShapes.default)
+                            .clickable(role = Role.Button) { viewModel.appendSnippet(snippet) },
+                        contentAlignment = Alignment.Center
                     ) {
-                        Box(
-                            modifier = Modifier.padding(horizontal = 12.dp),
-                            contentAlignment = Alignment.Center
+                        Surface(
+                            shape = CalqShapes.default,
+                            color = colors.surfaceContainerLow,
+                            border = BorderStroke(CalqSpacing.divider, colors.outlineVariant)
                         ) {
                             Text(
                                 text = snippet,
-                                fontFamily = ChakraPetchFontFamily,
-                                fontWeight = FontWeight.Bold,
-                                fontSize = 12.sp,
-                                color = colors.screenText
+                                style = CalqMonoTypography.monoSmall,
+                                color = colors.onSurface,
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
                             )
                         }
                     }
                 }
             }
 
-            // Input row
+            Spacer(modifier = Modifier.height(6.dp))
+
+            // Equation input row
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
@@ -193,89 +298,89 @@ fun GraphingScreen(
                 OutlinedTextField(
                     value = uiState.inputExpression,
                     onValueChange = { viewModel.onInputChanged(it) },
-                    label = { Text("f(x) =", fontFamily = ChakraPetchFontFamily) },
-                    placeholder = { Text("e.g. x^2 - 3x + 1, sin(x), 1/x", fontFamily = InterFontFamily, fontSize = 13.sp) },
+                    prefix = {
+                        Text(
+                            text = "f(x) = ",
+                            style = CalqMonoTypography.monoMedium,
+                            color = colors.onSurfaceVariant
+                        )
+                    },
+                    placeholder = {
+                        Text(
+                            text = "x^2 - 3x + 1, sin(x)",
+                            style = CalqMonoTypography.monoMedium
+                        )
+                    },
+                    textStyle = CalqMonoTypography.monoMedium.copy(color = colors.onSurface),
                     singleLine = true,
                     isError = uiState.inputError != null,
+                    shape = CalqShapes.default,
                     colors = calqChassisTextFieldColors(),
                     modifier = Modifier
                         .weight(1f)
                         .testTag("graph_function_input")
                 )
 
-                Button(
+                CalqPrimaryButton(
+                    text = "Add",
+                    icon = Icons.Default.Add,
                     onClick = { viewModel.addFunction() },
-                    shape = RoundedCornerShape(14.dp),
-                    modifier = Modifier
-                        .height(54.dp)
-                        .testTag("graph_add_function_button")
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.Add,
-                        contentDescription = "Plot function"
-                    )
-                }
-            }
-
-            if (uiState.inputError != null) {
-                Text(
-                    text = uiState.inputError!!,
-                    fontFamily = InterFontFamily,
-                    fontSize = 12.sp,
-                    color = colors.keyNumBg,
-                    modifier = Modifier
-                        .padding(top = 4.dp)
-                        .testTag("graph_error_text")
+                    testTag = "graph_add_function_button",
+                    modifier = Modifier.height(54.dp)
                 )
             }
 
-            Spacer(modifier = Modifier.height(8.dp))
+            if (uiState.inputError != null) {
+                Spacer(modifier = Modifier.height(8.dp))
+                Surface(
+                    shape = CalqShapes.default,
+                    color = colors.errorContainer,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("graph_error_text")
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.ErrorOutline,
+                            contentDescription = null,
+                            tint = colors.onErrorContainer,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Text(
+                            text = uiState.inputError!!,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = colors.onErrorContainer
+                        )
+                    }
+                }
+            }
 
-            // Plotted functions list
+            Spacer(modifier = Modifier.height(8.dp))
+            HorizontalDivider(thickness = CalqSpacing.divider, color = colors.outlineVariant)
+
+            // Hairline-divided plotted functions list
             LazyColumn(
                 modifier = Modifier
                     .fillMaxWidth()
                     .weight(1f)
                     .testTag("graph_function_list"),
-                verticalArrangement = Arrangement.spacedBy(6.dp),
-                contentPadding = PaddingValues(bottom = 10.dp)
+                contentPadding = PaddingValues(bottom = 8.dp)
             ) {
-                items(uiState.functions, key = { it.id }) { fn ->
+                itemsIndexed(uiState.functions, key = { _, fn -> fn.id }) { index, fn ->
                     PlottedFunctionRow(
                         fn = fn,
                         onToggle = { viewModel.toggleFunctionEnabled(fn.id) },
                         onRemove = { viewModel.removeFunction(fn.id) }
                     )
+                    if (index < uiState.functions.lastIndex) {
+                        HorizontalDivider(thickness = CalqSpacing.divider, color = colors.outlineVariant)
+                    }
                 }
             }
-        }
-    }
-}
-
-@Composable
-private fun GraphControlButton(
-    icon: androidx.compose.ui.graphics.vector.ImageVector,
-    contentDescription: String,
-    testTag: String,
-    onClick: () -> Unit
-) {
-    val colors = LocalCalqColors.current
-    Surface(
-        onClick = onClick,
-        shape = RoundedCornerShape(12.dp),
-        color = colors.chassisBg.copy(alpha = 0.92f),
-        border = BorderStroke(1.dp, colors.chassisBorder),
-        modifier = Modifier
-            .size(48.dp)
-            .testTag(testTag)
-    ) {
-        Box(contentAlignment = Alignment.Center) {
-            Icon(
-                imageVector = icon,
-                contentDescription = contentDescription,
-                tint = colors.onChassis,
-                modifier = Modifier.size(22.dp)
-            )
         }
     }
 }
@@ -287,60 +392,58 @@ private fun PlottedFunctionRow(
     onRemove: () -> Unit
 ) {
     val colors = LocalCalqColors.current
-    Surface(
-        shape = RoundedCornerShape(14.dp),
-        color = colors.screenBg,
-        border = BorderStroke(1.dp, colors.chassisBorder),
-        modifier = Modifier.fillMaxWidth()
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .defaultMinSize(minHeight = 56.dp)
+            .padding(vertical = 4.dp),
+        verticalAlignment = Alignment.CenterVertically
     ) {
-        Row(
+        Box(
             modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 12.dp, vertical = 6.dp),
-            verticalAlignment = Alignment.CenterVertically
+                .width(6.dp)
+                .height(24.dp)
+                .clip(RoundedCornerShape(3.dp))
+                .background(
+                    if (fn.isEnabled) Color(fn.colorArgb)
+                    else Color(fn.colorArgb).copy(alpha = 0.3f)
+                )
+        )
+        Spacer(modifier = Modifier.width(12.dp))
+        Text(
+            text = "f(x) = ",
+            style = CalqMonoTypography.monoMedium,
+            color = colors.onSurfaceVariant
+        )
+        Text(
+            text = fn.expression,
+            style = CalqMonoTypography.monoMedium.copy(fontWeight = FontWeight.Medium),
+            color = if (fn.isEnabled) colors.onSurface else colors.onSurfaceVariant,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f)
+        )
+        IconButton(
+            onClick = onToggle,
+            modifier = Modifier.size(CalqSpacing.touchTarget)
         ) {
-            Box(
-                modifier = Modifier
-                    .size(14.dp)
-                    .clip(CircleShape)
-                    .background(
-                        if (fn.isEnabled) Color(fn.colorArgb)
-                        else Color(fn.colorArgb).copy(alpha = 0.3f)
-                    )
+            Icon(
+                imageVector = if (fn.isEnabled) Icons.Default.Visibility else Icons.Default.VisibilityOff,
+                contentDescription = if (fn.isEnabled) "Hide curve" else "Show curve",
+                tint = if (fn.isEnabled) colors.onSurface else colors.onSurfaceVariant,
+                modifier = Modifier.size(20.dp)
             )
-            Spacer(modifier = Modifier.width(10.dp))
-            Text(
-                text = "y = ${fn.expression}",
-                fontFamily = ChakraPetchFontFamily,
-                fontWeight = FontWeight.Medium,
-                fontSize = 15.sp,
-                color = if (fn.isEnabled) colors.screenText else colors.screenSubtext,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f)
+        }
+        IconButton(
+            onClick = onRemove,
+            modifier = Modifier.size(CalqSpacing.touchTarget)
+        ) {
+            Icon(
+                imageVector = Icons.Default.Close,
+                contentDescription = "Remove function",
+                tint = colors.onSurfaceVariant,
+                modifier = Modifier.size(20.dp)
             )
-            IconButton(
-                onClick = onToggle,
-                modifier = Modifier.size(48.dp)
-            ) {
-                Icon(
-                    imageVector = if (fn.isEnabled) Icons.Default.Visibility else Icons.Default.VisibilityOff,
-                    contentDescription = if (fn.isEnabled) "Hide curve" else "Show curve",
-                    tint = if (fn.isEnabled) colors.keyOpBg else colors.screenSubtext,
-                    modifier = Modifier.size(20.dp)
-                )
-            }
-            IconButton(
-                onClick = onRemove,
-                modifier = Modifier.size(48.dp)
-            ) {
-                Icon(
-                    imageVector = Icons.Default.Delete,
-                    contentDescription = "Remove function",
-                    tint = colors.screenSubtext,
-                    modifier = Modifier.size(20.dp)
-                )
-            }
         }
     }
 }
@@ -358,11 +461,12 @@ private fun CartesianGraphCanvas(
     val currentViewport by rememberUpdatedState(viewport)
     val labelFormatter = remember { DecimalFormat("#.##") }
 
-    val textPaint = remember(colors.screenSubtext) {
+    val textPaint = remember(colors.onSurfaceVariant) {
         Paint().apply {
             isAntiAlias = true
-            textSize = 26f
-            color = colors.screenSubtext.toArgb()
+            textSize = 24f
+            typeface = Typeface.MONOSPACE
+            color = colors.onSurfaceVariant.toArgb()
         }
     }
 
@@ -404,12 +508,12 @@ private fun CartesianGraphCanvas(
         fun toScreenY(y: Double): Float = ((yMax - y) / ySpan * h).toFloat()
 
         val gridStep = niceGridStep(xSpan / 7.0)
-        val gridColor = colors.screenSubtext.copy(alpha = 0.22f)
-        val axisColor = colors.screenText.copy(alpha = 0.72f)
+        val gridColor = colors.outlineVariant
+        val axisColor = colors.outline
 
-        // Vertical grid lines & X labels
+        // Vertical grid lines & X ticks
         val firstX = ceil(xMin / gridStep) * gridStep
-        val axisYScreen = toScreenY(0.0).coerceIn(28f, h - 24f)
+        val axisYScreen = toScreenY(0.0).coerceIn(28f, h - 22f)
         var gx = firstX
         var guard = 0
         while (gx <= xMax && guard < 100) {
@@ -427,7 +531,7 @@ private fun CartesianGraphCanvas(
             guard++
         }
 
-        // Horizontal grid lines & Y labels
+        // Horizontal grid lines & Y ticks
         val firstY = ceil(yMin / gridStep) * gridStep
         val axisXScreen = toScreenX(0.0).coerceIn(8f, w - 54f)
         var gy = firstY
@@ -450,11 +554,11 @@ private fun CartesianGraphCanvas(
         // Primary Coordinate Axes
         if (yMin <= 0.0 && yMax >= 0.0) {
             val sy0 = toScreenY(0.0)
-            drawLine(axisColor, Offset(0f, sy0), Offset(w, sy0), strokeWidth = 2.5f)
+            drawLine(axisColor, Offset(0f, sy0), Offset(w, sy0), strokeWidth = 2.2f)
         }
         if (xMin <= 0.0 && xMax >= 0.0) {
             val sx0 = toScreenX(0.0)
-            drawLine(axisColor, Offset(sx0, 0f), Offset(sx0, h), strokeWidth = 2.5f)
+            drawLine(axisColor, Offset(sx0, 0f), Offset(sx0, h), strokeWidth = 2.2f)
         }
 
         // Plot each enabled function
@@ -498,7 +602,6 @@ private fun CartesianGraphCanvas(
                         angleUnit = angleUnit
                     )
                 ) {
-                    // Break path across vertical asymptotes / discontinuities (e.g. 1/x, tan(x))
                     path.moveTo(sx, sy)
                 } else {
                     path.lineTo(sx, sy)

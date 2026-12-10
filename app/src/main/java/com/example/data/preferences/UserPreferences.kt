@@ -21,13 +21,75 @@ import java.io.IOException
 enum class AccentColorPreset(
     val displayName: String,
     val primaryHex: Long,
-    val secondaryHex: Long
+    val secondaryHex: Long,
+    val accentHex: Long = primaryHex,
+    val darkPrimaryHex: Long = primaryHex,
+    val onDarkPrimaryHex: Long = 0xFF141413,
+    val lightContainerHex: Long = 0xFFFFEDEC,
+    val onLightContainerHex: Long = 0xFF680013,
+    val darkContainerHex: Long = 0xFF5C101B,
+    val onDarkContainerHex: Long = 0xFFFFDAD9
 ) {
-    CORAL_SLATE("Classic Coral", 0xFFE75A4D, 0xFF6B8FA7),
-    COBALT_AMBER("Cobalt & Amber", 0xFF3A7BD5, 0xFFD9822B),
-    EMERALD_CHARCOAL("Emerald Studio", 0xFF2E9E6E, 0xFF4F7CAC),
-    TERRACOTTA_SAGE("Terracotta & Sage", 0xFFC85A32, 0xFF5D8A72),
-    VIOLET_STEEL("Indigo & Steel", 0xFF6C5CE7, 0xFF547AA5)
+    CORAL_SLATE(
+        displayName = "CALQ Red",
+        primaryHex = 0xFFC91F30,
+        secondaryHex = 0xFF2B59C3,
+        accentHex = 0xFFF43F50,
+        darkPrimaryHex = 0xFFFF5A68,
+        onDarkPrimaryHex = 0xFF2B0005,
+        lightContainerHex = 0xFFFFEDEC,
+        onLightContainerHex = 0xFF680013,
+        darkContainerHex = 0xFF5C101B,
+        onDarkContainerHex = 0xFFFFDAD9
+    ),
+    COBALT_AMBER(
+        displayName = "Cobalt Blue",
+        primaryHex = 0xFF2B59C3,
+        secondaryHex = 0xFF007A63,
+        accentHex = 0xFF2B59C3,
+        darkPrimaryHex = 0xFF7AA2FF,
+        onDarkPrimaryHex = 0xFF0A1E52,
+        lightContainerHex = 0xFFE8EEFF,
+        onLightContainerHex = 0xFF0F296B,
+        darkContainerHex = 0xFF1B3370,
+        onDarkContainerHex = 0xFFDCE5FF
+    ),
+    EMERALD_CHARCOAL(
+        displayName = "Emerald Teal",
+        primaryHex = 0xFF007A63,
+        secondaryHex = 0xFF2B59C3,
+        accentHex = 0xFF007A63,
+        darkPrimaryHex = 0xFF47BE9D,
+        onDarkPrimaryHex = 0xFF002920,
+        lightContainerHex = 0xFFE0F5F0,
+        onLightContainerHex = 0xFF00382B,
+        darkContainerHex = 0xFF004D3C,
+        onDarkContainerHex = 0xFFBAFFE6
+    ),
+    TERRACOTTA_SAGE(
+        displayName = "Terracotta Rust",
+        primaryHex = 0xFFB84A24,
+        secondaryHex = 0xFF007A63,
+        accentHex = 0xFFD95B30,
+        darkPrimaryHex = 0xFFFF8A61,
+        onDarkPrimaryHex = 0xFF3B1103,
+        lightContainerHex = 0xFFFFEBE3,
+        onLightContainerHex = 0xFF521805,
+        darkContainerHex = 0xFF6E270E,
+        onDarkContainerHex = 0xFFFFE0D4
+    ),
+    VIOLET_STEEL(
+        displayName = "Studio Indigo",
+        primaryHex = 0xFF5847C2,
+        secondaryHex = 0xFF2B59C3,
+        accentHex = 0xFF6C5CE7,
+        darkPrimaryHex = 0xFFA294FF,
+        onDarkPrimaryHex = 0xFF1B0F5C,
+        lightContainerHex = 0xFFECE9FF,
+        onLightContainerHex = 0xFF211369,
+        darkContainerHex = 0xFF342785,
+        onDarkContainerHex = 0xFFE5E0FF
+    )
 }
 
 data class UserPreferences(

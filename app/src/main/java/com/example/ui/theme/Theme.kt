@@ -6,6 +6,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.RadioButtonColors
 import androidx.compose.material3.RadioButtonDefaults
+import androidx.compose.material3.Shapes
 import androidx.compose.material3.SwitchColors
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.TextFieldColors
@@ -21,49 +22,97 @@ internal fun buildCalqPalette(
     darkTheme: Boolean,
     accentPreset: AccentColorPreset
 ): CalqThemeColors {
-    val primaryKey = Color(accentPreset.primaryHex)
-    val operatorKey = Color(accentPreset.secondaryHex)
+    val lightPrimary = Color(accentPreset.primaryHex)
+    val darkPrimary = Color(accentPreset.darkPrimaryHex)
+    val accentColor = Color(accentPreset.accentHex)
 
     return if (darkTheme) {
+        val secondary = if (accentPreset == AccentColorPreset.CORAL_SLATE) {
+            StitchSecondaryDark
+        } else {
+            StitchSecondaryDark
+        }
         CalqThemeColors(
-            chassisBg = CalqCharcoalChassisDark,
-            onChassis = CalqOnChassisDark,
-            onChassisSubtext = CalqOnChassisSubtextDark,
-            chassisInputBg = CalqChassisInputBgDark,
-            chassisBorder = CalqChassisBorderDark,
-            screenBg = CalqScreenBgDark,
-            screenInputBg = CalqScreenInputBgDark,
-            screenText = CalqScreenTextDark,
-            screenSubtext = CalqScreenSubtextDark,
-            keyNumBg = primaryKey,
-            keyNumText = CalqKeyNumTextDark,
-            keyOpBg = operatorKey,
-            keyOpText = CalqKeyOpTextDark,
-            keyUtilBg = CalqKeyUtilBgDark,
-            keyUtilText = CalqKeyUtilTextDark,
-            bevelHighlight = CalqBevelHighlightDark,
-            bevelShadow = CalqBevelShadowDark,
+            accent = darkPrimary,
+            primary = darkPrimary,
+            onPrimary = Color(accentPreset.onDarkPrimaryHex),
+            primaryContainer = Color(accentPreset.darkContainerHex),
+            onPrimaryContainer = Color(accentPreset.onDarkContainerHex),
+            secondary = secondary,
+            onSecondary = StitchOnSecondaryDark,
+            secondaryContainer = StitchSecondaryContainerDark,
+            onSecondaryContainer = StitchOnSecondaryContainerDark,
+            tertiary = StitchTertiaryDark,
+            onTertiary = StitchOnTertiaryDark,
+            tertiaryContainer = StitchTertiaryContainerDark,
+            onTertiaryContainer = StitchOnTertiaryContainerDark,
+            error = StitchErrorDark,
+            onError = StitchOnErrorDark,
+            errorContainer = StitchErrorContainerDark,
+            onErrorContainer = StitchOnErrorContainerDark,
+            background = StitchBackgroundDark,
+            surface = StitchSurfaceDark,
+            onSurface = StitchOnSurfaceDark,
+            onSurfaceVariant = StitchOnSurfaceVariantDark,
+            surfaceDim = StitchSurfaceDimDark,
+            surfaceBright = StitchSurfaceBrightDark,
+            surfaceContainerLowest = StitchSurfaceContainerLowestDark,
+            surfaceContainerLow = StitchSurfaceContainerLowDark,
+            surfaceContainer = StitchSurfaceContainerDark,
+            surfaceContainerHigh = StitchSurfaceContainerHighDark,
+            surfaceContainerHighest = StitchSurfaceContainerHighestDark,
+            outline = StitchOutlineDark,
+            outlineVariant = StitchOutlineVariantDark,
+            inverseSurface = StitchInverseSurfaceDark,
+            inverseOnSurface = StitchInverseOnSurfaceDark,
+            gridBorder = StitchGridBorderDark,
+            keypadCellBg = StitchSurfaceContainerLowDark,
+            keypadCellPressedBg = StitchSurfaceContainerHighDark,
+            keypadOperatorBg = darkPrimary,
+            keypadOperatorContent = Color(accentPreset.onDarkPrimaryHex),
+            keypadOperatorPressedBg = darkPrimary.copy(alpha = 0.85f),
             isDark = true
         )
     } else {
         CalqThemeColors(
-            chassisBg = CalqSandChassisLight,
-            onChassis = CalqOnChassisLight,
-            onChassisSubtext = CalqOnChassisSubtextLight,
-            chassisInputBg = CalqChassisInputBgLight,
-            chassisBorder = CalqChassisBorderLight,
-            screenBg = CalqScreenBgLight,
-            screenInputBg = CalqScreenInputBgLight,
-            screenText = CalqScreenTextLight,
-            screenSubtext = CalqScreenSubtextLight,
-            keyNumBg = primaryKey,
-            keyNumText = CalqKeyNumTextLight,
-            keyOpBg = operatorKey,
-            keyOpText = CalqKeyOpTextLight,
-            keyUtilBg = CalqKeyUtilBgLight,
-            keyUtilText = CalqKeyUtilTextLight,
-            bevelHighlight = CalqBevelHighlightLight,
-            bevelShadow = CalqBevelShadowLight,
+            accent = accentColor,
+            primary = lightPrimary,
+            onPrimary = Color.White,
+            primaryContainer = Color(accentPreset.lightContainerHex),
+            onPrimaryContainer = Color(accentPreset.onLightContainerHex),
+            secondary = StitchSecondaryLight,
+            onSecondary = StitchOnSecondaryLight,
+            secondaryContainer = StitchSecondaryContainerLight,
+            onSecondaryContainer = StitchOnSecondaryContainerLight,
+            tertiary = StitchTertiaryLight,
+            onTertiary = StitchOnTertiaryLight,
+            tertiaryContainer = StitchTertiaryContainerLight,
+            onTertiaryContainer = StitchOnTertiaryContainerLight,
+            error = StitchErrorLight,
+            onError = StitchOnErrorLight,
+            errorContainer = StitchErrorContainerLight,
+            onErrorContainer = StitchOnErrorContainerLight,
+            background = StitchBackgroundLight,
+            surface = StitchSurfaceLight,
+            onSurface = StitchOnSurfaceLight,
+            onSurfaceVariant = StitchOnSurfaceVariantLight,
+            surfaceDim = StitchSurfaceDimLight,
+            surfaceBright = StitchSurfaceBrightLight,
+            surfaceContainerLowest = StitchSurfaceContainerLowestLight,
+            surfaceContainerLow = StitchSurfaceContainerLowLight,
+            surfaceContainer = StitchSurfaceContainerLight,
+            surfaceContainerHigh = StitchSurfaceContainerHighLight,
+            surfaceContainerHighest = StitchSurfaceContainerHighestLight,
+            outline = StitchOutlineLight,
+            outlineVariant = StitchOutlineVariantLight,
+            inverseSurface = StitchInverseSurfaceLight,
+            inverseOnSurface = StitchInverseOnSurfaceLight,
+            gridBorder = StitchGridBorderLight,
+            keypadCellBg = StitchSurfaceContainerLowestLight,
+            keypadCellPressedBg = StitchSurfaceContainerLowLight,
+            keypadOperatorBg = accentColor,
+            keypadOperatorContent = Color.White,
+            keypadOperatorPressedBg = lightPrimary,
             isDark = false
         )
     }
@@ -72,157 +121,190 @@ internal fun buildCalqPalette(
 internal fun buildCalqMaterialColorScheme(calqColors: CalqThemeColors): ColorScheme {
     return if (calqColors.isDark) {
         darkColorScheme(
-            primary = calqColors.keyNumBg,
-            onPrimary = calqColors.keyNumText,
-            secondary = calqColors.keyOpBg,
-            onSecondary = calqColors.keyOpText,
-            tertiary = calqColors.keyUtilBg,
-            onTertiary = calqColors.keyUtilText,
-            background = calqColors.chassisBg,
-            onBackground = calqColors.onChassis,
-            surface = calqColors.chassisBg,
-            onSurface = calqColors.onChassis,
-            surfaceVariant = calqColors.chassisInputBg,
-            onSurfaceVariant = calqColors.onChassisSubtext,
-            surfaceContainer = calqColors.chassisInputBg,
-            surfaceContainerHigh = calqColors.chassisInputBg,
-            outline = calqColors.onChassisSubtext,
-            outlineVariant = calqColors.chassisBorder,
-            error = calqColors.keyNumBg,
-            onError = Color.White
+            primary = calqColors.primary,
+            onPrimary = calqColors.onPrimary,
+            primaryContainer = calqColors.primaryContainer,
+            onPrimaryContainer = calqColors.onPrimaryContainer,
+            secondary = calqColors.secondary,
+            onSecondary = calqColors.onSecondary,
+            secondaryContainer = calqColors.secondaryContainer,
+            onSecondaryContainer = calqColors.onSecondaryContainer,
+            tertiary = calqColors.tertiary,
+            onTertiary = calqColors.onTertiary,
+            tertiaryContainer = calqColors.tertiaryContainer,
+            onTertiaryContainer = calqColors.onTertiaryContainer,
+            error = calqColors.error,
+            onError = calqColors.onError,
+            errorContainer = calqColors.errorContainer,
+            onErrorContainer = calqColors.onErrorContainer,
+            background = calqColors.background,
+            onBackground = calqColors.onSurface,
+            surface = calqColors.surface,
+            onSurface = calqColors.onSurface,
+            surfaceVariant = calqColors.surfaceContainer,
+            onSurfaceVariant = calqColors.onSurfaceVariant,
+            surfaceDim = calqColors.surfaceDim,
+            surfaceBright = calqColors.surfaceBright,
+            surfaceContainerLowest = calqColors.surfaceContainerLowest,
+            surfaceContainerLow = calqColors.surfaceContainerLow,
+            surfaceContainer = calqColors.surfaceContainer,
+            surfaceContainerHigh = calqColors.surfaceContainerHigh,
+            surfaceContainerHighest = calqColors.surfaceContainerHighest,
+            outline = calqColors.outline,
+            outlineVariant = calqColors.outlineVariant,
+            inverseSurface = calqColors.inverseSurface,
+            inverseOnSurface = calqColors.inverseOnSurface,
+            inversePrimary = StitchPrimaryLight
         )
     } else {
         lightColorScheme(
-            primary = calqColors.keyNumBg,
-            onPrimary = calqColors.keyNumText,
-            secondary = calqColors.keyOpBg,
-            onSecondary = calqColors.keyOpText,
-            tertiary = calqColors.keyUtilBg,
-            onTertiary = calqColors.keyUtilText,
-            background = calqColors.chassisBg,
-            onBackground = calqColors.onChassis,
-            surface = calqColors.chassisBg,
-            onSurface = calqColors.onChassis,
-            surfaceVariant = calqColors.chassisInputBg,
-            onSurfaceVariant = calqColors.onChassisSubtext,
-            surfaceContainer = calqColors.chassisInputBg,
-            surfaceContainerHigh = calqColors.chassisInputBg,
-            outline = calqColors.onChassisSubtext,
-            outlineVariant = calqColors.chassisBorder,
-            error = calqColors.keyNumBg,
-            onError = Color.White
+            primary = calqColors.primary,
+            onPrimary = calqColors.onPrimary,
+            primaryContainer = calqColors.primaryContainer,
+            onPrimaryContainer = calqColors.onPrimaryContainer,
+            secondary = calqColors.secondary,
+            onSecondary = calqColors.onSecondary,
+            secondaryContainer = calqColors.secondaryContainer,
+            onSecondaryContainer = calqColors.onSecondaryContainer,
+            tertiary = calqColors.tertiary,
+            onTertiary = calqColors.onTertiary,
+            tertiaryContainer = calqColors.tertiaryContainer,
+            onTertiaryContainer = calqColors.onTertiaryContainer,
+            error = calqColors.error,
+            onError = calqColors.onError,
+            errorContainer = calqColors.errorContainer,
+            onErrorContainer = calqColors.onErrorContainer,
+            background = calqColors.background,
+            onBackground = calqColors.onSurface,
+            surface = calqColors.surface,
+            onSurface = calqColors.onSurface,
+            surfaceVariant = calqColors.surfaceContainer,
+            onSurfaceVariant = calqColors.onSurfaceVariant,
+            surfaceDim = calqColors.surfaceDim,
+            surfaceBright = calqColors.surfaceBright,
+            surfaceContainerLowest = calqColors.surfaceContainerLowest,
+            surfaceContainerLow = calqColors.surfaceContainerLow,
+            surfaceContainer = calqColors.surfaceContainer,
+            surfaceContainerHigh = calqColors.surfaceContainerHigh,
+            surfaceContainerHighest = calqColors.surfaceContainerHighest,
+            outline = calqColors.outline,
+            outlineVariant = calqColors.outlineVariant,
+            inverseSurface = calqColors.inverseSurface,
+            inverseOnSurface = calqColors.inverseOnSurface,
+            inversePrimary = StitchPrimaryDark
         )
     }
 }
 
+private val CalqMaterialShapes = Shapes(
+    extraSmall = CalqShapes.sm,
+    small = CalqShapes.default,
+    medium = CalqShapes.md,
+    large = CalqShapes.lg,
+    extraLarge = CalqShapes.lg
+)
+
 /**
- * Explicit high-contrast colors for OutlinedTextFields placed on chassisBg
- * (e.g., Search bars, Graphing function input, and AlertDialogs).
+ * Stitch-styled OutlinedTextField colors for primary surfaces (Search, Graphing input, Dialogs).
  */
 @Composable
 fun calqChassisTextFieldColors(): TextFieldColors {
     val colors = LocalCalqColors.current
+    val container = if (colors.isDark) colors.surfaceContainerLow else colors.surfaceContainerLowest
     return OutlinedTextFieldDefaults.colors(
-        focusedTextColor = colors.onChassis,
-        unfocusedTextColor = colors.onChassis,
-        disabledTextColor = colors.onChassisSubtext.copy(alpha = 0.6f),
-        errorTextColor = colors.onChassis,
-        focusedContainerColor = colors.chassisInputBg,
-        unfocusedContainerColor = colors.chassisInputBg,
-        disabledContainerColor = colors.chassisInputBg.copy(alpha = 0.6f),
-        errorContainerColor = colors.chassisInputBg,
-        cursorColor = colors.keyNumBg,
-        errorCursorColor = colors.keyNumBg,
-        focusedBorderColor = colors.keyOpBg,
-        unfocusedBorderColor = colors.onChassisSubtext.copy(alpha = 0.55f),
-        disabledBorderColor = colors.chassisBorder,
-        errorBorderColor = colors.keyNumBg,
-        focusedLabelColor = colors.keyOpBg,
-        unfocusedLabelColor = colors.onChassisSubtext,
-        disabledLabelColor = colors.onChassisSubtext.copy(alpha = 0.6f),
-        errorLabelColor = colors.keyNumBg,
-        focusedPlaceholderColor = colors.onChassisSubtext,
-        unfocusedPlaceholderColor = colors.onChassisSubtext,
-        focusedLeadingIconColor = colors.keyOpBg,
-        unfocusedLeadingIconColor = colors.onChassisSubtext,
-        focusedTrailingIconColor = colors.onChassis,
-        unfocusedTrailingIconColor = colors.onChassisSubtext,
-        focusedSupportingTextColor = colors.onChassisSubtext,
-        unfocusedSupportingTextColor = colors.onChassisSubtext,
-        errorSupportingTextColor = colors.keyNumBg
+        focusedTextColor = colors.onSurface,
+        unfocusedTextColor = colors.onSurface,
+        disabledTextColor = colors.onSurfaceVariant.copy(alpha = 0.6f),
+        errorTextColor = colors.onSurface,
+        focusedContainerColor = container,
+        unfocusedContainerColor = container,
+        disabledContainerColor = colors.surfaceContainerLow,
+        errorContainerColor = container,
+        cursorColor = colors.primary,
+        errorCursorColor = colors.error,
+        focusedBorderColor = colors.onSurface,
+        unfocusedBorderColor = colors.outlineVariant,
+        disabledBorderColor = colors.outlineVariant,
+        errorBorderColor = colors.error,
+        focusedLabelColor = colors.onSurface,
+        unfocusedLabelColor = colors.onSurfaceVariant,
+        disabledLabelColor = colors.onSurfaceVariant.copy(alpha = 0.6f),
+        errorLabelColor = colors.error,
+        focusedPlaceholderColor = colors.onSurfaceVariant,
+        unfocusedPlaceholderColor = colors.onSurfaceVariant,
+        focusedLeadingIconColor = colors.onSurface,
+        unfocusedLeadingIconColor = colors.onSurfaceVariant,
+        focusedTrailingIconColor = colors.onSurface,
+        unfocusedTrailingIconColor = colors.onSurfaceVariant,
+        focusedSupportingTextColor = colors.onSurfaceVariant,
+        unfocusedSupportingTextColor = colors.onSurfaceVariant,
+        errorSupportingTextColor = colors.error
     )
 }
 
 /**
- * Explicit high-contrast colors for OutlinedTextFields placed inside inverted screenBg cards
- * (e.g., UnitConverterScreen and MatrixScreen).
+ * Stitch-styled OutlinedTextField colors for recessed inputs (Matrix cells, Converter input).
  */
 @Composable
 fun calqScreenTextFieldColors(): TextFieldColors {
     val colors = LocalCalqColors.current
     return OutlinedTextFieldDefaults.colors(
-        focusedTextColor = colors.screenText,
-        unfocusedTextColor = colors.screenText,
-        disabledTextColor = colors.screenSubtext.copy(alpha = 0.6f),
-        errorTextColor = colors.screenText,
-        focusedContainerColor = colors.screenInputBg,
-        unfocusedContainerColor = colors.screenInputBg,
-        disabledContainerColor = colors.screenInputBg.copy(alpha = 0.6f),
-        errorContainerColor = colors.screenInputBg,
-        cursorColor = colors.keyNumBg,
-        errorCursorColor = colors.keyNumBg,
-        focusedBorderColor = colors.keyOpBg,
-        unfocusedBorderColor = colors.screenSubtext.copy(alpha = 0.6f),
-        disabledBorderColor = colors.screenSubtext.copy(alpha = 0.3f),
-        errorBorderColor = colors.keyNumBg,
-        focusedLabelColor = colors.keyOpBg,
-        unfocusedLabelColor = colors.screenSubtext,
-        disabledLabelColor = colors.screenSubtext.copy(alpha = 0.6f),
-        errorLabelColor = colors.keyNumBg,
-        focusedPlaceholderColor = colors.screenSubtext,
-        unfocusedPlaceholderColor = colors.screenSubtext,
-        focusedLeadingIconColor = colors.keyOpBg,
-        unfocusedLeadingIconColor = colors.screenSubtext,
-        focusedTrailingIconColor = colors.screenText,
-        unfocusedTrailingIconColor = colors.screenSubtext,
-        focusedSupportingTextColor = colors.screenSubtext,
-        unfocusedSupportingTextColor = colors.screenSubtext,
-        errorSupportingTextColor = colors.keyNumBg
+        focusedTextColor = colors.onSurface,
+        unfocusedTextColor = colors.onSurface,
+        disabledTextColor = colors.onSurfaceVariant.copy(alpha = 0.6f),
+        errorTextColor = colors.onSurface,
+        focusedContainerColor = colors.surfaceContainerLow,
+        unfocusedContainerColor = colors.surfaceContainerLow,
+        disabledContainerColor = colors.surfaceContainerLow.copy(alpha = 0.7f),
+        errorContainerColor = colors.errorContainer.copy(alpha = 0.35f),
+        cursorColor = colors.primary,
+        errorCursorColor = colors.error,
+        focusedBorderColor = colors.primary,
+        unfocusedBorderColor = colors.onSurface,
+        disabledBorderColor = colors.outlineVariant,
+        errorBorderColor = colors.error,
+        focusedLabelColor = colors.primary,
+        unfocusedLabelColor = colors.onSurfaceVariant,
+        disabledLabelColor = colors.onSurfaceVariant.copy(alpha = 0.6f),
+        errorLabelColor = colors.error,
+        focusedPlaceholderColor = colors.onSurfaceVariant,
+        unfocusedPlaceholderColor = colors.onSurfaceVariant,
+        focusedLeadingIconColor = colors.primary,
+        unfocusedLeadingIconColor = colors.onSurfaceVariant,
+        focusedTrailingIconColor = colors.onSurface,
+        unfocusedTrailingIconColor = colors.onSurfaceVariant,
+        focusedSupportingTextColor = colors.onSurfaceVariant,
+        unfocusedSupportingTextColor = colors.onSurfaceVariant,
+        errorSupportingTextColor = colors.error
     )
 }
 
-/**
- * High-contrast Switch colors for controls rendered inside inverted screenBg cards.
- */
 @Composable
 fun calqScreenSwitchColors(): SwitchColors {
     val colors = LocalCalqColors.current
     return SwitchDefaults.colors(
-        checkedThumbColor = Color.White,
-        checkedTrackColor = colors.keyNumBg,
-        checkedBorderColor = colors.keyNumBg,
-        uncheckedThumbColor = colors.screenText,
-        uncheckedTrackColor = colors.screenInputBg,
-        uncheckedBorderColor = colors.screenSubtext,
-        disabledCheckedThumbColor = Color.White.copy(alpha = 0.6f),
-        disabledCheckedTrackColor = colors.keyNumBg.copy(alpha = 0.4f),
-        disabledUncheckedThumbColor = colors.screenSubtext.copy(alpha = 0.6f),
-        disabledUncheckedTrackColor = colors.screenInputBg.copy(alpha = 0.5f),
-        disabledUncheckedBorderColor = colors.screenSubtext.copy(alpha = 0.4f)
+        checkedThumbColor = colors.surfaceContainerLowest,
+        checkedTrackColor = colors.onSurface,
+        checkedBorderColor = colors.onSurface,
+        uncheckedThumbColor = colors.onSurface,
+        uncheckedTrackColor = colors.surfaceContainerHighest,
+        uncheckedBorderColor = colors.outlineVariant,
+        disabledCheckedThumbColor = colors.surfaceContainerLowest.copy(alpha = 0.6f),
+        disabledCheckedTrackColor = colors.onSurface.copy(alpha = 0.4f),
+        disabledUncheckedThumbColor = colors.onSurfaceVariant.copy(alpha = 0.6f),
+        disabledUncheckedTrackColor = colors.surfaceContainer.copy(alpha = 0.5f),
+        disabledUncheckedBorderColor = colors.outlineVariant.copy(alpha = 0.4f)
     )
 }
 
-/**
- * High-contrast RadioButton colors for controls rendered inside inverted screenBg cards.
- */
 @Composable
 fun calqScreenRadioColors(): RadioButtonColors {
     val colors = LocalCalqColors.current
     return RadioButtonDefaults.colors(
-        selectedColor = colors.keyNumBg,
-        unselectedColor = colors.screenSubtext,
-        disabledSelectedColor = colors.keyNumBg.copy(alpha = 0.4f),
-        disabledUnselectedColor = colors.screenSubtext.copy(alpha = 0.4f)
+        selectedColor = colors.primary,
+        unselectedColor = colors.onSurfaceVariant,
+        disabledSelectedColor = colors.primary.copy(alpha = 0.4f),
+        disabledUnselectedColor = colors.onSurfaceVariant.copy(alpha = 0.4f)
     )
 }
 
@@ -246,6 +328,7 @@ fun CalqTheme(
         MaterialTheme(
             colorScheme = colorScheme,
             typography = CalqTypography,
+            shapes = CalqMaterialShapes,
             content = content
         )
     }

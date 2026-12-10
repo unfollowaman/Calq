@@ -1,489 +1,106 @@
 package com.example.ui.components
 
-import android.view.HapticFeedbackConstants
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateDpAsState
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
-import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.automirrored.outlined.VolumeOff
-import androidx.compose.material.icons.automirrored.outlined.VolumeUp
-import androidx.compose.material.icons.filled.*
-import androidx.compose.material.icons.outlined.*
-import androidx.compose.material3.*
-import androidx.compose.runtime.*
+import androidx.compose.material.icons.filled.Menu
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.ripple
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.draw.shadow
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
 import com.example.audio.SoundKeyType
 import com.example.audio.TactileFeedbackManager
-import com.example.math.AngleUnit
-import com.example.ui.theme.ChakraPetchFontFamily
-import com.example.ui.theme.InterFontFamily
+import com.example.ui.theme.CalqMonoTypography
+import com.example.ui.theme.CalqMotion
+import com.example.ui.theme.CalqShapes
+import com.example.ui.theme.CalqSpacing
 import com.example.ui.theme.LocalCalqColors
-import com.example.viewmodel.CalculatorMode
+import com.example.ui.theme.MulishFontFamily
 
 /**
- * A tactile physical keycap with neomorphic bevel highlights, drop shadows,
- * and realistic mechanical press depression.
+ * Signature CALQ brand wordmark ("CAL" in onSurface + "Q" in Stitch accent).
  */
 @Composable
-fun CalqKeycap(
-    text: String,
-    modifier: Modifier = Modifier,
-    backgroundColor: Color,
-    contentColor: Color,
-    fontSize: TextUnit = 26.sp,
-    subText: String? = null,
-    keyType: SoundKeyType = SoundKeyType.NUMBER,
-    soundManager: TactileFeedbackManager? = null,
-    testTag: String = "key_$text",
-    onClick: () -> Unit
-) {
-    val interactionSource = remember { MutableInteractionSource() }
-    val isPressed by interactionSource.collectIsPressedAsState()
-    val view = LocalView.current
-
-    val pressedOffset by animateDpAsState(
-        targetValue = if (isPressed) 2.dp else 0.dp,
-        animationSpec = spring(dampingRatio = 0.6f, stiffness = 800f),
-        label = "keyOffset"
-    )
-
-    val shadowElevation by animateDpAsState(
-        targetValue = if (isPressed) 1.dp else 4.dp,
-        animationSpec = spring(dampingRatio = 0.6f, stiffness = 800f),
-        label = "keyElevation"
-    )
-
-    val shape = RoundedCornerShape(22.dp)
-    val colors = LocalCalqColors.current
-
-    Box(
-        modifier = modifier
-            .padding(horizontal = 4.dp, vertical = 5.dp)
-            .graphicsLayer {
-                translationY = pressedOffset.toPx()
-            }
-            .shadow(
-                elevation = shadowElevation,
-                shape = shape,
-                ambientColor = colors.bevelShadow,
-                spotColor = colors.bevelShadow
-            )
-            .clip(shape)
-            .background(
-                brush = Brush.verticalGradient(
-                    colors = if (isPressed) {
-                        listOf(backgroundColor.copy(alpha = 0.92f), backgroundColor)
-                    } else {
-                        listOf(
-                            backgroundColor,
-                            backgroundColor.copy(alpha = 0.94f)
-                        )
-                    }
-                )
-            )
-            .border(
-                width = 1.dp,
-                brush = Brush.verticalGradient(
-                    colors = listOf(
-                        colors.bevelHighlight,
-                        colors.bevelShadow
-                    )
-                ),
-                shape = shape
-            )
-            .clickable(
-                interactionSource = interactionSource,
-                indication = ripple(color = Color.White.copy(alpha = 0.2f))
-            ) {
-                soundManager?.playClickSound(keyType)
-                soundManager?.performHaptic(view)
-                onClick()
-            }
-            .testTag(testTag)
-            .semantics { contentDescription = text },
-        contentAlignment = Alignment.Center
-    ) {
-        Column(
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.Center
-        ) {
-            if (subText != null) {
-                Text(
-                    text = subText,
-                    fontFamily = InterFontFamily,
-                    fontSize = 10.sp,
-                    fontWeight = FontWeight.Medium,
-                    color = contentColor.copy(alpha = 0.7f),
-                    textAlign = TextAlign.Center
-                )
-            }
-            Text(
-                text = text,
-                fontFamily = ChakraPetchFontFamily,
-                fontWeight = FontWeight.Medium,
-                fontSize = fontSize,
-                color = contentColor,
-                textAlign = TextAlign.Center
-            )
-        }
-    }
-}
-
-/**
- * The iconic retro calculator LCD Display with authentic phosphor glow,
- * status badge row, main result, and sub-expression line.
- */
-@Composable
-fun CalqDisplay(
-    expression: String,
-    displayValue: String,
-    livePreview: String?,
-    hasError: Boolean,
-    errorMessage: String?,
-    angleUnit: AngleUnit,
-    mode: CalculatorMode,
-    isInverse: Boolean,
-    soundEnabled: Boolean,
-    onBackspace: () -> Unit,
+fun CalqWordmark(
+    fontSize: TextUnit = 20.sp,
     modifier: Modifier = Modifier
 ) {
     val colors = LocalCalqColors.current
-    val displayShape = RoundedCornerShape(24.dp)
-
-    // Dynamic auto-scaling font size for large numeric strings
-    val displayFontSize = when {
-        displayValue.length > 14 -> 30.sp
-        displayValue.length > 10 -> 38.sp
-        displayValue.length > 7 -> 44.sp
-        else -> 56.sp
-    }
-
-    Box(
-        modifier = modifier
-            .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 8.dp)
-            // Outer bezel shadow to give inset screen effect
-            .shadow(elevation = 3.dp, shape = displayShape)
-            .clip(displayShape)
-            .background(colors.screenBg)
-            .border(
-                width = 1.5.dp,
-                color = if (colors.isDark) Color(0x33000000) else Color(0x22FFFFFF),
-                shape = displayShape
-            )
-            .padding(18.dp)
-            .pointerInput(Unit) {
-                // Double-tap display to backspace
-                detectTapGestures(
-                    onDoubleTap = { onBackspace() }
-                )
-            }
-            .testTag("calculator_display")
-    ) {
-        Column(
-            modifier = Modifier.fillMaxWidth(),
-            verticalArrangement = Arrangement.SpaceBetween
-        ) {
-            // Status Badges Row (Retro LCD Matrix Indicators)
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    StatusBadge(
-                        text = if (angleUnit == AngleUnit.DEG) "DEG" else "RAD",
-                        isActive = true,
-                        activeColor = colors.screenText,
-                        inactiveColor = colors.screenSubtext
-                    )
-                    StatusBadge(
-                        text = if (mode == CalculatorMode.SCIENTIFIC) "SCI" else "STD",
-                        isActive = mode == CalculatorMode.SCIENTIFIC,
-                        activeColor = colors.screenText,
-                        inactiveColor = colors.screenSubtext
-                    )
-                    if (isInverse) {
-                        StatusBadge(
-                            text = "INV",
-                            isActive = true,
-                            activeColor = colors.keyNumBg,
-                            inactiveColor = colors.screenSubtext
-                        )
-                    }
-                }
-
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    if (soundEnabled) {
-                        Text(
-                            text = "♫",
-                            fontFamily = InterFontFamily,
-                            fontSize = 12.sp,
-                            color = colors.screenSubtext
-                        )
-                    }
-                    Text(
-                        text = "CALQ",
-                        fontFamily = ChakraPetchFontFamily,
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 12.sp,
-                        letterSpacing = 2.sp,
-                        color = colors.screenSubtext
-                    )
-                }
-            }
-
-            Spacer(modifier = Modifier.height(18.dp))
-
-            // Main Display Digits (Right aligned, geometric digital font)
-            Box(
-                modifier = Modifier.fillMaxWidth(),
-                contentAlignment = Alignment.CenterEnd
-            ) {
-                Text(
-                    text = if (hasError) (errorMessage ?: "Error") else displayValue,
-                    fontFamily = ChakraPetchFontFamily,
-                    fontWeight = FontWeight.Bold,
-                    fontSize = displayFontSize,
-                    color = if (hasError) colors.keyNumBg else colors.screenText,
-                    textAlign = TextAlign.End,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.testTag("display_main_text")
-                )
-            }
-
-            Spacer(modifier = Modifier.height(10.dp))
-
-            // Expression Sub-line (e.g., "28 + 67 - 20" or Live Preview)
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                // Live preview badge if available
-                if (livePreview != null && livePreview != displayValue) {
-                    Text(
-                        text = "= $livePreview",
-                        fontFamily = ChakraPetchFontFamily,
-                        fontWeight = FontWeight.Medium,
-                        fontSize = 14.sp,
-                        color = colors.keyOpBg
-                    )
-                } else {
-                    Spacer(modifier = Modifier.width(1.dp))
-                }
-
-                Text(
-                    text = expression.ifEmpty { " " },
-                    fontFamily = ChakraPetchFontFamily,
-                    fontWeight = FontWeight.Normal,
-                    fontSize = 16.sp,
-                    color = colors.screenSubtext,
-                    textAlign = TextAlign.End,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.testTag("display_expression_text")
-                )
-            }
-        }
-    }
-}
-
-@Composable
-fun StatusBadge(
-    text: String,
-    isActive: Boolean,
-    activeColor: Color,
-    inactiveColor: Color
-) {
     Text(
-        text = text,
-        fontFamily = ChakraPetchFontFamily,
-        fontWeight = if (isActive) FontWeight.Bold else FontWeight.Normal,
-        fontSize = 10.sp,
-        letterSpacing = 1.sp,
-        color = if (isActive) activeColor else inactiveColor.copy(alpha = 0.4f)
+        text = buildAnnotatedString {
+            withStyle(SpanStyle(color = colors.onSurface)) {
+                append("CAL")
+            }
+            withStyle(SpanStyle(color = colors.accent)) {
+                append("Q")
+            }
+        },
+        fontFamily = MulishFontFamily,
+        fontWeight = FontWeight.SemiBold,
+        fontSize = fontSize,
+        letterSpacing = (-0.5).sp,
+        modifier = modifier
     )
 }
 
 /**
- * Top Segmented Bar with hamburger navigation button and quick calculator controls.
- */
-@Composable
-fun CalqTopBar(
-    isDarkTheme: Boolean,
-    mode: CalculatorMode,
-    angleUnit: AngleUnit,
-    soundEnabled: Boolean,
-    hapticsEnabled: Boolean,
-    canSaveCalculation: Boolean,
-    onOpenMenu: () -> Unit,
-    onToggleTheme: () -> Unit,
-    onToggleMode: () -> Unit,
-    onToggleAngleUnit: () -> Unit,
-    onToggleSound: () -> Unit,
-    onToggleHaptics: () -> Unit,
-    onSaveCalculation: () -> Unit,
-    modifier: Modifier = Modifier
-) {
-    val colors = LocalCalqColors.current
-
-    Row(
-        modifier = modifier
-            .fillMaxWidth()
-            .padding(horizontal = 4.dp, vertical = 4.dp),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        // Leading Hamburger Menu + Mode & Angle Segmented Controls
-        Row(
-            horizontalArrangement = Arrangement.spacedBy(4.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            IconButton(
-                onClick = onOpenMenu,
-                modifier = Modifier
-                    .size(48.dp)
-                    .testTag("hamburger_menu_button")
-            ) {
-                Icon(
-                    imageVector = Icons.Default.Menu,
-                    contentDescription = "Open Navigation Menu",
-                    tint = colors.onChassis,
-                    modifier = Modifier.size(24.dp)
-                )
-            }
-
-            // Mode toggle (STD / SCI)
-            SegmentedPill(
-                label = if (mode == CalculatorMode.STANDARD) "STD" else "SCI",
-                icon = Icons.Outlined.Functions,
-                isActive = mode == CalculatorMode.SCIENTIFIC,
-                onClick = onToggleMode,
-                testTag = "toggle_mode_button"
-            )
-
-            // Angle unit toggle (DEG / RAD)
-            SegmentedPill(
-                label = if (angleUnit == AngleUnit.DEG) "DEG" else "RAD",
-                icon = null,
-                isActive = angleUnit == AngleUnit.RAD,
-                onClick = onToggleAngleUnit,
-                testTag = "toggle_angle_button"
-            )
-        }
-
-        // Secondary Quick Utilities (Save, Sound, Haptics, Theme) — all >= 48dp touch targets
-        Row(
-            horizontalArrangement = Arrangement.spacedBy(0.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            // Save / Bookmark current calculation
-            IconButton(
-                onClick = onSaveCalculation,
-                enabled = canSaveCalculation,
-                modifier = Modifier
-                    .size(48.dp)
-                    .testTag("save_calculation_button")
-            ) {
-                Icon(
-                    imageVector = Icons.Outlined.BookmarkAdd,
-                    contentDescription = "Save Calculation",
-                    tint = if (canSaveCalculation) colors.keyOpBg else colors.onChassisSubtext.copy(alpha = 0.4f),
-                    modifier = Modifier.size(20.dp)
-                )
-            }
-
-            // Sound toggle
-            IconButton(
-                onClick = onToggleSound,
-                modifier = Modifier
-                    .size(48.dp)
-                    .testTag("toggle_sound_button")
-            ) {
-                Icon(
-                    imageVector = if (soundEnabled) Icons.AutoMirrored.Outlined.VolumeUp else Icons.AutoMirrored.Outlined.VolumeOff,
-                    contentDescription = if (soundEnabled) "Mute Sound" else "Enable Sound",
-                    tint = if (soundEnabled) colors.keyOpBg else colors.onChassisSubtext,
-                    modifier = Modifier.size(20.dp)
-                )
-            }
-
-            // Haptics toggle
-            IconButton(
-                onClick = onToggleHaptics,
-                modifier = Modifier
-                    .size(48.dp)
-                    .testTag("toggle_haptics_button")
-            ) {
-                Icon(
-                    imageVector = if (hapticsEnabled) Icons.Outlined.Vibration else Icons.Outlined.PhoneAndroid,
-                    contentDescription = if (hapticsEnabled) "Disable Haptics" else "Enable Haptics",
-                    tint = if (hapticsEnabled) colors.keyOpBg else colors.onChassisSubtext,
-                    modifier = Modifier.size(20.dp)
-                )
-            }
-
-            // Theme toggle (Light/Dark inverted theme)
-            IconButton(
-                onClick = onToggleTheme,
-                modifier = Modifier
-                    .size(48.dp)
-                    .testTag("toggle_theme_button")
-            ) {
-                Icon(
-                    imageVector = if (isDarkTheme) Icons.Outlined.LightMode else Icons.Outlined.DarkMode,
-                    contentDescription = if (isDarkTheme) "Switch to Light Theme" else "Switch to Dark Theme",
-                    tint = if (isDarkTheme) Color(0xFFFFB74D) else colors.keyUtilBg,
-                    modifier = Modifier.size(20.dp)
-                )
-            }
-        }
-    }
-}
-
-/**
- * Consistent top app bar for secondary CALQ sections with hamburger menu and optional back button.
- * When both [onNavigateBack] and [onOpenMenu] are supplied, Back appears on the leading edge
- * and Menu remains accessible on the trailing edge so users can reach app-wide navigation from any mode.
+ * Stitch architectural top bar used across all secondary CALQ screens.
+ * Supports leading Back or Menu button, Mulish title-lg heading, trailing actions,
+ * and a crisp 1dp bottom border.
  */
 @Composable
 fun CalqSectionTopBar(
@@ -491,144 +108,525 @@ fun CalqSectionTopBar(
     subtitle: String? = null,
     onOpenMenu: (() -> Unit)? = null,
     onNavigateBack: (() -> Unit)? = null,
+    strongDivider: Boolean = true,
     actions: @Composable RowScope.() -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val colors = LocalCalqColors.current
-    val titleColor = colors.onChassis
+    val dividerColor = if (strongDivider) colors.gridBorder else colors.outlineVariant
 
-    Row(
-        modifier = modifier
-            .fillMaxWidth()
-            .padding(horizontal = 8.dp, vertical = 8.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        if (onNavigateBack != null) {
-            IconButton(
-                onClick = onNavigateBack,
-                modifier = Modifier
-                    .size(48.dp)
-                    .testTag("section_back_button")
-            ) {
-                Icon(
-                    imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                    contentDescription = "Navigate Back",
-                    tint = titleColor
-                )
-            }
-        } else if (onOpenMenu != null) {
-            IconButton(
-                onClick = onOpenMenu,
-                modifier = Modifier
-                    .size(48.dp)
-                    .testTag("hamburger_menu_button")
-            ) {
-                Icon(
-                    imageVector = Icons.Default.Menu,
-                    contentDescription = "Open Navigation Menu",
-                    tint = titleColor
-                )
-            }
-        }
-
-        Column(
-            modifier = Modifier
-                .weight(1f)
-                .padding(horizontal = 4.dp)
-        ) {
-            Text(
-                text = title.uppercase(),
-                fontFamily = ChakraPetchFontFamily,
-                fontWeight = FontWeight.Bold,
-                fontSize = 18.sp,
-                letterSpacing = 1.2.sp,
-                color = titleColor,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-            if (!subtitle.isNullOrBlank()) {
-                Text(
-                    text = subtitle,
-                    fontFamily = InterFontFamily,
-                    fontSize = 11.sp,
-                    color = colors.onChassisSubtext,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
-        }
-
+    Column(modifier = modifier.fillMaxWidth()) {
         Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(64.dp)
+                .padding(horizontal = 8.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            actions()
-            if (onNavigateBack != null && onOpenMenu != null) {
+            if (onNavigateBack != null) {
+                IconButton(
+                    onClick = onNavigateBack,
+                    modifier = Modifier
+                        .size(CalqSpacing.touchTarget)
+                        .testTag("section_back_button")
+                ) {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                        contentDescription = "Navigate Back",
+                        tint = colors.onSurface,
+                        modifier = Modifier.size(22.dp)
+                    )
+                }
+            } else if (onOpenMenu != null) {
                 IconButton(
                     onClick = onOpenMenu,
                     modifier = Modifier
-                        .size(48.dp)
+                        .size(CalqSpacing.touchTarget)
                         .testTag("hamburger_menu_button")
                 ) {
                     Icon(
                         imageVector = Icons.Default.Menu,
                         contentDescription = "Open Navigation Menu",
-                        tint = titleColor
+                        tint = colors.onSurface,
+                        modifier = Modifier.size(22.dp)
                     )
                 }
+            } else {
+                Spacer(modifier = Modifier.width(8.dp))
+            }
+
+            Column(
+                modifier = Modifier
+                    .weight(1f)
+                    .padding(horizontal = 4.dp)
+            ) {
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.titleLarge,
+                    color = colors.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                if (!subtitle.isNullOrBlank()) {
+                    Text(
+                        text = subtitle,
+                        style = MaterialTheme.typography.labelMedium,
+                        color = colors.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(2.dp)
+            ) {
+                actions()
+                if (onNavigateBack != null && onOpenMenu != null) {
+                    IconButton(
+                        onClick = onOpenMenu,
+                        modifier = Modifier
+                            .size(CalqSpacing.touchTarget)
+                            .testTag("hamburger_menu_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Menu,
+                            contentDescription = "Open Navigation Menu",
+                            tint = colors.onSurface,
+                            modifier = Modifier.size(22.dp)
+                        )
+                    }
+                }
+            }
+        }
+        HorizontalDivider(thickness = CalqSpacing.divider, color = dividerColor)
+    }
+}
+
+/**
+ * Stitch 0dp edge-to-edge architectural keypad cell with crisp 90ms press feedback,
+ * sound, and haptic triggers.
+ */
+@Composable
+fun CalqKeypadCell(
+    label: String,
+    backgroundColor: Color,
+    pressedBackgroundColor: Color,
+    contentColor: Color,
+    textStyle: TextStyle = CalqMonoTypography.keypadDigit,
+    icon: ImageVector? = null,
+    contentDescriptionText: String = label,
+    keyType: SoundKeyType = SoundKeyType.NUMBER,
+    soundManager: TactileFeedbackManager? = null,
+    testTag: String = "key_$label",
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit
+) {
+    val interactionSource = remember { MutableInteractionSource() }
+    val isPressed by interactionSource.collectIsPressedAsState()
+    val view = LocalView.current
+
+    val animatedBg by animateColorAsState(
+        targetValue = if (isPressed) pressedBackgroundColor else backgroundColor,
+        animationSpec = tween(durationMillis = CalqMotion.pressDurationMs),
+        label = "keypadCellBg"
+    )
+
+    Box(
+        modifier = modifier
+            .background(animatedBg)
+            .clickable(
+                interactionSource = interactionSource,
+                indication = ripple(color = contentColor.copy(alpha = 0.14f)),
+                role = Role.Button
+            ) {
+                soundManager?.playClickSound(keyType)
+                soundManager?.performHaptic(view)
+                onClick()
+            }
+            .testTag(testTag)
+            .semantics { contentDescription = contentDescriptionText },
+        contentAlignment = Alignment.Center
+    ) {
+        if (icon != null) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = contentColor,
+                modifier = Modifier.size(24.dp)
+            )
+        } else {
+            Text(
+                text = label,
+                style = textStyle,
+                color = contentColor,
+                textAlign = TextAlign.Center,
+                maxLines = 1
+            )
+        }
+    }
+}
+
+/**
+ * Stitch 8dp-rounded scientific strip key (48dp min-height, surfaceContainerLow).
+ */
+@Composable
+fun CalqScientificKey(
+    label: String,
+    isActive: Boolean = false,
+    contentDescriptionText: String = label,
+    keyType: SoundKeyType = SoundKeyType.UTILITY,
+    soundManager: TactileFeedbackManager? = null,
+    testTag: String = "key_$label",
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit
+) {
+    val colors = LocalCalqColors.current
+    val interactionSource = remember { MutableInteractionSource() }
+    val isPressed by interactionSource.collectIsPressedAsState()
+    val view = LocalView.current
+
+    val baseBg = if (isActive) colors.primary else colors.surfaceContainerLow
+    val pressedBg = if (isActive) colors.primary.copy(alpha = 0.85f) else colors.surfaceContainerHigh
+    val contentColor = if (isActive) colors.onPrimary else colors.onSurface
+
+    val animatedBg by animateColorAsState(
+        targetValue = if (isPressed) pressedBg else baseBg,
+        animationSpec = tween(durationMillis = CalqMotion.pressDurationMs),
+        label = "sciKeyBg"
+    )
+
+    Box(
+        modifier = modifier
+            .defaultMinSize(minHeight = CalqSpacing.touchTarget)
+            .clip(CalqShapes.default)
+            .background(animatedBg)
+            .clickable(
+                interactionSource = interactionSource,
+                indication = ripple(color = contentColor.copy(alpha = 0.15f)),
+                role = Role.Button
+            ) {
+                soundManager?.playClickSound(keyType)
+                soundManager?.performHaptic(view)
+                onClick()
+            }
+            .testTag(testTag)
+            .semantics { contentDescription = contentDescriptionText },
+        contentAlignment = Alignment.Center
+    ) {
+        Text(
+            text = label,
+            style = CalqMonoTypography.scientificKey,
+            color = contentColor,
+            textAlign = TextAlign.Center,
+            maxLines = 1,
+            overflow = TextOverflow.Clip
+        )
+    }
+}
+
+/**
+ * Stitch selectable chip with >= 48dp touch target, 8dp corners, crisp 1dp border when unselected,
+ * and solid primary fill when selected.
+ */
+@Composable
+fun CalqChip(
+    label: String,
+    selected: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    useMonospace: Boolean = false,
+    compactHeight: Dp = 38.dp,
+    testTag: String? = null
+) {
+    val colors = LocalCalqColors.current
+    val bgColor = if (selected) colors.primary else colors.surfaceContainerLow
+    val fgColor = if (selected) colors.onPrimary else colors.onSurface
+    val borderColor = if (selected) colors.primary else colors.outlineVariant
+
+    Box(
+        modifier = modifier
+            .defaultMinSize(minWidth = CalqSpacing.touchTarget, minHeight = CalqSpacing.touchTarget)
+            .clip(CalqShapes.default)
+            .clickable(role = Role.Tab, onClick = onClick)
+            .let { if (testTag != null) it.testTag(testTag) else it },
+        contentAlignment = Alignment.Center
+    ) {
+        Surface(
+            shape = CalqShapes.default,
+            color = bgColor,
+            border = BorderStroke(CalqSpacing.divider, borderColor),
+            modifier = Modifier.defaultMinSize(minHeight = compactHeight)
+        ) {
+            Box(
+                modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    text = label,
+                    style = if (useMonospace) CalqMonoTypography.monoMedium else MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.Medium,
+                    color = fgColor,
+                    maxLines = 1
+                )
             }
         }
     }
 }
 
+/**
+ * Stitch monochrome capsule switch matching settings/code.html with a 48dp minimum touch target.
+ */
 @Composable
-fun SegmentedPill(
-    label: String,
-    icon: androidx.compose.ui.graphics.vector.ImageVector?,
-    isActive: Boolean,
-    onClick: () -> Unit,
-    testTag: String
+fun CalqPillSwitch(
+    checked: Boolean,
+    onCheckedChange: (Boolean) -> Unit,
+    contentDescriptionText: String,
+    testTag: String,
+    modifier: Modifier = Modifier
 ) {
     val colors = LocalCalqColors.current
-    val pillShape = RoundedCornerShape(14.dp)
+    val trackColor by animateColorAsState(
+        targetValue = if (checked) colors.onSurface else colors.surfaceContainerHighest,
+        animationSpec = tween(durationMillis = CalqMotion.exitDurationMs),
+        label = "switchTrack"
+    )
+    val thumbColor by animateColorAsState(
+        targetValue = if (checked) colors.surfaceContainerLowest else colors.onSurface,
+        animationSpec = tween(durationMillis = CalqMotion.exitDurationMs),
+        label = "switchThumb"
+    )
+    val thumbOffset by animateDpAsState(
+        targetValue = if (checked) 22.dp else 3.dp,
+        animationSpec = tween(durationMillis = CalqMotion.exitDurationMs),
+        label = "switchThumbOffset"
+    )
 
     Box(
-        modifier = Modifier
-            .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
-            .clip(pillShape)
-            .clickable(onClick = onClick)
-            .testTag(testTag),
+        modifier = modifier
+            .defaultMinSize(minWidth = 56.dp, minHeight = CalqSpacing.touchTarget)
+            .clip(CalqShapes.full)
+            .clickable(
+                role = Role.Switch,
+                onClick = { onCheckedChange(!checked) }
+            )
+            .testTag(testTag)
+            .semantics { contentDescription = contentDescriptionText },
         contentAlignment = Alignment.Center
     ) {
-        Surface(
-            shape = pillShape,
-            color = if (isActive) colors.keyOpBg else colors.chassisBg,
-            border = BorderStroke(
-                1.dp,
-                if (isActive) colors.keyOpBg else colors.chassisBorder
-            ),
-            modifier = Modifier.height(34.dp)
+        Box(
+            modifier = Modifier
+                .width(50.dp)
+                .height(28.dp)
+                .clip(CalqShapes.full)
+                .background(trackColor)
+                .border(CalqSpacing.divider, if (checked) colors.onSurface else colors.outlineVariant, CalqShapes.full),
+            contentAlignment = Alignment.CenterStart
         ) {
-            Row(
-                modifier = Modifier.padding(horizontal = 8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(3.dp)
+            Box(
+                modifier = Modifier
+                    .offset(x = thumbOffset)
+                    .size(22.dp)
+                    .clip(CalqShapes.full)
+                    .background(thumbColor)
+            )
+        }
+    }
+}
+
+/**
+ * Stitch solid primary action button (8dp corners, >= 48dp height).
+ */
+@Composable
+fun CalqPrimaryButton(
+    text: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    icon: ImageVector? = null,
+    testTag: String? = null
+) {
+    val colors = LocalCalqColors.current
+    Button(
+        onClick = onClick,
+        enabled = enabled,
+        shape = CalqShapes.default,
+        colors = ButtonDefaults.buttonColors(
+            containerColor = colors.primary,
+            contentColor = colors.onPrimary,
+            disabledContainerColor = colors.surfaceContainerHigh,
+            disabledContentColor = colors.onSurfaceVariant
+        ),
+        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
+        modifier = modifier
+            .defaultMinSize(minHeight = CalqSpacing.touchTarget)
+            .let { if (testTag != null) it.testTag(testTag) else it }
+    ) {
+        if (icon != null) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                modifier = Modifier.size(18.dp)
+            )
+            Spacer(modifier = Modifier.width(8.dp))
+        }
+        Text(
+            text = text,
+            style = MaterialTheme.typography.labelLarge,
+            fontWeight = FontWeight.Medium,
+            maxLines = 1
+        )
+    }
+}
+
+/**
+ * Stitch crisp 1dp-outlined secondary button (8dp corners, >= 48dp height).
+ */
+@Composable
+fun CalqOutlinedButton(
+    text: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    icon: ImageVector? = null,
+    borderColor: Color = LocalCalqColors.current.onSurface,
+    contentColor: Color = LocalCalqColors.current.onSurface,
+    testTag: String? = null
+) {
+    val colors = LocalCalqColors.current
+    OutlinedButton(
+        onClick = onClick,
+        enabled = enabled,
+        shape = CalqShapes.default,
+        border = BorderStroke(
+            CalqSpacing.divider,
+            if (enabled) borderColor else colors.outlineVariant
+        ),
+        colors = ButtonDefaults.outlinedButtonColors(
+            containerColor = colors.surfaceContainerLowest,
+            contentColor = contentColor,
+            disabledContentColor = colors.onSurfaceVariant
+        ),
+        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
+        modifier = modifier
+            .defaultMinSize(minHeight = CalqSpacing.touchTarget)
+            .let { if (testTag != null) it.testTag(testTag) else it }
+    ) {
+        if (icon != null) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                modifier = Modifier.size(18.dp)
+            )
+            Spacer(modifier = Modifier.width(8.dp))
+        }
+        Text(
+            text = text,
+            style = MaterialTheme.typography.labelLarge,
+            fontWeight = FontWeight.Medium,
+            maxLines = 1
+        )
+    }
+}
+
+/**
+ * Stitch empty state container with centered icon tile, heading, and body message.
+ */
+@Composable
+fun CalqEmptyState(
+    icon: ImageVector,
+    title: String,
+    subtitle: String,
+    modifier: Modifier = Modifier,
+    action: (@Composable () -> Unit)? = null
+) {
+    val colors = LocalCalqColors.current
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(horizontal = 32.dp, vertical = 40.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center
+    ) {
+        Box(
+            modifier = Modifier
+                .size(56.dp)
+                .clip(CalqShapes.md)
+                .background(colors.surfaceContainerLow)
+                .border(CalqSpacing.divider, colors.outlineVariant, CalqShapes.md),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = colors.onSurfaceVariant,
+                modifier = Modifier.size(26.dp)
+            )
+        }
+        Spacer(modifier = Modifier.height(16.dp))
+        Text(
+            text = title,
+            style = MaterialTheme.typography.titleMedium,
+            color = colors.onSurface,
+            textAlign = TextAlign.Center
+        )
+        Spacer(modifier = Modifier.height(6.dp))
+        Text(
+            text = subtitle,
+            style = MaterialTheme.typography.bodyMedium,
+            color = colors.onSurfaceVariant,
+            textAlign = TextAlign.Center
+        )
+        if (action != null) {
+            Spacer(modifier = Modifier.height(20.dp))
+            action()
+        }
+    }
+}
+
+/**
+ * Stitch architectural modal dialog (16dp radius, 1dp outlineVariant border, surfaceContainerLowest).
+ */
+@Composable
+fun CalqDialog(
+    title: String,
+    onDismissRequest: () -> Unit,
+    confirmAction: @Composable () -> Unit,
+    dismissAction: (@Composable () -> Unit)? = null,
+    content: @Composable ColumnScope.() -> Unit
+) {
+    val colors = LocalCalqColors.current
+    Dialog(onDismissRequest = onDismissRequest) {
+        Surface(
+            shape = CalqShapes.lg,
+            color = if (colors.isDark) colors.surfaceContainerLow else colors.surfaceContainerLowest,
+            border = BorderStroke(CalqSpacing.divider, colors.outlineVariant),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(20.dp)
             ) {
-                if (icon != null) {
-                    Icon(
-                        imageVector = icon,
-                        contentDescription = null,
-                        tint = if (isActive) Color.White else colors.onChassisSubtext,
-                        modifier = Modifier.size(14.dp)
-                    )
-                }
                 Text(
-                    text = label,
-                    fontFamily = ChakraPetchFontFamily,
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 11.sp,
-                    letterSpacing = 0.8.sp,
-                    color = if (isActive) Color.White else colors.onChassis
+                    text = title,
+                    style = MaterialTheme.typography.titleLarge,
+                    color = colors.onSurface
                 )
+                Spacer(modifier = Modifier.height(12.dp))
+                content()
+                Spacer(modifier = Modifier.height(20.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.End),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    if (dismissAction != null) {
+                        dismissAction()
+                    }
+                    confirmAction()
+                }
             }
         }
     }
