@@ -24,6 +24,9 @@ data class ConversionUnit(
 )
 
 sealed class ConversionResult {
+    /** Returned when the input field is empty so the UI does not fabricate a fake conversion. */
+    data object Empty : ConversionResult()
+
     data class Success(
         val numericValue: Double,
         val rawCanonical: String
@@ -145,9 +148,9 @@ object UnitConverterEngine {
         from: ConversionUnit,
         to: ConversionUnit
     ): ConversionResult {
-        val trimmed = rawInput.trim()
+        val trimmed = rawInput.trim().replace('−', '-')
         if (trimmed.isEmpty()) {
-            return ConversionResult.Success(0.0, "0")
+            return ConversionResult.Empty
         }
         val bdValue = trimmed.toBigDecimalOrNull()
             ?: return ConversionResult.Error("Enter a valid numeric value")
@@ -164,23 +167,19 @@ object UnitConverterEngine {
             return ConversionResult.Error("Incompatible unit categories")
         }
 
-        if (from.id == to.id) {
-            if (from.category == ConversionCategory.TEMPERATURE) {
-                validateAbsoluteZero(value, from.id)?.let { return ConversionResult.Error(it) }
-            }
-            val cleaned = cleanBigDecimal(value)
-            return ConversionResult.Success(
-                numericValue = cleaned.toDouble(),
-                rawCanonical = formatCanonical(cleaned)
-            )
+        if (from.category == ConversionCategory.TEMPERATURE) {
+            validateAbsoluteZero(value, from.id)?.let { return ConversionResult.Error(it) }
+        } else if (value < BigDecimal.ZERO) {
+            return ConversionResult.Error("${from.category.displayName} cannot be negative")
         }
 
-        val resultBd: BigDecimal = if (from.category == ConversionCategory.TEMPERATURE) {
-            validateAbsoluteZero(value, from.id)?.let { return ConversionResult.Error(it) }
-            convertTemperature(value, from.id, to.id)
-        } else {
-            val baseVal = value.multiply(from.toBaseFactor, MC)
-            baseVal.divide(to.toBaseFactor, MC)
+        val resultBd: BigDecimal = when {
+            from.id == to.id -> value
+            from.category == ConversionCategory.TEMPERATURE -> convertTemperature(value, from.id, to.id)
+            else -> {
+                val baseVal = value.multiply(from.toBaseFactor, MC)
+                baseVal.divide(to.toBaseFactor, MC)
+            }
         }
 
         val cleaned = cleanBigDecimal(resultBd)

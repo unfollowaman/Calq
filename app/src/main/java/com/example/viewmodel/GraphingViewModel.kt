@@ -1,6 +1,8 @@
 package com.example.viewmodel
 
 import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import com.example.data.preferences.PreferencesRepository
 import com.example.math.AngleUnit
 import com.example.math.CompiledGraphFunction
 import com.example.math.GraphCompileResult
@@ -9,6 +11,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
 import java.util.UUID
 
 data class PlottedFunction(
@@ -35,7 +38,9 @@ data class GraphingUiState(
     val angleUnit: AngleUnit = AngleUnit.RAD
 )
 
-class GraphingViewModel : ViewModel() {
+class GraphingViewModel(
+    private val preferencesRepository: PreferencesRepository? = null
+) : ViewModel() {
 
     private val palette = listOf(
         0xFFE75A4D, // Coral Red
@@ -56,6 +61,16 @@ class GraphingViewModel : ViewModel() {
         )
     )
     val uiState: StateFlow<GraphingUiState> = _uiState.asStateFlow()
+
+    init {
+        preferencesRepository?.let { repo ->
+            viewModelScope.launch {
+                repo.userPreferences.collect { prefs ->
+                    _uiState.update { it.copy(angleUnit = prefs.angleUnit) }
+                }
+            }
+        }
+    }
 
     fun onInputChanged(text: String) {
         _uiState.update { it.copy(inputExpression = text, inputError = null) }
@@ -113,6 +128,30 @@ class GraphingViewModel : ViewModel() {
         }
     }
 
+    /**
+     * Zooms the viewport by [factor] while keeping the mathematical coordinate
+     * ([anchorWorldX], [anchorWorldY]) stationary under the gesture centroid.
+     */
+    fun zoomAt(factor: Double, anchorWorldX: Double, anchorWorldY: Double) {
+        if (!factor.isFinite() || factor <= 0.0) return
+        _uiState.update { state ->
+            val oldSpan = state.viewport.xSpan
+            val newSpan = (oldSpan * factor).coerceIn(0.2, 2000.0)
+            val ratio = newSpan / oldSpan
+            val newCenterX = (anchorWorldX + (state.viewport.centerX - anchorWorldX) * ratio)
+                .coerceIn(-10_000.0, 10_000.0)
+            val newCenterY = (anchorWorldY + (state.viewport.centerY - anchorWorldY) * ratio)
+                .coerceIn(-10_000.0, 10_000.0)
+            state.copy(
+                viewport = GraphViewport(
+                    centerX = newCenterX,
+                    centerY = newCenterY,
+                    xSpan = newSpan
+                )
+            )
+        }
+    }
+
     fun pan(deltaXUnits: Double, deltaYUnits: Double) {
         _uiState.update { state ->
             state.copy(
@@ -129,8 +168,12 @@ class GraphingViewModel : ViewModel() {
     }
 
     fun toggleAngleUnit() {
-        _uiState.update {
-            it.copy(angleUnit = if (it.angleUnit == AngleUnit.RAD) AngleUnit.DEG else AngleUnit.RAD)
+        val nextUnit = if (_uiState.value.angleUnit == AngleUnit.RAD) AngleUnit.DEG else AngleUnit.RAD
+        _uiState.update { it.copy(angleUnit = nextUnit) }
+        preferencesRepository?.let { repo ->
+            viewModelScope.launch {
+                repo.setAngleUnit(nextUnit)
+            }
         }
     }
 

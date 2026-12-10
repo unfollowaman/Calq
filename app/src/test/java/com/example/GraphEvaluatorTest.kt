@@ -1,9 +1,17 @@
 package com.example
 
+import com.example.data.preferences.InMemoryPreferencesRepository
 import com.example.math.AngleUnit
 import com.example.math.GraphCompileResult
 import com.example.math.GraphEvaluator
 import com.example.viewmodel.GraphingViewModel
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.test.setMain
 import org.junit.Assert.*
 import org.junit.Test
 import kotlin.math.PI
@@ -96,5 +104,110 @@ class GraphEvaluatorTest {
         vm.resetViewport()
         assertEquals(0.0, vm.uiState.value.viewport.centerX, 1e-6)
         assertEquals(20.0, vm.uiState.value.viewport.xSpan, 1e-6)
+    }
+
+    @Test
+    fun testVerticalAsymptotesDetectedEvenWhenZoomedOut() {
+        val reciprocal = (GraphEvaluator.compile("1/x") as GraphCompileResult.Success).compiled
+        val xPrev = -0.3
+        val xCurr = 0.7
+        assertTrue(
+            "1/x must break across x = 0 even when ySpan is large",
+            GraphEvaluator.hasDiscontinuityBetween(
+                compiled = reciprocal,
+                xPrev = xPrev,
+                yPrev = reciprocal.evaluateAt(xPrev, AngleUnit.RAD),
+                xCurr = xCurr,
+                yCurr = reciprocal.evaluateAt(xCurr, AngleUnit.RAD),
+                ySpan = 200.0,
+                angleUnit = AngleUnit.RAD
+            )
+        )
+
+        val tangent = (GraphEvaluator.compile("tan(x)") as GraphCompileResult.Success).compiled
+        val tPrev = PI / 2.0 - 0.15
+        val tCurr = PI / 2.0 + 0.2
+        assertTrue(
+            "tan(x) must break across pi/2 even when zoomed out",
+            GraphEvaluator.hasDiscontinuityBetween(
+                compiled = tangent,
+                xPrev = tPrev,
+                yPrev = tangent.evaluateAt(tPrev, AngleUnit.RAD),
+                xCurr = tCurr,
+                yCurr = tangent.evaluateAt(tCurr, AngleUnit.RAD),
+                ySpan = 200.0,
+                angleUnit = AngleUnit.RAD
+            )
+        )
+
+        // Smooth zero-crossings must NOT be misclassified as discontinuities
+        val cubic = (GraphEvaluator.compile("x^3") as GraphCompileResult.Success).compiled
+        assertFalse(
+            GraphEvaluator.hasDiscontinuityBetween(
+                compiled = cubic,
+                xPrev = -0.3,
+                yPrev = cubic.evaluateAt(-0.3, AngleUnit.RAD),
+                xCurr = 0.7,
+                yCurr = cubic.evaluateAt(0.7, AngleUnit.RAD),
+                ySpan = 20.0,
+                angleUnit = AngleUnit.RAD
+            )
+        )
+
+        val sine = (GraphEvaluator.compile("sin(x)") as GraphCompileResult.Success).compiled
+        assertFalse(
+            GraphEvaluator.hasDiscontinuityBetween(
+                compiled = sine,
+                xPrev = -0.2,
+                yPrev = sine.evaluateAt(-0.2, AngleUnit.RAD),
+                xCurr = 0.2,
+                yCurr = sine.evaluateAt(0.2, AngleUnit.RAD),
+                ySpan = 20.0,
+                angleUnit = AngleUnit.RAD
+            )
+        )
+    }
+
+    @Test
+    fun testCentroidAnchoredZoomKeepsAnchorStationary() {
+        val vm = GraphingViewModel()
+        // Initial viewport: center = (0, 0), xSpan = 20. Anchor (4, -2) is at relative offset (+0.2, -0.1) of xSpan.
+        val anchorX = 4.0
+        val anchorY = -2.0
+        val initialVp = vm.uiState.value.viewport
+        val relXBefore = (anchorX - initialVp.centerX) / initialVp.xSpan
+        val relYBefore = (anchorY - initialVp.centerY) / initialVp.xSpan
+
+        vm.zoomAt(factor = 0.5, anchorWorldX = anchorX, anchorWorldY = anchorY)
+        val afterVp = vm.uiState.value.viewport
+        assertEquals(10.0, afterVp.xSpan, 1e-9)
+        assertEquals(relXBefore, (anchorX - afterVp.centerX) / afterVp.xSpan, 1e-9)
+        assertEquals(relYBefore, (anchorY - afterVp.centerY) / afterVp.xSpan, 1e-9)
+    }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test
+    fun testGraphingViewModelSynchronizesAngleUnitWithPreferences() = runTest {
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        Dispatchers.setMain(dispatcher)
+        try {
+            val prefs = InMemoryPreferencesRepository()
+            prefs.setAngleUnit(AngleUnit.DEG)
+
+            val vm = GraphingViewModel(prefs)
+            testScheduler.advanceUntilIdle()
+            assertEquals(AngleUnit.DEG, vm.uiState.value.angleUnit)
+
+            vm.toggleAngleUnit()
+            testScheduler.advanceUntilIdle()
+            assertEquals(AngleUnit.RAD, vm.uiState.value.angleUnit)
+            assertEquals(AngleUnit.RAD, prefs.userPreferences.first().angleUnit)
+
+            prefs.setAngleUnit(AngleUnit.DEG)
+            testScheduler.advanceUntilIdle()
+            assertEquals(AngleUnit.DEG, vm.uiState.value.angleUnit)
+        } finally {
+            Dispatchers.resetMain()
+        }
     }
 }

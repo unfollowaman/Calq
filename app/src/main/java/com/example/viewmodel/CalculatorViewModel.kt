@@ -1,20 +1,17 @@
 package com.example.viewmodel
 
-import android.content.Context
 import androidx.lifecycle.ViewModel
-import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.example.data.CalculationEntity
 import com.example.data.CalculationRepository
-import com.example.data.CalqDatabase
 import com.example.data.SavedCalculationEntity
 import com.example.data.preferences.AccentColorPreset
-import com.example.data.preferences.DataStorePreferencesRepository
 import com.example.data.preferences.PreferencesRepository
 import com.example.math.AngleUnit
 import com.example.math.MathEngine
 import com.example.math.NumberFormatStyle
 import com.example.math.NumberFormatter
+import com.example.math.SaveValidationResult
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -64,6 +61,24 @@ data class CalculatorUiState(
                 isTypingInProgress = false
             )
         }
+
+    /**
+     * Fresh mathematical validation of the current calculator expression/result for saving.
+     * Never trusts stale preview values and rejects incomplete/invalid/error states.
+     */
+    val saveValidation: SaveValidationResult
+        get() {
+            if (hasError) {
+                return SaveValidationResult.Invalid(errorMessage ?: "Cannot save an error state.")
+            }
+            val candidateExpr = expression.ifBlank {
+                if (displayValue.isNotBlank() && displayValue != "0") displayValue else ""
+            }
+            return MathEngine.validateForSaving(candidateExpr, angleUnit)
+        }
+
+    val canSaveCalculation: Boolean
+        get() = saveValidation is SaveValidationResult.Valid
 }
 
 class CalculatorViewModel(
@@ -141,6 +156,7 @@ class CalculatorViewModel(
                 state.copy(
                     expression = newExpr,
                     displayValue = newExpr,
+                    liveResultPreview = null,
                     isNewCalculation = false,
                     hasError = false,
                     errorMessage = null
@@ -148,15 +164,22 @@ class CalculatorViewModel(
             } else {
                 val currentSegment = getCurrentNumberSegment(state.expression)
                 if (!currentSegment.contains(".")) {
-                    val newExpr = if (state.expression.isEmpty() || state.expression.endsWith(" ") || state.expression.endsWith("(") || isLastCharOperator(state.expression)) {
+                    val newExpr = if (
+                        state.expression.isEmpty() ||
+                        state.expression.endsWith(" ") ||
+                        state.expression.endsWith("(") ||
+                        isLastCharOperator(state.expression)
+                    ) {
                         state.expression + "0."
                     } else {
                         state.expression + "."
                     }
                     val newDisplay = getCurrentNumberSegment(newExpr)
+                    val live = computeLiveResult(newExpr, state.angleUnit)
                     state.copy(
                         expression = newExpr,
-                        displayValue = newDisplay
+                        displayValue = newDisplay,
+                        liveResultPreview = live
                     )
                 } else {
                     state
@@ -177,13 +200,16 @@ class CalculatorViewModel(
         _uiState.update { state ->
             if (state.hasError) return@update state
 
-            var expr = if (state.isNewCalculation || state.expression.isEmpty()) {
+            val expr = if (state.isNewCalculation || state.expression.isEmpty()) {
                 state.displayValue
             } else {
                 state.expression
             }
 
-            val newExpr = if (expr.isNotEmpty() && (expr.endsWith(" + ") || expr.endsWith(" - ") || expr.endsWith(" × ") || expr.endsWith(" ÷ ") || expr.endsWith("^"))) {
+            val newExpr = if (
+                expr.isNotEmpty() &&
+                (expr.endsWith(" + ") || expr.endsWith(" - ") || expr.endsWith(" × ") || expr.endsWith(" ÷ ") || expr.endsWith("^"))
+            ) {
                 if (expr.endsWith("^")) {
                     expr.dropLast(1) + " $opSymbol "
                 } else {
@@ -195,6 +221,7 @@ class CalculatorViewModel(
 
             state.copy(
                 expression = newExpr,
+                liveResultPreview = computeLiveResult(newExpr, state.angleUnit),
                 isNewCalculation = false,
                 hasError = false,
                 errorMessage = null
@@ -221,30 +248,45 @@ class CalculatorViewModel(
             val expr = state.expression
             if (expr.isEmpty() || state.isNewCalculation) {
                 val v = state.displayValue
+                if (v == "0") return@update state
                 val toggled = if (v.startsWith("-")) v.removePrefix("-") else "-$v"
+                val live = computeLiveResult(toggled, state.angleUnit)
                 state.copy(
                     displayValue = toggled,
                     expression = toggled,
+                    liveResultPreview = live,
                     isNewCalculation = false
                 )
             } else {
+                val negParenSuffix = NEG_PAREN_SUFFIX_REGEX.find(expr)
                 val lastOpIndex = expr.lastIndexOfAny(charArrayOf('+', '-', '×', '÷', '('))
-                val newExpr = if (lastOpIndex == -1) {
-                    if (expr.startsWith("-")) expr.removePrefix("-") else "-$expr"
-                } else {
-                    val prefix = expr.substring(0, lastOpIndex + 1)
-                    val suffix = expr.substring(lastOpIndex + 1).trim()
-                    if (suffix.startsWith("(-") && suffix.endsWith(")")) {
-                        prefix + suffix.removePrefix("(-").removeSuffix(")")
-                    } else if (suffix.isNotEmpty()) {
-                        prefix + "(-$suffix)"
-                    } else {
-                        expr
+                val newExpr = when {
+                    negParenSuffix != null -> {
+                        // Unwrap previously negated parenthesized segment like "10 + (-5)" -> "10 + 5"
+                        expr.substring(0, negParenSuffix.range.first) + negParenSuffix.groupValues[1]
+                    }
+                    lastOpIndex == -1 -> {
+                        if (expr.startsWith("-")) expr.removePrefix("-") else "-$expr"
+                    }
+                    lastOpIndex == 0 && expr.startsWith("-") -> {
+                        expr.removePrefix("-")
+                    }
+                    else -> {
+                        val prefix = expr.substring(0, lastOpIndex + 1)
+                        val suffix = expr.substring(lastOpIndex + 1).trim()
+                        if (suffix.isNotEmpty()) {
+                            val spacing = if (prefix.endsWith("(")) "" else " "
+                            prefix.trimEnd() + spacing + "(-$suffix)"
+                        } else {
+                            expr
+                        }
                     }
                 }
+                val live = computeLiveResult(newExpr, state.angleUnit)
                 state.copy(
                     expression = newExpr,
-                    displayValue = getCurrentNumberSegment(newExpr)
+                    displayValue = getCurrentNumberSegment(newExpr),
+                    liveResultPreview = live
                 )
             }
         }
@@ -264,7 +306,8 @@ class CalculatorViewModel(
                 displayValue = if (open) paren else (live ?: state.displayValue),
                 liveResultPreview = live,
                 isNewCalculation = false,
-                hasError = false
+                hasError = false,
+                errorMessage = null
             )
         }
     }
@@ -293,14 +336,12 @@ class CalculatorViewModel(
                 else -> "$resolvedFn("
             }
 
-            val newExpr = if (state.isNewCalculation || state.hasError) {
-                if (resolvedFn == "sqr" || resolvedFn == "pow" || resolvedFn == "fact" || resolvedFn == "reciprocal") {
-                    state.displayValue + toAppend
-                } else {
-                    toAppend
-                }
-            } else {
-                state.expression + toAppend
+            val isPostfixOp = resolvedFn == "sqr" || resolvedFn == "pow" || resolvedFn == "fact" || resolvedFn == "reciprocal"
+
+            val newExpr = when {
+                state.hasError -> if (isPostfixOp) "0$toAppend" else toAppend
+                state.isNewCalculation -> if (isPostfixOp) state.displayValue + toAppend else toAppend
+                else -> state.expression + toAppend
             }
 
             val live = computeLiveResult(newExpr, state.angleUnit)
@@ -309,7 +350,8 @@ class CalculatorViewModel(
                 displayValue = getCurrentNumberSegment(newExpr),
                 liveResultPreview = live,
                 isNewCalculation = false,
-                hasError = false
+                hasError = false,
+                errorMessage = null
             )
         }
     }
@@ -327,7 +369,8 @@ class CalculatorViewModel(
                 displayValue = constant,
                 liveResultPreview = live,
                 isNewCalculation = false,
-                hasError = false
+                hasError = false,
+                errorMessage = null
             )
         }
     }
@@ -342,7 +385,8 @@ class CalculatorViewModel(
                 state.copy(
                     hasError = true,
                     errorMessage = result.errorMessage ?: "Error",
-                    displayValue = "Error"
+                    displayValue = "Error",
+                    liveResultPreview = null
                 )
             } else {
                 repository?.let { repo ->
@@ -379,21 +423,23 @@ class CalculatorViewModel(
     fun onBackspace() {
         _uiState.update { state ->
             if (state.hasError || state.isNewCalculation) {
-                return@update state.copy(displayValue = "0", expression = "")
+                return@update state.copy(
+                    displayValue = "0",
+                    expression = "",
+                    liveResultPreview = null,
+                    isNewCalculation = true,
+                    hasError = false,
+                    errorMessage = null
+                )
             }
 
             var expr = state.expression
             if (expr.isNotEmpty()) {
-                expr = if (expr.endsWith(" ") && expr.length >= 3) {
-                    expr.dropLast(3)
-                } else if (expr.endsWith("sin(") || expr.endsWith("cos(") || expr.endsWith("tan(") || expr.endsWith("log(")) {
-                    expr.dropLast(4)
-                } else if (expr.endsWith("asin(") || expr.endsWith("acos(") || expr.endsWith("atan(") || expr.endsWith("cbrt(")) {
-                    expr.dropLast(5)
-                } else if (expr.endsWith("ln(") || expr.endsWith("√(")) {
-                    expr.dropLast(if (expr.endsWith("√(")) 2 else 3)
-                } else {
-                    expr.dropLast(1)
+                val multiCharSuffix = MULTI_CHAR_BACKSPACE_TOKENS.firstOrNull { expr.endsWith(it) }
+                expr = when {
+                    multiCharSuffix != null -> expr.dropLast(multiCharSuffix.length)
+                    expr.endsWith(" ") && expr.length >= 3 -> expr.dropLast(3)
+                    else -> expr.dropLast(1)
                 }
             }
 
@@ -403,7 +449,8 @@ class CalculatorViewModel(
             state.copy(
                 expression = expr,
                 displayValue = newDisplay,
-                liveResultPreview = live
+                liveResultPreview = live,
+                isNewCalculation = expr.isEmpty()
             )
         }
     }
@@ -531,15 +578,13 @@ class CalculatorViewModel(
     }
 
     companion object {
-        fun provideFactory(context: Context): ViewModelProvider.Factory =
-            object : ViewModelProvider.Factory {
-                @Suppress("UNCHECKED_CAST")
-                override fun <T : ViewModel> create(modelClass: Class<T>): T {
-                    val db = CalqDatabase.getDatabase(context)
-                    val repository = CalculationRepository(db.calculationDao())
-                    val prefsRepo = DataStorePreferencesRepository(context)
-                    return CalculatorViewModel(repository, prefsRepo) as T
-                }
-            }
+        private val NEG_PAREN_SUFFIX_REGEX = Regex("""\(-([^()]+)\)$""")
+
+        private val MULTI_CHAR_BACKSPACE_TOKENS = listOf(
+            "asin(", "acos(", "atan(", "cbrt(", "sqrt(",
+            "sin(", "cos(", "tan(", "log(", "10^(",
+            "ln(", "e^(",
+            "√("
+        )
     }
 }

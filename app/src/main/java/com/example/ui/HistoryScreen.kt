@@ -29,6 +29,7 @@ import com.example.ui.components.CalqSectionTopBar
 import com.example.ui.theme.ChakraPetchFontFamily
 import com.example.ui.theme.InterFontFamily
 import com.example.ui.theme.LocalCalqColors
+import com.example.ui.theme.calqChassisTextFieldColors
 import com.example.viewmodel.CalculatorViewModel
 import java.text.SimpleDateFormat
 import java.util.Calendar
@@ -137,7 +138,7 @@ fun HistoryScreen(
                     Icon(
                         imageVector = Icons.Outlined.History,
                         contentDescription = null,
-                        tint = colors.screenSubtext,
+                        tint = colors.onChassisSubtext,
                         modifier = Modifier.size(52.dp)
                     )
                     Spacer(modifier = Modifier.height(12.dp))
@@ -146,14 +147,14 @@ fun HistoryScreen(
                         fontFamily = ChakraPetchFontFamily,
                         fontWeight = FontWeight.Bold,
                         fontSize = 18.sp,
-                        color = colors.screenBg
+                        color = colors.onChassis
                     )
                     Spacer(modifier = Modifier.height(6.dp))
                     Text(
                         text = "Completed calculations are stored automatically and persist across restarts.",
                         fontFamily = InterFontFamily,
                         fontSize = 13.sp,
-                        color = colors.screenSubtext,
+                        color = colors.onChassisSubtext,
                         textAlign = TextAlign.Center
                     )
                 }
@@ -204,8 +205,8 @@ fun HistoryScreen(
         AlertDialog(
             onDismissRequest = { showClearConfirm = false },
             containerColor = colors.chassisBg,
-            titleContentColor = colors.screenBg,
-            textContentColor = colors.screenBg,
+            titleContentColor = colors.onChassis,
+            textContentColor = colors.onChassis,
             title = {
                 Text("Clear Calculation History?", fontFamily = ChakraPetchFontFamily, fontWeight = FontWeight.Bold)
             },
@@ -228,7 +229,7 @@ fun HistoryScreen(
             },
             dismissButton = {
                 TextButton(onClick = { showClearConfirm = false }) {
-                    Text("Cancel", fontFamily = InterFontFamily, color = colors.screenBg)
+                    Text("Cancel", fontFamily = InterFontFamily, color = colors.onChassis)
                 }
             }
         )
@@ -238,8 +239,8 @@ fun HistoryScreen(
         AlertDialog(
             onDismissRequest = { itemToBookmark = null },
             containerColor = colors.chassisBg,
-            titleContentColor = colors.screenBg,
-            textContentColor = colors.screenBg,
+            titleContentColor = colors.onChassis,
+            textContentColor = colors.onChassis,
             title = {
                 Text("Save to Saved Calculations", fontFamily = ChakraPetchFontFamily, fontWeight = FontWeight.Bold)
             },
@@ -256,6 +257,7 @@ fun HistoryScreen(
                         onValueChange = { bookmarkTitle = it },
                         label = { Text("Custom Title (Optional)", fontFamily = InterFontFamily) },
                         singleLine = true,
+                        colors = calqChassisTextFieldColors(),
                         modifier = Modifier.fillMaxWidth()
                     )
                 }
@@ -270,7 +272,7 @@ fun HistoryScreen(
             },
             dismissButton = {
                 TextButton(onClick = { itemToBookmark = null }) {
-                    Text("Cancel", fontFamily = InterFontFamily, color = colors.screenBg)
+                    Text("Cancel", fontFamily = InterFontFamily, color = colors.onChassis)
                 }
             }
         )
@@ -348,7 +350,7 @@ private fun HistoryEntryCard(
             IconButton(
                 onClick = onSave,
                 modifier = Modifier
-                    .size(40.dp)
+                    .size(48.dp)
                     .testTag("save_history_item_${item.id}")
             ) {
                 Icon(
@@ -362,7 +364,7 @@ private fun HistoryEntryCard(
             IconButton(
                 onClick = onDelete,
                 modifier = Modifier
-                    .size(40.dp)
+                    .size(48.dp)
                     .testTag("delete_history_item_${item.id}")
             ) {
                 Icon(

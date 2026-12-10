@@ -31,6 +31,7 @@ import com.example.ui.components.CalqSectionTopBar
 import com.example.ui.theme.ChakraPetchFontFamily
 import com.example.ui.theme.InterFontFamily
 import com.example.ui.theme.LocalCalqColors
+import com.example.ui.theme.calqScreenTextFieldColors
 import com.example.viewmodel.UnitConverterViewModel
 
 @Composable
@@ -83,7 +84,7 @@ fun UnitConverterScreen(
                         if (selected) colors.keyNumBg else colors.chassisBorder
                     ),
                     modifier = Modifier
-                        .height(36.dp)
+                        .height(48.dp)
                         .testTag("converter_category_${category.name}")
                 ) {
                     Box(
@@ -145,33 +146,51 @@ fun UnitConverterScreen(
                             label = {
                                 Text(
                                     "Value (${uiState.sourceUnit.symbol})",
-                                    fontFamily = InterFontFamily,
-                                    color = colors.screenSubtext
+                                    fontFamily = InterFontFamily
                                 )
                             },
                             singleLine = true,
                             isError = uiState.errorMessage != null,
-                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Text),
                             textStyle = LocalTextStyle.current.copy(
                                 fontFamily = ChakraPetchFontFamily,
                                 fontSize = 24.sp,
                                 fontWeight = FontWeight.Bold,
                                 color = colors.screenText
                             ),
-                            colors = OutlinedTextFieldDefaults.colors(
-                                focusedBorderColor = colors.keyOpBg,
-                                unfocusedBorderColor = colors.screenSubtext.copy(alpha = 0.5f),
-                                cursorColor = colors.keyNumBg
-                            ),
+                            colors = calqScreenTextFieldColors(),
                             trailingIcon = {
-                                if (uiState.inputText.isNotEmpty()) {
-                                    TextButton(onClick = { viewModel.clearInput() }) {
-                                        Text(
-                                            "CLR",
-                                            fontFamily = ChakraPetchFontFamily,
-                                            fontSize = 12.sp,
-                                            color = colors.keyNumBg
-                                        )
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    if (uiState.selectedCategory == ConversionCategory.TEMPERATURE) {
+                                        TextButton(
+                                            onClick = { viewModel.toggleSign() },
+                                            modifier = Modifier
+                                                .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                                                .testTag("converter_toggle_sign_button")
+                                        ) {
+                                            Text(
+                                                "+/−",
+                                                fontFamily = ChakraPetchFontFamily,
+                                                fontWeight = FontWeight.Bold,
+                                                fontSize = 13.sp,
+                                                color = colors.keyOpBg
+                                            )
+                                        }
+                                    }
+                                    if (uiState.inputText.isNotEmpty()) {
+                                        TextButton(
+                                            onClick = { viewModel.clearInput() },
+                                            modifier = Modifier
+                                                .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                                                .testTag("converter_clear_button")
+                                        ) {
+                                            Text(
+                                                "CLR",
+                                                fontFamily = ChakraPetchFontFamily,
+                                                fontSize = 12.sp,
+                                                color = colors.keyNumBg
+                                            )
+                                        }
                                     }
                                 }
                             },
@@ -261,20 +280,30 @@ fun UnitConverterScreen(
                             modifier = Modifier.fillMaxWidth()
                         ) {
                             Column(modifier = Modifier.padding(14.dp)) {
+                                val hasValidResult = uiState.outputRaw.isNotEmpty()
                                 Text(
-                                    text = "$formattedOutput ${uiState.targetUnit.symbol}",
+                                    text = if (hasValidResult) {
+                                        "$formattedOutput ${uiState.targetUnit.symbol}"
+                                    } else {
+                                        "—"
+                                    },
                                     fontFamily = ChakraPetchFontFamily,
                                     fontWeight = FontWeight.Bold,
                                     fontSize = 28.sp,
-                                    color = colors.screenText,
+                                    color = if (hasValidResult) colors.screenText else colors.screenSubtext,
                                     modifier = Modifier.testTag("converter_output_text")
                                 )
                                 Spacer(modifier = Modifier.height(4.dp))
                                 Text(
-                                    text = "${uiState.inputText.ifEmpty { "0" }} ${uiState.sourceUnit.name} = $formattedOutput ${uiState.targetUnit.name}",
+                                    text = when {
+                                        hasValidResult -> "${uiState.inputText} ${uiState.sourceUnit.name} = $formattedOutput ${uiState.targetUnit.name}"
+                                        uiState.errorMessage != null -> "Adjust the input value to convert"
+                                        else -> "Enter a value to convert"
+                                    },
                                     fontFamily = InterFontFamily,
                                     fontSize = 12.sp,
-                                    color = colors.screenSubtext
+                                    color = colors.screenSubtext,
+                                    modifier = Modifier.testTag("converter_summary_text")
                                 )
                             }
                         }

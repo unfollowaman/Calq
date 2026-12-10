@@ -65,21 +65,55 @@ class UnitConverterViewModel : ViewModel() {
     }
 
     fun onInputChanged(newText: String) {
-        // Allow optional leading '-', digits, at most one decimal point, or empty
-        val cleaned = newText.trim()
-        if (cleaned.isEmpty() || cleaned == "-" || cleaned == "." || cleaned == "-.") {
+        val cleaned = newText.trim().replace('−', '-')
+        if (cleaned.isEmpty()) {
             _uiState.update {
                 it.copy(
-                    inputText = cleaned,
-                    outputRaw = if (cleaned.isEmpty()) "0" else it.outputRaw,
+                    inputText = "",
+                    outputRaw = "",
                     errorMessage = null
                 )
             }
             return
         }
-        // Only reject obviously non-numeric characters while keeping smooth typing
+        if (cleaned == "-" || cleaned == "." || cleaned == "-.") {
+            _uiState.update { state ->
+                val negErr = if (cleaned.startsWith("-") && state.selectedCategory != ConversionCategory.TEMPERATURE) {
+                    "${state.selectedCategory.displayName} cannot be negative"
+                } else {
+                    null
+                }
+                state.copy(
+                    inputText = cleaned,
+                    outputRaw = "",
+                    errorMessage = negErr
+                )
+            }
+            return
+        }
         _uiState.update { state ->
             recompute(state.copy(inputText = cleaned))
+        }
+    }
+
+    fun toggleSign() {
+        _uiState.update { state ->
+            val current = state.inputText
+            val next = when {
+                current.isEmpty() -> "-"
+                current.startsWith("-") -> current.removePrefix("-")
+                else -> "-$current"
+            }
+            if (next.isEmpty() || next == "-" || next == "." || next == "-.") {
+                val negErr = if (next.startsWith("-") && state.selectedCategory != ConversionCategory.TEMPERATURE) {
+                    "${state.selectedCategory.displayName} cannot be negative"
+                } else {
+                    null
+                }
+                state.copy(inputText = next, outputRaw = "", errorMessage = negErr)
+            } else {
+                recompute(state.copy(inputText = next))
+            }
         }
     }
 
@@ -91,6 +125,10 @@ class UnitConverterViewModel : ViewModel() {
 
     private fun recompute(state: UnitConverterUiState): UnitConverterUiState {
         return when (val result = UnitConverterEngine.convertInput(state.inputText, state.sourceUnit, state.targetUnit)) {
+            is ConversionResult.Empty -> state.copy(
+                outputRaw = "",
+                errorMessage = null
+            )
             is ConversionResult.Success -> state.copy(
                 outputRaw = result.rawCanonical,
                 errorMessage = null

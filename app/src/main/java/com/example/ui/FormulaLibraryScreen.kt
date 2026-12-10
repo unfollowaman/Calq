@@ -34,6 +34,7 @@ import com.example.ui.components.CalqSectionTopBar
 import com.example.ui.theme.ChakraPetchFontFamily
 import com.example.ui.theme.InterFontFamily
 import com.example.ui.theme.LocalCalqColors
+import com.example.ui.theme.calqChassisTextFieldColors
 import com.example.viewmodel.FormulaLibraryViewModel
 import kotlinx.coroutines.launch
 
@@ -122,7 +123,7 @@ fun FormulaLibraryScreen(
                         Icon(
                             imageVector = Icons.Default.Search,
                             contentDescription = "Search",
-                            tint = colors.screenSubtext
+                            tint = colors.onChassisSubtext
                         )
                     },
                     trailingIcon = {
@@ -131,13 +132,14 @@ fun FormulaLibraryScreen(
                                 Icon(
                                     imageVector = Icons.Default.Clear,
                                     contentDescription = "Clear search",
-                                    tint = colors.screenSubtext
+                                    tint = colors.onChassisSubtext
                                 )
                             }
                         }
                     },
                     singleLine = true,
                     shape = RoundedCornerShape(14.dp),
+                    colors = calqChassisTextFieldColors(),
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(horizontal = 16.dp, vertical = 10.dp)
@@ -185,7 +187,7 @@ fun FormulaLibraryScreen(
                             },
                             fontFamily = InterFontFamily,
                             fontSize = 14.sp,
-                            color = colors.screenSubtext
+                            color = colors.onChassisSubtext
                         )
                     }
                 } else {
@@ -304,7 +306,7 @@ private fun FormulaListItemCard(
             IconButton(
                 onClick = onToggleBookmark,
                 modifier = Modifier
-                    .size(44.dp)
+                    .size(48.dp)
                     .testTag("formula_bookmark_btn_${entry.id}")
             ) {
                 Icon(
@@ -336,7 +338,7 @@ private fun FormulaDetailContent(
         CalqSectionTopBar(
             title = formula.name,
             subtitle = formula.category.displayName,
-            onOpenMenu = {},
+            onOpenMenu = null,
             onNavigateBack = onBack,
             actions = {
                 IconButton(

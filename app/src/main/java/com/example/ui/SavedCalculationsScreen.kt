@@ -27,10 +27,12 @@ import com.example.math.AngleUnit
 import com.example.math.MathEngine
 import com.example.math.NumberFormatStyle
 import com.example.math.NumberFormatter
+import com.example.math.SaveValidationResult
 import com.example.ui.components.CalqSectionTopBar
 import com.example.ui.theme.ChakraPetchFontFamily
 import com.example.ui.theme.InterFontFamily
 import com.example.ui.theme.LocalCalqColors
+import com.example.ui.theme.calqChassisTextFieldColors
 import com.example.viewmodel.SavedCalculationsViewModel
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -106,7 +108,7 @@ fun SavedCalculationsScreen(
                     Icon(
                         imageVector = Icons.Outlined.BookmarkBorder,
                         contentDescription = null,
-                        tint = colors.screenSubtext,
+                        tint = colors.onChassisSubtext,
                         modifier = Modifier.size(52.dp)
                     )
                     Spacer(modifier = Modifier.height(12.dp))
@@ -115,14 +117,14 @@ fun SavedCalculationsScreen(
                         fontFamily = ChakraPetchFontFamily,
                         fontWeight = FontWeight.Bold,
                         fontSize = 18.sp,
-                        color = colors.screenBg
+                        color = colors.onChassis
                     )
                     Spacer(modifier = Modifier.height(6.dp))
                     Text(
                         text = "Bookmark important calculations from the Calculator or History screen, or tap + to add one directly.",
                         fontFamily = InterFontFamily,
                         fontSize = 13.sp,
-                        color = colors.screenSubtext,
+                        color = colors.onChassisSubtext,
                         textAlign = TextAlign.Center
                     )
                 }
@@ -160,8 +162,8 @@ fun SavedCalculationsScreen(
         AlertDialog(
             onDismissRequest = { editingItem = null },
             containerColor = colors.chassisBg,
-            titleContentColor = colors.screenBg,
-            textContentColor = colors.screenBg,
+            titleContentColor = colors.onChassis,
+            textContentColor = colors.onChassis,
             title = {
                 Text("Edit Title", fontFamily = ChakraPetchFontFamily, fontWeight = FontWeight.Bold)
             },
@@ -171,6 +173,7 @@ fun SavedCalculationsScreen(
                     onValueChange = { editTitleText = it },
                     label = { Text("Calculation Title", fontFamily = InterFontFamily) },
                     singleLine = true,
+                    colors = calqChassisTextFieldColors(),
                     modifier = Modifier
                         .fillMaxWidth()
                         .testTag("edit_saved_title_input")
@@ -189,7 +192,7 @@ fun SavedCalculationsScreen(
             },
             dismissButton = {
                 TextButton(onClick = { editingItem = null }) {
-                    Text("Cancel", fontFamily = InterFontFamily, color = colors.screenBg)
+                    Text("Cancel", fontFamily = InterFontFamily, color = colors.onChassis)
                 }
             }
         )
@@ -197,11 +200,16 @@ fun SavedCalculationsScreen(
 
     // Add new saved calculation dialog
     if (showCreateDialog) {
+        val liveValidation = remember(newExpression, angleUnit) {
+            MathEngine.validateForSaving(newExpression, angleUnit)
+        }
+        val validPayload = liveValidation as? SaveValidationResult.Valid
+
         AlertDialog(
             onDismissRequest = { showCreateDialog = false },
             containerColor = colors.chassisBg,
-            titleContentColor = colors.screenBg,
-            textContentColor = colors.screenBg,
+            titleContentColor = colors.onChassis,
+            textContentColor = colors.onChassis,
             title = {
                 Text("New Saved Calculation", fontFamily = ChakraPetchFontFamily, fontWeight = FontWeight.Bold)
             },
@@ -212,7 +220,10 @@ fun SavedCalculationsScreen(
                         onValueChange = { newTitle = it },
                         label = { Text("Title (Optional)", fontFamily = InterFontFamily) },
                         singleLine = true,
-                        modifier = Modifier.fillMaxWidth()
+                        colors = calqChassisTextFieldColors(),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("new_saved_title_input")
                     )
                     OutlinedTextField(
                         value = newExpression,
@@ -223,32 +234,45 @@ fun SavedCalculationsScreen(
                         label = { Text("Expression (e.g. 2*pi*5)", fontFamily = InterFontFamily) },
                         singleLine = true,
                         isError = createError != null,
-                        supportingText = createError?.let { err -> { Text(err) } },
-                        modifier = Modifier.fillMaxWidth()
+                        colors = calqChassisTextFieldColors(),
+                        supportingText = {
+                            when {
+                                createError != null -> Text(createError!!, fontFamily = InterFontFamily)
+                                validPayload != null -> Text(
+                                    "= ${NumberFormatter.formatRawString(validPayload.canonicalResult, numberFormat)}",
+                                    fontFamily = ChakraPetchFontFamily,
+                                    color = colors.keyOpBg
+                                )
+                            }
+                        },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("new_saved_expression_input")
                     )
                 }
             },
             confirmButton = {
-                Button(onClick = {
-                    val expr = newExpression.trim()
-                    if (expr.isEmpty()) {
-                        createError = "Enter an expression"
-                    } else {
-                        val eval = MathEngine.evaluate(expr, angleUnit)
-                        if (eval.isError) {
-                            createError = eval.errorMessage ?: "Invalid expression"
-                        } else {
-                            viewModel.saveCalculation(expr, eval.formatted, newTitle)
-                            showCreateDialog = false
+                Button(
+                    enabled = validPayload != null,
+                    onClick = {
+                        when (val check = MathEngine.validateForSaving(newExpression, angleUnit)) {
+                            is SaveValidationResult.Valid -> {
+                                viewModel.saveCalculation(check.expression, check.canonicalResult, newTitle)
+                                showCreateDialog = false
+                            }
+                            is SaveValidationResult.Invalid -> {
+                                createError = check.reason
+                            }
                         }
-                    }
-                }) {
+                    },
+                    modifier = Modifier.testTag("confirm_create_saved_button")
+                ) {
                     Text("Save", fontFamily = InterFontFamily)
                 }
             },
             dismissButton = {
                 TextButton(onClick = { showCreateDialog = false }) {
-                    Text("Cancel", fontFamily = InterFontFamily, color = colors.screenBg)
+                    Text("Cancel", fontFamily = InterFontFamily, color = colors.onChassis)
                 }
             }
         )
@@ -336,7 +360,7 @@ private fun SavedCalculationCard(
             IconButton(
                 onClick = onEditTitle,
                 modifier = Modifier
-                    .size(40.dp)
+                    .size(48.dp)
                     .testTag("edit_saved_item_${item.id}")
             ) {
                 Icon(
@@ -350,7 +374,7 @@ private fun SavedCalculationCard(
             IconButton(
                 onClick = onDelete,
                 modifier = Modifier
-                    .size(40.dp)
+                    .size(48.dp)
                     .testTag("delete_saved_item_${item.id}")
             ) {
                 Icon(

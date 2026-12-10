@@ -244,7 +244,7 @@ private fun CalqNavigationDrawerSheet(
 
     ModalDrawerSheet(
         drawerContainerColor = colors.chassisBg,
-        drawerContentColor = colors.screenBg,
+        drawerContentColor = colors.onChassis,
         modifier = Modifier
             .widthIn(max = 300.dp)
             .testTag("navigation_drawer_sheet")
@@ -313,8 +313,8 @@ private fun CalqNavigationDrawerSheet(
                         selectedIconColor = colors.keyNumText,
                         selectedTextColor = colors.keyNumText,
                         unselectedContainerColor = Color.Transparent,
-                        unselectedIconColor = colors.screenBg,
-                        unselectedTextColor = colors.screenBg
+                        unselectedIconColor = colors.onChassis,
+                        unselectedTextColor = colors.onChassis
                     ),
                     modifier = Modifier
                         .padding(vertical = 2.dp)

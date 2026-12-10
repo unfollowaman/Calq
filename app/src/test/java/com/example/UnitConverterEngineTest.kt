@@ -120,4 +120,58 @@ class UnitConverterEngineTest {
         vm.onInputChanged("abc")
         assertNotNull(vm.uiState.value.errorMessage)
     }
+
+    @Test
+    fun testEmptyInputProducesEmptyResultAndExplicitZeroConvertsAccurately() {
+        val c = UnitConverterEngine.findUnit("c")
+        val f = UnitConverterEngine.findUnit("f")
+
+        // Empty input must NOT fabricate "0 °C = 0 °F"
+        assertTrue(UnitConverterEngine.convertInput("", c, f) is ConversionResult.Empty)
+        assertTrue(UnitConverterEngine.convertInput("   ", c, f) is ConversionResult.Empty)
+
+        // Explicit "0" must convert accurately: 0 °C = 32 °F
+        val zeroRes = UnitConverterEngine.convertInput("0", c, f)
+        assertTrue(zeroRes is ConversionResult.Success)
+        assertEquals(32.0, (zeroRes as ConversionResult.Success).numericValue, 1e-9)
+
+        // ViewModel cleared state shows empty output and no error
+        val vm = UnitConverterViewModel()
+        vm.selectCategory(ConversionCategory.TEMPERATURE)
+        vm.clearInput()
+        assertEquals("", vm.uiState.value.inputText)
+        assertEquals("", vm.uiState.value.outputRaw)
+        assertNull(vm.uiState.value.errorMessage)
+
+        vm.onInputChanged("0")
+        assertEquals("32", vm.uiState.value.outputRaw)
+    }
+
+    @Test
+    fun testNegativeTemperaturesAllowedAndNegativePhysicalQuantitiesRejected() {
+        // Negative temperatures work via ASCII '-' and Unicode '−'
+        val c = UnitConverterEngine.findUnit("c")
+        val f = UnitConverterEngine.findUnit("f")
+        val k = UnitConverterEngine.findUnit("k")
+        val neg40 = UnitConverterEngine.convertInput("-40", c, f) as ConversionResult.Success
+        assertEquals(-40.0, neg40.numericValue, 1e-9)
+        val absZero = UnitConverterEngine.convertInput("−273.15", c, k) as ConversionResult.Success
+        assertEquals(0.0, absZero.numericValue, 1e-6)
+
+        // ViewModel toggleSign works cleanly for temperature
+        val vm = UnitConverterViewModel()
+        vm.selectCategory(ConversionCategory.TEMPERATURE)
+        vm.onInputChanged("40")
+        vm.toggleSign()
+        assertEquals("-40", vm.uiState.value.inputText)
+        assertEquals("-40", vm.uiState.value.outputRaw)
+
+        // Non-temperature categories reject negative values
+        val nonTempCategories = ConversionCategory.entries.filter { it != ConversionCategory.TEMPERATURE }
+        for (cat in nonTempCategories) {
+            val (from, to) = UnitConverterEngine.defaultPair(cat)
+            val res = UnitConverterEngine.convertInput("-5", from, to)
+            assertTrue("Expected Error for negative $cat, got $res", res is ConversionResult.Error)
+        }
+    }
 }

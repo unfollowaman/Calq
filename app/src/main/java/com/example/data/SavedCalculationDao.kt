@@ -9,7 +9,7 @@ import kotlinx.coroutines.flow.Flow
 @Dao
 interface SavedCalculationDao {
 
-    @Query("SELECT * FROM saved_calculations ORDER BY timestamp DESC")
+    @Query("SELECT * FROM saved_calculations ORDER BY timestamp DESC, id DESC")
     fun getAllSavedCalculations(): Flow<List<SavedCalculationEntity>>
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)

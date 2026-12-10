@@ -30,6 +30,8 @@ import com.example.ui.components.CalqSectionTopBar
 import com.example.ui.theme.ChakraPetchFontFamily
 import com.example.ui.theme.InterFontFamily
 import com.example.ui.theme.LocalCalqColors
+import com.example.ui.theme.calqScreenRadioColors
+import com.example.ui.theme.calqScreenSwitchColors
 import com.example.viewmodel.SettingsViewModel
 
 @Composable
@@ -92,6 +94,7 @@ fun SettingsScreen(
                         Switch(
                             checked = prefs.isDarkTheme,
                             onCheckedChange = { viewModel.setDarkTheme(it) },
+                            colors = calqScreenSwitchColors(),
                             modifier = Modifier.testTag("settings_dark_theme_switch")
                         )
                     }
@@ -115,6 +118,7 @@ fun SettingsScreen(
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
+                                    .heightIn(min = 48.dp)
                                     .clip(RoundedCornerShape(12.dp))
                                     .background(
                                         if (selected) colors.keyOpBg.copy(alpha = 0.16f) else Color.Transparent
@@ -192,7 +196,7 @@ fun SettingsScreen(
                                 ),
                                 modifier = Modifier
                                     .weight(1f)
-                                    .height(44.dp)
+                                    .height(48.dp)
                                     .testTag("settings_angle_${unit.name}")
                             ) {
                                 Box(contentAlignment = Alignment.Center) {
@@ -267,7 +271,8 @@ fun SettingsScreen(
                                     }
                                     RadioButton(
                                         selected = selected,
-                                        onClick = { viewModel.setNumberFormat(style) }
+                                        onClick = { viewModel.setNumberFormat(style) },
+                                        colors = calqScreenRadioColors()
                                     )
                                 }
                             }
@@ -302,6 +307,7 @@ fun SettingsScreen(
                         Switch(
                             checked = prefs.isHapticsEnabled,
                             onCheckedChange = { viewModel.setHapticsEnabled(it) },
+                            colors = calqScreenSwitchColors(),
                             modifier = Modifier.testTag("settings_haptics_switch")
                         )
                     }
@@ -333,6 +339,7 @@ fun SettingsScreen(
                         Switch(
                             checked = prefs.isSoundEnabled,
                             onCheckedChange = { viewModel.setSoundEnabled(it) },
+                            colors = calqScreenSwitchColors(),
                             modifier = Modifier.testTag("settings_sound_switch")
                         )
                     }

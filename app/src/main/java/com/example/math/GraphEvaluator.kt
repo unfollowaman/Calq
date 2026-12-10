@@ -414,4 +414,53 @@ object GraphEvaluator {
 
         return if (sp == 1 && stack[0].isFinite()) stack[0] else Double.NaN
     }
+
+    /**
+     * Detects vertical asymptotes and jump discontinuities between adjacent samples
+     * [xPrev, yPrev] and [xCurr, yCurr] regardless of zoom level.
+     *
+     * Uses both a viewport-relative jump check and a 4-step sign-flip bisection probe
+     * so poles such as 1/x or tan(x) are never bridged by a vertical line even when zoomed
+     * far out, while smooth zero-crossings (x, x^3, sin(x)) remain continuous.
+     */
+    fun hasDiscontinuityBetween(
+        compiled: CompiledGraphFunction,
+        xPrev: Double,
+        yPrev: Double,
+        xCurr: Double,
+        yCurr: Double,
+        ySpan: Double,
+        angleUnit: AngleUnit
+    ): Boolean {
+        if (!yPrev.isFinite() || !yCurr.isFinite()) return true
+
+        val jump = abs(yCurr - yPrev)
+        if (jump > ySpan * 1.15) return true
+
+        // When adjacent finite samples have opposite signs, bisect 4 times toward the sign flip:
+        // continuous roots shrink toward 0, whereas vertical asymptotes diverge toward ±infinity.
+        if ((yPrev < 0.0 && yCurr > 0.0) || (yPrev > 0.0 && yCurr < 0.0)) {
+            var lo = xPrev
+            var yLo = yPrev
+            var hi = xCurr
+            var yHi = yCurr
+            repeat(4) {
+                val mid = (lo + hi) * 0.5
+                val yMid = compiled.evaluateAt(mid, angleUnit)
+                val edgeMax = max(abs(yLo), abs(yHi))
+                if (!yMid.isFinite() || abs(yMid) > edgeMax * 1.25) {
+                    return true
+                }
+                if (yMid == 0.0) return false
+                if ((yLo < 0.0 && yMid > 0.0) || (yLo > 0.0 && yMid < 0.0)) {
+                    hi = mid
+                    yHi = yMid
+                } else {
+                    lo = mid
+                    yLo = yMid
+                }
+            }
+        }
+        return false
+    }
 }

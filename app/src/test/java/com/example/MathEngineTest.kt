@@ -116,7 +116,61 @@ class MathEngineTest {
 
     @Test
     fun testComplexExpression() {
-        // (10 + 2) × 3 - 4^2 + 5! = 12 * 3 - 16 + 120 = 36 - 16 + 120 = 140
+        // (10 + 2) × 3 - 2^4 + 5! = 12 * 3 - 16 + 120 = 36 - 16 + 120 = 140
         assertEquals("140", MathEngine.evaluate("(10 + 2) × 3 - 2^4 + 5!").formatted)
+    }
+
+    @Test
+    fun testUnaryMinusPrecedenceAndNestedNegatives() {
+        assertEquals("0.125", MathEngine.evaluate("2^-3").formatted)
+        assertEquals("0.125", MathEngine.evaluate("2^(-3)").formatted)
+        assertEquals("-6", MathEngine.evaluate("2*-3").formatted)
+        assertEquals("-6", MathEngine.evaluate("2*(-3)").formatted)
+        assertEquals("5", MathEngine.evaluate("2--3").formatted)
+        assertEquals("-4", MathEngine.evaluate("-2^2").formatted)
+        assertEquals("4", MathEngine.evaluate("(-2)^2").formatted)
+        assertEquals("5", MathEngine.evaluate("--5").formatted)
+        assertEquals("-5", MathEngine.evaluate("-(2 + 3)").formatted)
+        assertEquals("117", MathEngine.evaluate("5! - 3").formatted)
+        assertEquals("-10", MathEngine.evaluate("2 + -3 * 4").formatted)
+        assertEquals("0.0625", MathEngine.evaluate("2^-2^2").formatted)
+    }
+
+    @Test
+    fun testAsciiPiSupportAndUnknownIdentifierRejection() {
+        assertEquals(Math.PI, MathEngine.evaluate("pi").value, 1e-9)
+        assertEquals(Math.PI, MathEngine.evaluate("PI").value, 1e-9)
+        assertEquals(2 * Math.PI, MathEngine.evaluate("2pi").value, 1e-9)
+        assertEquals(10 * Math.PI, MathEngine.evaluate("2*pi*5").value, 1e-9)
+        assertEquals(10 * Math.PI, MathEngine.evaluate("2pi5").value, 1e-9)
+        assertEquals(10 * Math.PI, MathEngine.evaluate("2π5").value, 1e-9)
+        assertEquals("1", MathEngine.evaluate("sin(pi/2)", AngleUnit.RAD).formatted)
+        assertEquals("-1", MathEngine.evaluate("cos(PI)", AngleUnit.RAD).formatted)
+
+        // Unknown identifiers must be rejected cleanly
+        assertTrue(MathEngine.evaluate("foo(5)").isError)
+        assertTrue(MathEngine.evaluate("2*x").isError)
+        assertTrue(MathEngine.evaluate("2pix").isError)
+    }
+
+    @Test
+    fun testSaveValidationRejectsIncompleteAndMalformedExpressions() {
+        assertTrue(MathEngine.validateForSaving("") is com.example.math.SaveValidationResult.Invalid)
+        assertTrue(MathEngine.validateForSaving("   ") is com.example.math.SaveValidationResult.Invalid)
+        assertTrue(MathEngine.validateForSaving("12 +") is com.example.math.SaveValidationResult.Invalid)
+        assertTrue(MathEngine.validateForSaving("sin(") is com.example.math.SaveValidationResult.Invalid)
+        assertTrue(MathEngine.validateForSaving("5 *") is com.example.math.SaveValidationResult.Invalid)
+        assertTrue(MathEngine.validateForSaving("5 ÷ 0") is com.example.math.SaveValidationResult.Invalid)
+        assertTrue(MathEngine.validateForSaving("10^400") is com.example.math.SaveValidationResult.Invalid)
+        assertTrue(MathEngine.validateForSaving("Error") is com.example.math.SaveValidationResult.Invalid)
+
+        val validPi = MathEngine.validateForSaving("2*pi*5", AngleUnit.RAD)
+        assertTrue(validPi is com.example.math.SaveValidationResult.Valid)
+        val payload = validPi as com.example.math.SaveValidationResult.Valid
+        assertEquals(10 * Math.PI, payload.canonicalResult.toDouble(), 1e-6)
+
+        val validPow = MathEngine.validateForSaving("2^-3", AngleUnit.DEG)
+        assertTrue(validPow is com.example.math.SaveValidationResult.Valid)
+        assertEquals("0.125", (validPow as com.example.math.SaveValidationResult.Valid).canonicalResult)
     }
 }

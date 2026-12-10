@@ -32,6 +32,7 @@ import com.example.ui.components.CalqSectionTopBar
 import com.example.ui.theme.ChakraPetchFontFamily
 import com.example.ui.theme.InterFontFamily
 import com.example.ui.theme.LocalCalqColors
+import com.example.ui.theme.calqScreenTextFieldColors
 import com.example.viewmodel.MatrixEditorState
 import com.example.viewmodel.MatrixViewModel
 
@@ -83,7 +84,7 @@ fun MatrixScreen(
                         if (selected) colors.keyNumBg else colors.chassisBorder
                     ),
                     modifier = Modifier
-                        .height(38.dp)
+                        .height(48.dp)
                         .testTag("matrix_op_${item.name}")
                 ) {
                     Box(
@@ -151,18 +152,14 @@ fun MatrixScreen(
                                 value = uiState.scalarText,
                                 onValueChange = { viewModel.onScalarChanged(it) },
                                 singleLine = true,
-                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Text),
                                 textStyle = LocalTextStyle.current.copy(
                                     fontFamily = ChakraPetchFontFamily,
                                     fontWeight = FontWeight.Bold,
                                     fontSize = 18.sp,
                                     color = colors.screenText
                                 ),
-                                colors = OutlinedTextFieldDefaults.colors(
-                                    focusedBorderColor = colors.keyOpBg,
-                                    unfocusedBorderColor = colors.screenSubtext.copy(alpha = 0.5f),
-                                    cursorColor = colors.keyNumBg
-                                ),
+                                colors = calqScreenTextFieldColors(),
                                 modifier = Modifier
                                     .weight(1f)
                                     .testTag("matrix_scalar_input")
@@ -289,43 +286,41 @@ private fun MatrixEditorCard(
                     letterSpacing = 1.sp,
                     color = colors.keyOpBg
                 )
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                     TextButton(
                         onClick = onIdentity,
-                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp)
+                        modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
                     ) {
                         Text("I", fontFamily = ChakraPetchFontFamily, fontWeight = FontWeight.Bold, color = colors.keyOpBg)
                     }
                     TextButton(
                         onClick = onClear,
-                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp)
+                        modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
                     ) {
                         Text("CLR", fontFamily = ChakraPetchFontFamily, fontWeight = FontWeight.Bold, color = colors.keyNumBg)
                     }
                 }
             }
 
-            // Row / Column dimension pickers (2..4)
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
+            // Row / Column dimension pickers (2..4) with 48dp accessible touch targets
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 DimensionPicker(
                     label = "Rows",
                     selected = state.rows,
+                    tagPrefix = "${tagPrefix}_rows",
                     onSelect = { onChangeDimensions(it, state.cols) },
-                    modifier = Modifier.weight(1f)
+                    modifier = Modifier.fillMaxWidth()
                 )
                 DimensionPicker(
                     label = "Cols",
                     selected = state.cols,
+                    tagPrefix = "${tagPrefix}_cols",
                     onSelect = { onChangeDimensions(state.rows, it) },
-                    modifier = Modifier.weight(1f)
+                    modifier = Modifier.fillMaxWidth()
                 )
             }
 
-            // Matrix input grid
+            // Matrix input grid (KeyboardType.Text enables negative signs on all Android keyboards)
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 for (r in 0 until state.rows) {
                     Row(
@@ -337,7 +332,7 @@ private fun MatrixEditorCard(
                                 value = state.cells[r][c],
                                 onValueChange = { onCellChange(r, c, it) },
                                 singleLine = true,
-                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Text),
                                 textStyle = LocalTextStyle.current.copy(
                                     fontFamily = ChakraPetchFontFamily,
                                     fontWeight = FontWeight.SemiBold,
@@ -345,11 +340,7 @@ private fun MatrixEditorCard(
                                     textAlign = TextAlign.Center,
                                     color = colors.screenText
                                 ),
-                                colors = OutlinedTextFieldDefaults.colors(
-                                    focusedBorderColor = colors.keyNumBg,
-                                    unfocusedBorderColor = colors.screenSubtext.copy(alpha = 0.4f),
-                                    cursorColor = colors.keyNumBg
-                                ),
+                                colors = calqScreenTextFieldColors(),
                                 modifier = Modifier
                                     .weight(1f)
                                     .testTag("${tagPrefix}_cell_${r}_${c}")
@@ -366,6 +357,7 @@ private fun MatrixEditorCard(
 private fun DimensionPicker(
     label: String,
     selected: Int,
+    tagPrefix: String,
     onSelect: (Int) -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -373,32 +365,35 @@ private fun DimensionPicker(
     Row(
         modifier = modifier,
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(4.dp)
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         Text(
             text = "$label:",
             fontFamily = InterFontFamily,
-            fontSize = 12.sp,
-            color = colors.screenSubtext
+            fontSize = 13.sp,
+            color = colors.screenSubtext,
+            modifier = Modifier.width(42.dp)
         )
         (MatrixData.MIN_SIZE..MatrixData.MAX_SIZE).forEach { size ->
             val active = selected == size
             Surface(
                 onClick = { onSelect(size) },
-                shape = RoundedCornerShape(8.dp),
+                shape = RoundedCornerShape(10.dp),
                 color = if (active) colors.keyOpBg else Color.Transparent,
                 border = BorderStroke(
                     1.dp,
-                    if (active) colors.keyOpBg else colors.screenSubtext.copy(alpha = 0.4f)
+                    if (active) colors.keyOpBg else colors.screenSubtext.copy(alpha = 0.45f)
                 ),
-                modifier = Modifier.size(30.dp)
+                modifier = Modifier
+                    .size(48.dp)
+                    .testTag("${tagPrefix}_$size")
             ) {
                 Box(contentAlignment = Alignment.Center) {
                     Text(
                         text = size.toString(),
                         fontFamily = ChakraPetchFontFamily,
                         fontWeight = FontWeight.Bold,
-                        fontSize = 12.sp,
+                        fontSize = 14.sp,
                         color = if (active) Color.White else colors.screenText
                     )
                 }

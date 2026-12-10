@@ -259,4 +259,105 @@ class CalculatorViewModelTest {
         assertEquals("2500", viewModel.uiState.value.displayValue)
         assertEquals("2,500", viewModel.uiState.value.formattedDisplayValue)
     }
+
+    @Test
+    fun testNegateRefreshesLivePreviewAndUnwraps() {
+        viewModel.onDigit("1")
+        viewModel.onDigit("0")
+        viewModel.onOperator("+")
+        viewModel.onDigit("5")
+        assertEquals("15", viewModel.uiState.value.liveResultPreview)
+
+        viewModel.onNegate()
+        assertEquals("10 + (-5)", viewModel.uiState.value.expression)
+        assertEquals("5", viewModel.uiState.value.liveResultPreview)
+
+        // Pressing +/- again unwraps (-5) back to 5
+        viewModel.onNegate()
+        assertEquals("10 + 5", viewModel.uiState.value.expression)
+        assertEquals("15", viewModel.uiState.value.liveResultPreview)
+    }
+
+    @Test
+    fun testDecimalRefreshesLivePreview() {
+        viewModel.onDigit("5")
+        viewModel.onOperator("+")
+        viewModel.onDigit("2")
+        assertEquals("7", viewModel.uiState.value.liveResultPreview)
+
+        viewModel.onDecimal()
+        assertEquals("7", viewModel.uiState.value.liveResultPreview)
+
+        viewModel.onDigit("5")
+        assertEquals("7.5", viewModel.uiState.value.liveResultPreview)
+
+        // Decimal right after operator inserts "0." and keeps live preview consistent
+        viewModel.onClear()
+        viewModel.onDigit("5")
+        viewModel.onOperator("+")
+        viewModel.onDecimal()
+        assertEquals("5 + 0.", viewModel.uiState.value.expression)
+        assertEquals("5", viewModel.uiState.value.liveResultPreview)
+    }
+
+    @Test
+    fun testPostErrorScientificRecoveryAndBackspaceClearsError() {
+        viewModel.onDigit("5")
+        viewModel.onOperator("÷")
+        viewModel.onDigit("0")
+        viewModel.onEquals()
+        testDispatcher.scheduler.advanceUntilIdle()
+        assertTrue(viewModel.uiState.value.hasError)
+        assertFalse(viewModel.uiState.value.canSaveCalculation)
+
+        // Post-error scientific square must not produce "Error^2"
+        viewModel.onScientificFunction("sqr")
+        assertFalse(viewModel.uiState.value.hasError)
+        assertFalse(viewModel.uiState.value.expression.contains("Error"))
+        assertEquals("0^2", viewModel.uiState.value.expression)
+
+        // Trigger error again and verify backspace clears error state cleanly
+        viewModel.onClear()
+        viewModel.onDigit("5")
+        viewModel.onOperator("÷")
+        viewModel.onDigit("0")
+        viewModel.onEquals()
+        testDispatcher.scheduler.advanceUntilIdle()
+        assertTrue(viewModel.uiState.value.hasError)
+
+        viewModel.onBackspace()
+        assertFalse(viewModel.uiState.value.hasError)
+        assertNull(viewModel.uiState.value.errorMessage)
+        assertEquals("0", viewModel.uiState.value.displayValue)
+    }
+
+    @Test
+    fun testAtomicBackspaceForMultiCharFunctions() {
+        viewModel.toggleInverse() // isInverse = true
+        viewModel.onScientificFunction("ln") // inserts "e^("
+        assertEquals("e^(", viewModel.uiState.value.expression)
+        viewModel.onBackspace()
+        assertEquals("", viewModel.uiState.value.expression)
+
+        // isInverse is still true
+        viewModel.onScientificFunction("log") // inserts "10^("
+        assertEquals("10^(", viewModel.uiState.value.expression)
+        viewModel.onBackspace()
+        assertEquals("", viewModel.uiState.value.expression)
+    }
+
+    @Test
+    fun testCanSaveCalculationRejectsIncompleteExpressions() {
+        viewModel.onDigit("1")
+        viewModel.onDigit("2")
+        viewModel.onOperator("+")
+        assertFalse(viewModel.uiState.value.canSaveCalculation)
+
+        viewModel.onDigit("3")
+        assertTrue(viewModel.uiState.value.canSaveCalculation)
+
+        viewModel.onClear()
+        viewModel.onScientificFunction("sin") // "sin("
+        assertFalse(viewModel.uiState.value.canSaveCalculation)
+    }
 }

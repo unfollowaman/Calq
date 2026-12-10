@@ -204,7 +204,7 @@ fun CalqDisplay(
             )
             .padding(18.dp)
             .pointerInput(Unit) {
-                // Horizontal swipe to backspace
+                // Double-tap display to backspace
                 detectTapGestures(
                     onDoubleTap = { onBackspace() }
                 )
@@ -369,13 +369,13 @@ fun CalqTopBar(
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .padding(horizontal = 8.dp, vertical = 4.dp),
+            .padding(horizontal = 4.dp, vertical = 4.dp),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically
     ) {
         // Leading Hamburger Menu + Mode & Angle Segmented Controls
         Row(
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             IconButton(
@@ -387,7 +387,7 @@ fun CalqTopBar(
                 Icon(
                     imageVector = Icons.Default.Menu,
                     contentDescription = "Open Navigation Menu",
-                    tint = if (colors.isDark) colors.screenBg else colors.screenBg,
+                    tint = colors.onChassis,
                     modifier = Modifier.size(24.dp)
                 )
             }
@@ -411,7 +411,7 @@ fun CalqTopBar(
             )
         }
 
-        // Secondary Quick Utilities (Save, Sound, Haptics, Theme)
+        // Secondary Quick Utilities (Save, Sound, Haptics, Theme) — all >= 48dp touch targets
         Row(
             horizontalArrangement = Arrangement.spacedBy(0.dp),
             verticalAlignment = Alignment.CenterVertically
@@ -421,13 +421,13 @@ fun CalqTopBar(
                 onClick = onSaveCalculation,
                 enabled = canSaveCalculation,
                 modifier = Modifier
-                    .size(40.dp)
+                    .size(48.dp)
                     .testTag("save_calculation_button")
             ) {
                 Icon(
                     imageVector = Icons.Outlined.BookmarkAdd,
                     contentDescription = "Save Calculation",
-                    tint = if (canSaveCalculation) colors.keyOpBg else colors.screenSubtext.copy(alpha = 0.4f),
+                    tint = if (canSaveCalculation) colors.keyOpBg else colors.onChassisSubtext.copy(alpha = 0.4f),
                     modifier = Modifier.size(20.dp)
                 )
             }
@@ -436,13 +436,13 @@ fun CalqTopBar(
             IconButton(
                 onClick = onToggleSound,
                 modifier = Modifier
-                    .size(40.dp)
+                    .size(48.dp)
                     .testTag("toggle_sound_button")
             ) {
                 Icon(
                     imageVector = if (soundEnabled) Icons.AutoMirrored.Outlined.VolumeUp else Icons.AutoMirrored.Outlined.VolumeOff,
                     contentDescription = if (soundEnabled) "Mute Sound" else "Enable Sound",
-                    tint = if (soundEnabled) colors.keyOpBg else colors.screenSubtext,
+                    tint = if (soundEnabled) colors.keyOpBg else colors.onChassisSubtext,
                     modifier = Modifier.size(20.dp)
                 )
             }
@@ -451,13 +451,13 @@ fun CalqTopBar(
             IconButton(
                 onClick = onToggleHaptics,
                 modifier = Modifier
-                    .size(40.dp)
+                    .size(48.dp)
                     .testTag("toggle_haptics_button")
             ) {
                 Icon(
                     imageVector = if (hapticsEnabled) Icons.Outlined.Vibration else Icons.Outlined.PhoneAndroid,
                     contentDescription = if (hapticsEnabled) "Disable Haptics" else "Enable Haptics",
-                    tint = if (hapticsEnabled) colors.keyOpBg else colors.screenSubtext,
+                    tint = if (hapticsEnabled) colors.keyOpBg else colors.onChassisSubtext,
                     modifier = Modifier.size(20.dp)
                 )
             }
@@ -466,7 +466,7 @@ fun CalqTopBar(
             IconButton(
                 onClick = onToggleTheme,
                 modifier = Modifier
-                    .size(40.dp)
+                    .size(48.dp)
                     .testTag("toggle_theme_button")
             ) {
                 Icon(
@@ -482,18 +482,20 @@ fun CalqTopBar(
 
 /**
  * Consistent top app bar for secondary CALQ sections with hamburger menu and optional back button.
+ * When both [onNavigateBack] and [onOpenMenu] are supplied, Back appears on the leading edge
+ * and Menu remains accessible on the trailing edge so users can reach app-wide navigation from any mode.
  */
 @Composable
 fun CalqSectionTopBar(
     title: String,
     subtitle: String? = null,
-    onOpenMenu: () -> Unit,
+    onOpenMenu: (() -> Unit)? = null,
     onNavigateBack: (() -> Unit)? = null,
     actions: @Composable RowScope.() -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val colors = LocalCalqColors.current
-    val titleColor = if (colors.isDark) colors.screenBg else colors.screenBg
+    val titleColor = colors.onChassis
 
     Row(
         modifier = modifier
@@ -514,7 +516,7 @@ fun CalqSectionTopBar(
                     tint = titleColor
                 )
             }
-        } else {
+        } else if (onOpenMenu != null) {
             IconButton(
                 onClick = onOpenMenu,
                 modifier = Modifier
@@ -549,7 +551,7 @@ fun CalqSectionTopBar(
                     text = subtitle,
                     fontFamily = InterFontFamily,
                     fontSize = 11.sp,
-                    color = colors.screenSubtext,
+                    color = colors.onChassisSubtext,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
@@ -557,9 +559,24 @@ fun CalqSectionTopBar(
         }
 
         Row(
-            verticalAlignment = Alignment.CenterVertically,
-            content = actions
-        )
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            actions()
+            if (onNavigateBack != null && onOpenMenu != null) {
+                IconButton(
+                    onClick = onOpenMenu,
+                    modifier = Modifier
+                        .size(48.dp)
+                        .testTag("hamburger_menu_button")
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Menu,
+                        contentDescription = "Open Navigation Menu",
+                        tint = titleColor
+                    )
+                }
+            }
+        }
     }
 }
 
@@ -574,39 +591,45 @@ fun SegmentedPill(
     val colors = LocalCalqColors.current
     val pillShape = RoundedCornerShape(14.dp)
 
-    Surface(
-        onClick = onClick,
-        shape = pillShape,
-        color = if (isActive) colors.keyOpBg else colors.chassisBg,
-        border = BorderStroke(
-            1.dp,
-            if (isActive) colors.keyOpBg else colors.chassisBorder
-        ),
+    Box(
         modifier = Modifier
-            .height(32.dp)
-            .testTag(testTag)
+            .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+            .clip(pillShape)
+            .clickable(onClick = onClick)
+            .testTag(testTag),
+        contentAlignment = Alignment.Center
     ) {
-        Row(
-            modifier = Modifier.padding(horizontal = 10.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(4.dp)
+        Surface(
+            shape = pillShape,
+            color = if (isActive) colors.keyOpBg else colors.chassisBg,
+            border = BorderStroke(
+                1.dp,
+                if (isActive) colors.keyOpBg else colors.chassisBorder
+            ),
+            modifier = Modifier.height(34.dp)
         ) {
-            if (icon != null) {
-                Icon(
-                    imageVector = icon,
-                    contentDescription = null,
-                    tint = if (isActive) Color.White else colors.screenSubtext,
-                    modifier = Modifier.size(14.dp)
+            Row(
+                modifier = Modifier.padding(horizontal = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(3.dp)
+            ) {
+                if (icon != null) {
+                    Icon(
+                        imageVector = icon,
+                        contentDescription = null,
+                        tint = if (isActive) Color.White else colors.onChassisSubtext,
+                        modifier = Modifier.size(14.dp)
+                    )
+                }
+                Text(
+                    text = label,
+                    fontFamily = ChakraPetchFontFamily,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 11.sp,
+                    letterSpacing = 0.8.sp,
+                    color = if (isActive) Color.White else colors.onChassis
                 )
             }
-            Text(
-                text = label,
-                fontFamily = ChakraPetchFontFamily,
-                fontWeight = FontWeight.Bold,
-                fontSize = 11.sp,
-                letterSpacing = 1.sp,
-                color = if (isActive) Color.White else colors.screenBg
-            )
         }
     }
 }

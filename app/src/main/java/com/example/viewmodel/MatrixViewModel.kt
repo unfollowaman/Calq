@@ -156,7 +156,7 @@ class MatrixViewModel : ViewModel() {
         }
 
         val parsedScalar = if (op.requiresScalar) {
-            val k = state.scalarText.trim().toDoubleOrNull()
+            val k = state.scalarText.trim().replace('−', '-').toDoubleOrNull()
             if (k == null || !k.isFinite()) {
                 _uiState.update {
                     it.copy(result = MatrixResult.Error("Enter a valid numeric scalar value for k."))
@@ -182,7 +182,7 @@ class MatrixViewModel : ViewModel() {
         for (r in 0 until editor.rows) {
             val rowVals = mutableListOf<Double>()
             for (c in 0 until editor.cols) {
-                val raw = editor.cells[r][c].trim()
+                val raw = editor.cells[r][c].trim().replace('−', '-')
                 val value = if (raw.isEmpty()) 0.0 else raw.toDoubleOrNull()
                 if (value == null || !value.isFinite()) {
                     return null to "Invalid number in Matrix $label at row ${r + 1}, col ${c + 1}."

@@ -49,7 +49,7 @@ class MainActivity : ComponentActivity() {
                 modelClass.isAssignableFrom(FormulaLibraryViewModel::class.java) ->
                     FormulaLibraryViewModel(formulaBookmarkRepository) as T
                 modelClass.isAssignableFrom(GraphingViewModel::class.java) ->
-                    GraphingViewModel() as T
+                    GraphingViewModel(preferencesRepository) as T
                 modelClass.isAssignableFrom(MatrixViewModel::class.java) ->
                     MatrixViewModel() as T
                 else -> throw IllegalArgumentException("Unknown ViewModel class: ${modelClass.name}")

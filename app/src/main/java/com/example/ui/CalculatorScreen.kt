@@ -19,12 +19,14 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.audio.SoundKeyType
 import com.example.audio.TactileFeedbackManager
+import com.example.math.SaveValidationResult
 import com.example.ui.components.CalqDisplay
 import com.example.ui.components.CalqKeycap
 import com.example.ui.components.CalqTopBar
 import com.example.ui.theme.ChakraPetchFontFamily
 import com.example.ui.theme.InterFontFamily
 import com.example.ui.theme.LocalCalqColors
+import com.example.ui.theme.calqChassisTextFieldColors
 import com.example.viewmodel.CalculatorMode
 import com.example.viewmodel.CalculatorUiState
 import com.example.viewmodel.CalculatorViewModel
@@ -43,8 +45,7 @@ fun CalculatorScreen(
     var showSaveDialog by remember { mutableStateOf(false) }
     var saveTitle by remember { mutableStateOf("") }
 
-    val canSave = !uiState.hasError &&
-        (uiState.expression.isNotBlank() || (uiState.displayValue.isNotBlank() && uiState.displayValue != "0"))
+    val canSave = uiState.canSaveCalculation
 
     Box(
         modifier = modifier
@@ -128,13 +129,13 @@ fun CalculatorScreen(
     }
 
     if (showSaveDialog) {
-        val exprToSave = uiState.expression.ifBlank { uiState.displayValue }
-        val resultToSave = uiState.liveResultPreview ?: uiState.displayValue
+        val validation = uiState.saveValidation
+        val validPayload = validation as? SaveValidationResult.Valid
         AlertDialog(
             onDismissRequest = { showSaveDialog = false },
             containerColor = colors.chassisBg,
-            titleContentColor = colors.screenBg,
-            textContentColor = colors.screenBg,
+            titleContentColor = colors.onChassis,
+            textContentColor = colors.onChassis,
             title = {
                 Text(
                     text = "Save Calculation",
@@ -144,17 +145,27 @@ fun CalculatorScreen(
             },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text(
-                        text = "$exprToSave = $resultToSave",
-                        fontFamily = ChakraPetchFontFamily,
-                        fontSize = 14.sp,
-                        color = colors.keyOpBg
-                    )
+                    if (validPayload != null) {
+                        Text(
+                            text = "${validPayload.expression} = ${validPayload.canonicalResult}",
+                            fontFamily = ChakraPetchFontFamily,
+                            fontSize = 14.sp,
+                            color = colors.keyOpBg
+                        )
+                    } else if (validation is SaveValidationResult.Invalid) {
+                        Text(
+                            text = validation.reason,
+                            fontFamily = InterFontFamily,
+                            fontSize = 13.sp,
+                            color = colors.keyNumBg
+                        )
+                    }
                     OutlinedTextField(
                         value = saveTitle,
                         onValueChange = { saveTitle = it },
                         label = { Text("Custom Title (Optional)", fontFamily = InterFontFamily) },
                         singleLine = true,
+                        colors = calqChassisTextFieldColors(),
                         modifier = Modifier
                             .fillMaxWidth()
                             .testTag("save_calculation_title_input")
@@ -163,9 +174,12 @@ fun CalculatorScreen(
             },
             confirmButton = {
                 Button(
+                    enabled = validPayload != null,
                     onClick = {
-                        onSaveCalculation(exprToSave, resultToSave, saveTitle)
-                        showSaveDialog = false
+                        if (validPayload != null) {
+                            onSaveCalculation(validPayload.expression, validPayload.canonicalResult, saveTitle)
+                            showSaveDialog = false
+                        }
                     },
                     modifier = Modifier.testTag("confirm_save_calculation_button")
                 ) {
@@ -174,7 +188,7 @@ fun CalculatorScreen(
             },
             dismissButton = {
                 TextButton(onClick = { showSaveDialog = false }) {
-                    Text("Cancel", fontFamily = InterFontFamily, color = colors.screenBg)
+                    Text("Cancel", fontFamily = InterFontFamily, color = colors.onChassis)
                 }
             }
         )

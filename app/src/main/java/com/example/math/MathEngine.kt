@@ -16,6 +16,7 @@ enum class AngleUnit {
 sealed class MathToken {
     data class NumberToken(val value: Double, val rawText: String? = null) : MathToken()
     data class OperatorToken(val symbol: String, val precedence: Int, val isRightAssociative: Boolean = false) : MathToken()
+    object UnaryNeg : MathToken()
     data class FunctionToken(val name: String) : MathToken()
     object OpenParen : MathToken()
     object CloseParen : MathToken()
@@ -29,7 +30,14 @@ data class EvaluationResult(
     val errorMessage: String? = null
 )
 
+sealed class SaveValidationResult {
+    data class Valid(val expression: String, val canonicalResult: String) : SaveValidationResult()
+    data class Invalid(val reason: String) : SaveValidationResult()
+}
+
 object MathEngine {
+
+    private const val UNARY_NEG_PRECEDENCE = 3
 
     private val OPERATORS = mapOf(
         "+" to MathToken.OperatorToken("+", precedence = 1),
@@ -38,7 +46,7 @@ object MathEngine {
         "*" to MathToken.OperatorToken("×", precedence = 2),
         "÷" to MathToken.OperatorToken("÷", precedence = 2),
         "/" to MathToken.OperatorToken("÷", precedence = 2),
-        "^" to MathToken.OperatorToken("^", precedence = 3, isRightAssociative = true)
+        "^" to MathToken.OperatorToken("^", precedence = 4, isRightAssociative = true)
     )
 
     private val FUNCTIONS = setOf(
@@ -69,18 +77,16 @@ object MathEngine {
 
     /**
      * Tokenizes the raw mathematical string into structured tokens.
-     * Inserts implicit multiplication where appropriate:
-     * - number followed by '('
-     * - ')' followed by '('
-     * - ')' followed by number
-     * - number followed by constant (π, e) or function (sin, cos, etc.)
-     * - constant followed by number or '(' or constant
+     * Supports Unicode π and ASCII pi (case-insensitive), Euler's constant e,
+     * distinct unary negation, and implicit multiplication.
      */
     fun tokenize(rawExpression: String): List<MathToken> {
         val sanitized = rawExpression
             .replace(" ", "")
             .replace("×", "*")
             .replace("÷", "/")
+            .replace("−", "-")
+            .replace("·", "*")
 
         val tokens = mutableListOf<MathToken>()
         var i = 0
@@ -89,10 +95,11 @@ object MathEngine {
         var lastToken: MathToken? = null
 
         fun shouldInsertImplicitMult(nextIsGroupOrFuncOrNumber: Boolean): Boolean {
-            return when (lastToken) {
+            return when (val prev = lastToken) {
                 is MathToken.NumberToken,
                 is MathToken.Percent,
                 MathToken.CloseParen -> nextIsGroupOrFuncOrNumber
+                is MathToken.FunctionToken -> prev.name == "fact" && nextIsGroupOrFuncOrNumber
                 else -> false
             }
         }
@@ -111,15 +118,6 @@ object MathEngine {
                     i++
                 }
 
-                c == 'e' && (lastToken !is MathToken.NumberToken || i + 1 == len || (!sanitized[i+1].isDigit() && sanitized[i+1] != '+' && sanitized[i+1] != '-')) -> {
-                    if (shouldInsertImplicitMult(true)) {
-                        tokens.add(OPERATORS["*"]!!)
-                    }
-                    val tok = MathToken.NumberToken(Math.E, "e")
-                    tokens.add(tok)
-                    lastToken = tok
-                    i++
-                }
                 c.isDigit() || (c == '.' && i + 1 < len && sanitized[i + 1].isDigit()) -> {
                     if (shouldInsertImplicitMult(true)) {
                         tokens.add(OPERATORS["*"]!!)
@@ -135,17 +133,24 @@ object MathEngine {
                             hasDot = true
                             i++
                         } else if ((ch == 'e' || ch == 'E') && i + 1 < len && (sanitized[i + 1].isDigit() || sanitized[i + 1] == '+' || sanitized[i + 1] == '-')) {
-                            // scientific notation support (e.g. 1.2e-5)
+                            // Scientific notation literal (e.g. 1.2e-5, 1E+4)
+                            val expStart = i
                             i++
-                            if (sanitized[i] == '+' || sanitized[i] == '-') i++
+                            if (i < len && (sanitized[i] == '+' || sanitized[i] == '-')) i++
+                            val digitsStart = i
                             while (i < len && sanitized[i].isDigit()) i++
+                            if (i == digitsStart) {
+                                // Not a valid scientific exponent (e.g. "2e+1" where + has no exponent or "2e-sin") -> rewind
+                                i = expStart
+                            }
                             break
                         } else {
                             break
                         }
                     }
                     val numStr = sanitized.substring(start, i)
-                    val numVal = numStr.toDoubleOrNull() ?: 0.0
+                    val numVal = numStr.toDoubleOrNull()
+                        ?: throw IllegalArgumentException("Invalid number: $numStr")
                     val tok = MathToken.NumberToken(numVal, numStr)
                     tokens.add(tok)
                     lastToken = tok
@@ -173,26 +178,29 @@ object MathEngine {
                 }
 
                 c == '!' -> {
-                    // Factorial treated as function applied to previous term
                     tokens.add(MathToken.FunctionToken("fact"))
                     lastToken = MathToken.FunctionToken("fact")
                     i++
                 }
 
                 c == '+' || c == '-' || c == '*' || c == '/' || c == '^' -> {
-                    // Check if '-' or '+' is a unary operator
-                    val isUnary = (lastToken == null ||
-                            lastToken is MathToken.OperatorToken ||
-                            lastToken == MathToken.OpenParen)
+                    val prev = lastToken
+                    val isUnary = (prev == null ||
+                        prev is MathToken.OperatorToken ||
+                        prev is MathToken.UnaryNeg ||
+                        prev == MathToken.OpenParen ||
+                        (prev is MathToken.FunctionToken && prev.name != "fact"))
 
                     if (isUnary) {
-                        if (c == '-') {
-                            // Unary minus: represented as 0 - term
-                            tokens.add(MathToken.NumberToken(0.0))
-                            tokens.add(OPERATORS["-"]!!)
-                            lastToken = OPERATORS["-"]
-                        } else if (c == '+') {
-                            // Unary plus can be ignored
+                        when (c) {
+                            '-' -> {
+                                tokens.add(MathToken.UnaryNeg)
+                                lastToken = MathToken.UnaryNeg
+                            }
+                            '+' -> {
+                                // Unary plus is a no-op
+                            }
+                            else -> throw IllegalArgumentException("Unexpected operator: $c")
                         }
                         i++
                     } else {
@@ -218,24 +226,49 @@ object MathEngine {
                     while (i < len && sanitized[i].isLetter()) {
                         i++
                     }
-                    val name = sanitized.substring(start, i)
-                    if (shouldInsertImplicitMult(true)) {
-                        tokens.add(OPERATORS["*"]!!)
+                    val rawWord = sanitized.substring(start, i)
+                    val lower = rawWord.lowercase(Locale.US)
+
+                    when (lower) {
+                        "pi" -> {
+                            if (shouldInsertImplicitMult(true)) {
+                                tokens.add(OPERATORS["*"]!!)
+                            }
+                            val tok = MathToken.NumberToken(Math.PI, rawWord)
+                            tokens.add(tok)
+                            lastToken = tok
+                        }
+                        "e" -> {
+                            if (shouldInsertImplicitMult(true)) {
+                                tokens.add(OPERATORS["*"]!!)
+                            }
+                            val tok = MathToken.NumberToken(Math.E, rawWord)
+                            tokens.add(tok)
+                            lastToken = tok
+                        }
+                        else -> {
+                            if (shouldInsertImplicitMult(true)) {
+                                tokens.add(OPERATORS["*"]!!)
+                            }
+                            val mappedName = when (lower) {
+                                "sqrt" -> "sqrt"
+                                "cbrt" -> "cbrt"
+                                "abs" -> "abs"
+                                "log10" -> "log"
+                                else -> lower
+                            }
+                            if (mappedName !in FUNCTIONS) {
+                                throw IllegalArgumentException("Unknown identifier: $rawWord")
+                            }
+                            val fnToken = MathToken.FunctionToken(mappedName)
+                            tokens.add(fnToken)
+                            lastToken = fnToken
+                        }
                     }
-                    val mappedName = when (name.lowercase()) {
-                        "sqrt" -> "sqrt"
-                        "cbrt" -> "cbrt"
-                        "abs" -> "abs"
-                        "log10" -> "log"
-                        else -> name.lowercase()
-                    }
-                    val fnToken = MathToken.FunctionToken(mappedName)
-                    tokens.add(fnToken)
-                    lastToken = fnToken
                 }
 
                 else -> {
-                    i++ // Skip unrecognized character
+                    throw IllegalArgumentException("Unexpected character: '$c'")
                 }
             }
         }
@@ -259,14 +292,10 @@ object MathEngine {
         while (i < tokens.size) {
             val token = tokens[i]
             if (token is MathToken.Percent) {
-                // Determine the operand before %
-                // Look back to find if there was an operator like + or - before this operand
-                // For instance: [100, +, 15, %]
                 if (result.isNotEmpty() && result.last() is MathToken.NumberToken) {
                     val bToken = result.removeAt(result.size - 1) as MathToken.NumberToken
                     val bVal = bToken.value
 
-                    // Check if there is an operator before B
                     if (result.size >= 2 &&
                         result[result.size - 1] is MathToken.OperatorToken &&
                         result[result.size - 2] is MathToken.NumberToken
@@ -275,20 +304,16 @@ object MathEngine {
                         val aVal = (result[result.size - 2] as MathToken.NumberToken).value
 
                         if (op.symbol == "+" || op.symbol == "-") {
-                            // Commercial percentage: replace B% with (A * B / 100)
                             val percentAmount = aVal * (bVal / 100.0)
                             result.add(MathToken.NumberToken(percentAmount))
                         } else {
-                            // For * or / or other: simply B / 100
                             result.add(MathToken.NumberToken(bVal / 100.0))
                         }
                     } else {
-                        // Standalone B% => B / 100
                         result.add(MathToken.NumberToken(bVal / 100.0))
                     }
                 } else {
-                    // Fallback
-                    result.add(MathToken.NumberToken(0.01))
+                    throw IllegalArgumentException("Malformed percentage")
                 }
             } else {
                 result.add(token)
@@ -299,7 +324,9 @@ object MathEngine {
     }
 
     /**
-     * Dijkstra's Shunting-Yard Algorithm to convert Infix tokens to RPN (Reverse Polish Notation)
+     * Dijkstra's Shunting-Yard Algorithm to convert Infix tokens to RPN (Reverse Polish Notation).
+     * Distinct UnaryNeg (precedence 3) binds looser than right-associative exponentiation (^, prec 4)
+     * and tighter than multiplication/division (prec 2) and addition/subtraction (prec 1).
      */
     fun toRpn(tokens: List<MathToken>): List<MathToken> {
         val outputQueue = mutableListOf<MathToken>()
@@ -313,27 +340,35 @@ object MathEngine {
 
                 is MathToken.FunctionToken -> {
                     if (token.name == "fact") {
-                        // Factorial is a postfix unary operator, can go directly or with highest precedence
                         outputQueue.add(token)
                     } else {
                         operatorStack.push(token)
                     }
                 }
 
+                MathToken.UnaryNeg -> {
+                    // Prefix unary negation never pops binary operators beneath it
+                    operatorStack.push(token)
+                }
+
                 is MathToken.OperatorToken -> {
                     while (operatorStack.isNotEmpty()) {
                         val top = operatorStack.peek()
-                        if (top is MathToken.OperatorToken) {
-                            val condition = if (token.isRightAssociative) {
+                        val shouldPop = when (top) {
+                            is MathToken.OperatorToken -> if (token.isRightAssociative) {
                                 token.precedence < top.precedence
                             } else {
                                 token.precedence <= top.precedence
                             }
-                            if (condition) {
-                                outputQueue.add(operatorStack.pop())
+                            MathToken.UnaryNeg -> if (token.isRightAssociative) {
+                                token.precedence < UNARY_NEG_PRECEDENCE
                             } else {
-                                break
+                                token.precedence <= UNARY_NEG_PRECEDENCE
                             }
+                            else -> false
+                        }
+                        if (shouldPop) {
+                            outputQueue.add(operatorStack.pop())
                         } else {
                             break
                         }
@@ -346,11 +381,17 @@ object MathEngine {
                 }
 
                 MathToken.CloseParen -> {
-                    while (operatorStack.isNotEmpty() && operatorStack.peek() != MathToken.OpenParen) {
-                        outputQueue.add(operatorStack.pop())
+                    var foundOpen = false
+                    while (operatorStack.isNotEmpty()) {
+                        val top = operatorStack.pop()
+                        if (top == MathToken.OpenParen) {
+                            foundOpen = true
+                            break
+                        }
+                        outputQueue.add(top)
                     }
-                    if (operatorStack.isNotEmpty() && operatorStack.peek() == MathToken.OpenParen) {
-                        operatorStack.pop()
+                    if (!foundOpen) {
+                        throw IllegalArgumentException("Mismatched closing parenthesis")
                     }
                     if (operatorStack.isNotEmpty() && operatorStack.peek() is MathToken.FunctionToken) {
                         outputQueue.add(operatorStack.pop())
@@ -385,6 +426,12 @@ object MathEngine {
                     stack.push(token.value)
                 }
 
+                MathToken.UnaryNeg -> {
+                    if (stack.isEmpty()) throw IllegalArgumentException("Malformed expression")
+                    val a = stack.pop()
+                    stack.push(-a)
+                }
+
                 is MathToken.OperatorToken -> {
                     if (stack.size < 2) throw IllegalArgumentException("Malformed expression")
                     val b = stack.pop()
@@ -409,13 +456,11 @@ object MathEngine {
                     val res = when (token.name) {
                         "sin" -> {
                             val rad = if (angleUnit == AngleUnit.DEG) Math.toRadians(a) else a
-                            // Clean up exact values like sin(180°) = 0
                             val v = sin(rad)
                             if (abs(v) < 1e-12) 0.0 else v
                         }
                         "cos" -> {
                             val rad = if (angleUnit == AngleUnit.DEG) Math.toRadians(a) else a
-                            // Clean up exact values like cos(90°) = 0
                             val v = cos(rad)
                             if (abs(v) < 1e-12) 0.0 else v
                         }
@@ -493,13 +538,7 @@ object MathEngine {
     }
 
     /**
-     * Primary evaluation function:
-     * - Auto-balances unclosed parentheses
-     * - Tokenizes
-     * - Preprocesses commercial percentages
-     * - Runs Shunting-Yard to RPN
-     * - Evaluates RPN
-     * - Cleans up IEEE-754 floating point inaccuracies
+     * Primary evaluation function.
      */
     fun evaluate(expression: String, angleUnit: AngleUnit = AngleUnit.DEG): EvaluationResult {
         val trimmed = expression.trim()
@@ -516,6 +555,23 @@ object MathEngine {
             val processedTokens = preprocessPercentages(tokens)
             val rpn = toRpn(processedTokens)
             val rawValue = evaluateRpn(rpn, angleUnit)
+
+            if (rawValue.isNaN()) {
+                return EvaluationResult(
+                    value = Double.NaN,
+                    formatted = "Error",
+                    isError = true,
+                    errorMessage = "Math Error"
+                )
+            }
+            if (rawValue.isInfinite()) {
+                return EvaluationResult(
+                    value = rawValue,
+                    formatted = if (rawValue > 0) "∞" else "-∞",
+                    isError = true,
+                    errorMessage = "Result overflow"
+                )
+            }
 
             val cleaned = cleanupDouble(rawValue)
             EvaluationResult(
@@ -540,14 +596,48 @@ object MathEngine {
     }
 
     /**
+     * Strict validation used before persisting a Saved Calculation.
+     * Always evaluates freshly, rejects empty/incomplete/malformed expressions,
+     * errors, and non-finite results, and never relies on stale UI previews.
+     */
+    fun validateForSaving(
+        rawExpression: String,
+        angleUnit: AngleUnit = AngleUnit.DEG
+    ): SaveValidationResult {
+        val trimmed = rawExpression.trim()
+        if (trimmed.isEmpty()) {
+            return SaveValidationResult.Invalid("Enter an expression to save.")
+        }
+        if (trimmed.equals("Error", ignoreCase = true) || trimmed == "∞" || trimmed == "-∞") {
+            return SaveValidationResult.Invalid("Cannot save an error or non-finite result.")
+        }
+
+        // Reject incomplete trailing operators or open parentheses with no argument
+        val compact = trimmed.replace(" ", "")
+        val lastChar = compact.last()
+        if (lastChar in charArrayOf('+', '-', '×', '*', '÷', '/', '^', '−', '(')) {
+            return SaveValidationResult.Invalid("Expression is incomplete.")
+        }
+        if (compact.contains("()")) {
+            return SaveValidationResult.Invalid("Expression contains empty parentheses.")
+        }
+
+        val eval = evaluate(trimmed, angleUnit)
+        if (eval.isError || !eval.value.isFinite() || eval.formatted == "Error") {
+            return SaveValidationResult.Invalid(eval.errorMessage ?: "Invalid mathematical expression.")
+        }
+        return SaveValidationResult.Valid(trimmed, eval.formatted)
+    }
+
+    /**
      * Cleans up floating point precision errors like 0.1 + 0.2 = 0.30000000000000004
      */
     fun cleanupDouble(value: Double): Double {
         if (value.isNaN() || value.isInfinite()) return value
-        // Round to 12 decimal places to remove floating noise
         return try {
             val bd = BigDecimal(value, MathContext(12, RoundingMode.HALF_UP))
-            bd.toDouble()
+            val d = bd.toDouble()
+            if (d == 0.0) 0.0 else d
         } catch (e: Exception) {
             value
         }
@@ -557,7 +647,7 @@ object MathEngine {
      * Formats output for display:
      * - Integers formatted without trailing ".0"
      * - Removes redundant zeros
-     * - Numbers greater than 1e11 or smaller than 1e-6 formatted with scientific notation
+     * - Numbers greater than 1e11 or smaller than 1e-5 formatted with scientific notation
      */
     fun formatDisplayNumber(value: Double): String {
         if (value.isNaN()) return "Error"
@@ -571,10 +661,8 @@ object MathEngine {
             return df.format(value)
         }
 
-        // Standard clean decimal formatting
         val df = DecimalFormat("#,##0.##########", DecimalFormatSymbols(Locale.US))
         df.isGroupingUsed = false
-        val formatted = df.format(value)
-        return formatted
+        return df.format(value)
     }
 }

@@ -150,4 +150,56 @@ class MatrixEngineTest {
         vm.compute()
         assertTrue(vm.uiState.value.result is MatrixResult.Error)
     }
+
+    @Test
+    fun small_magnitude_determinant_and_inverse_are_not_zeroed_out() {
+        val tiny = MatrixData(2, 2, listOf(listOf(1e-6, 0.0), listOf(0.0, 1e-6)))
+
+        val det = MatrixEngine.determinant(tiny)
+        assertTrue("Expected ScalarOutput, got $det", det is MatrixResult.ScalarOutput)
+        assertEquals(1e-12, (det as MatrixResult.ScalarOutput).value, 1e-22)
+
+        val invRes = MatrixEngine.inverse(tiny)
+        assertTrue("Expected MatrixOutput for non-singular tiny matrix, got $invRes", invRes is MatrixResult.MatrixOutput)
+        val inv = (invRes as MatrixResult.MatrixOutput).matrix
+        assertEquals(1e6, inv[0, 0], 1e-3)
+        assertEquals(0.0, inv[0, 1], 1e-12)
+        assertEquals(0.0, inv[1, 0], 1e-12)
+        assertEquals(1e6, inv[1, 1], 1e-3)
+
+        val prod = (MatrixEngine.multiply(tiny, inv) as MatrixResult.MatrixOutput).matrix
+        assertEquals(1.0, prod[0, 0], 1e-9)
+        assertEquals(0.0, prod[0, 1], 1e-9)
+        assertEquals(0.0, prod[1, 0], 1e-9)
+        assertEquals(1.0, prod[1, 1], 1e-9)
+    }
+
+    @Test
+    fun negative_matrix_entries_and_negative_scalar_work_in_viewmodel() {
+        val vm = MatrixViewModel()
+        vm.selectOperation(MatrixOperation.SCALAR_MULTIPLY)
+        vm.updateCell(isMatrixA = true, row = 0, col = 0, value = "-3.5")
+        vm.updateCell(isMatrixA = true, row = 0, col = 1, value = "−2")
+        vm.onScalarChanged("-4")
+        vm.compute()
+
+        val output = vm.uiState.value.result as MatrixResult.MatrixOutput
+        assertEquals(14.0, output.matrix[0, 0], 1e-9)
+        assertEquals(8.0, output.matrix[0, 1], 1e-9)
+    }
+
+    @Test
+    fun rank_deficient_3x3_matrix_detected_as_singular() {
+        val rank2 = MatrixData(
+            3, 3,
+            listOf(
+                listOf(1.0, 2.0, 3.0),
+                listOf(4.0, 5.0, 6.0),
+                listOf(7.0, 8.0, 9.0)
+            )
+        )
+        val det = MatrixEngine.determinant(rank2) as MatrixResult.ScalarOutput
+        assertEquals(0.0, det.value, 1e-12)
+        assertTrue(MatrixEngine.inverse(rank2) is MatrixResult.Error)
+    }
 }

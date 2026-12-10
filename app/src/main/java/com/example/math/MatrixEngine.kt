@@ -1,8 +1,10 @@
 package com.example.math
 
 import java.math.BigDecimal
+import java.math.MathContext
 import java.math.RoundingMode
 import kotlin.math.abs
+import kotlin.math.max
 
 enum class MatrixOperation(
     val symbol: String,
@@ -65,7 +67,10 @@ sealed class MatrixResult {
  */
 object MatrixEngine {
 
-    private const val SINGULAR_EPSILON = 1e-10
+    private const val RELATIVE_PIVOT_EPSILON = 1e-12
+    private const val RELATIVE_RESIDUAL_EPSILON = 1e-11
+    private const val ABSOLUTE_UNDERFLOW_FLOOR = 1e-300
+    private val SIG_FIGS_CONTEXT = MathContext(12, RoundingMode.HALF_UP)
 
     fun execute(
         operation: MatrixOperation,
@@ -103,7 +108,10 @@ object MatrixEngine {
             )
         }
         val out = List(a.rows) { r ->
-            List(a.cols) { c -> cleanValue(a[r, c] + b[r, c]) }
+            List(a.cols) { c ->
+                val scale = max(abs(a[r, c]), abs(b[r, c]))
+                cleanValue(a[r, c] + b[r, c], referenceScale = scale)
+            }
         }
         return MatrixResult.MatrixOutput(MatrixData(a.rows, a.cols, out))
     }
@@ -115,7 +123,10 @@ object MatrixEngine {
             )
         }
         val out = List(a.rows) { r ->
-            List(a.cols) { c -> cleanValue(a[r, c] - b[r, c]) }
+            List(a.cols) { c ->
+                val scale = max(abs(a[r, c]), abs(b[r, c]))
+                cleanValue(a[r, c] - b[r, c], referenceScale = scale)
+            }
         }
         return MatrixResult.MatrixOutput(MatrixData(a.rows, a.cols, out))
     }
@@ -129,10 +140,13 @@ object MatrixEngine {
         val out = List(a.rows) { r ->
             List(b.cols) { c ->
                 var sum = 0.0
+                var magnitudeScale = 0.0
                 for (k in 0 until a.cols) {
-                    sum += a[r, k] * b[k, c]
+                    val prod = a[r, k] * b[k, c]
+                    sum += prod
+                    magnitudeScale += abs(prod)
                 }
-                cleanValue(sum)
+                cleanValue(sum, referenceScale = magnitudeScale)
             }
         }
         return MatrixResult.MatrixOutput(MatrixData(a.rows, b.cols, out))
@@ -156,7 +170,8 @@ object MatrixEngine {
     }
 
     /**
-     * Computes determinant via Gaussian elimination with partial pivoting.
+     * Computes determinant via Gaussian elimination with partial pivoting and scale-aware
+     * singularity detection so well-conditioned small-magnitude matrices are not zeroed out.
      */
     fun determinant(a: MatrixData): MatrixResult {
         if (!a.isSquare) {
@@ -164,6 +179,12 @@ object MatrixEngine {
                 "Determinant requires a square matrix (current size is ${a.rows}×${a.cols})."
             )
         }
+        val matrixNorm = maxAbsNorm(a)
+        if (matrixNorm == 0.0) {
+            return MatrixResult.ScalarOutput(0.0)
+        }
+        val pivotThreshold = (matrixNorm * RELATIVE_PIVOT_EPSILON).coerceAtLeast(ABSOLUTE_UNDERFLOW_FLOOR)
+
         val n = a.rows
         val work = Array(n) { r -> DoubleArray(n) { c -> a[r, c] } }
         var sign = 1.0
@@ -179,7 +200,7 @@ object MatrixEngine {
                 }
             }
 
-            if (maxAbs < SINGULAR_EPSILON) {
+            if (maxAbs < pivotThreshold) {
                 return MatrixResult.ScalarOutput(0.0)
             }
 
@@ -203,11 +224,15 @@ object MatrixEngine {
         for (i in 0 until n) {
             det *= work[i][i]
         }
+        if (!det.isFinite()) {
+            return MatrixResult.Error("Determinant overflowed numeric range.")
+        }
         return MatrixResult.ScalarOutput(cleanValue(det))
     }
 
     /**
-     * Computes matrix inverse via Gauss-Jordan elimination with partial pivoting on [A | I].
+     * Computes matrix inverse via Gauss-Jordan elimination with partial pivoting on [A | I]
+     * using scale-aware singularity detection and relative residual cleanup.
      */
     fun inverse(a: MatrixData): MatrixResult {
         if (!a.isSquare) {
@@ -215,6 +240,14 @@ object MatrixEngine {
                 "Inverse requires a square matrix (current size is ${a.rows}×${a.cols})."
             )
         }
+        val matrixNorm = maxAbsNorm(a)
+        if (matrixNorm == 0.0) {
+            return MatrixResult.Error(
+                "Matrix is singular (determinant is 0) and does not have an inverse."
+            )
+        }
+        val pivotThreshold = (matrixNorm * RELATIVE_PIVOT_EPSILON).coerceAtLeast(ABSOLUTE_UNDERFLOW_FLOOR)
+
         val n = a.rows
         val aug = Array(n) { r ->
             DoubleArray(2 * n) { c ->
@@ -233,7 +266,7 @@ object MatrixEngine {
                 }
             }
 
-            if (maxAbs < SINGULAR_EPSILON) {
+            if (maxAbs < pivotThreshold) {
                 return MatrixResult.Error(
                     "Matrix is singular (determinant is 0) and does not have an inverse."
                 )
@@ -261,17 +294,46 @@ object MatrixEngine {
             }
         }
 
+        var invNorm = 0.0
+        for (r in 0 until n) {
+            for (c in 0 until n) {
+                val entry = aug[r][n + c]
+                if (!entry.isFinite()) {
+                    return MatrixResult.Error("Matrix is ill-conditioned; inverse overflowed numeric range.")
+                }
+                invNorm = max(invNorm, abs(entry))
+            }
+        }
+
         val inv = List(n) { r ->
-            List(n) { c -> cleanValue(aug[r][n + c]) }
+            List(n) { c -> cleanValue(aug[r][n + c], referenceScale = invNorm) }
         }
         return MatrixResult.MatrixOutput(MatrixData(n, n, inv))
     }
 
-    internal fun cleanValue(value: Double): Double {
+    private fun maxAbsNorm(a: MatrixData): Double {
+        var norm = 0.0
+        for (r in 0 until a.rows) {
+            for (c in 0 until a.cols) {
+                norm = max(norm, abs(a[r, c]))
+            }
+        }
+        return norm
+    }
+
+    /**
+     * Rounds floating-point artifacts to 12 significant figures without destroying
+     * legitimate small-magnitude results. When [referenceScale] > 0, residuals smaller
+     * than [referenceScale] * [RELATIVE_RESIDUAL_EPSILON] are snapped to 0.0.
+     */
+    internal fun cleanValue(value: Double, referenceScale: Double = 0.0): Double {
         if (!value.isFinite()) return value
-        if (abs(value) < 1e-10) return 0.0
+        if (value == 0.0) return 0.0
+        if (referenceScale > 0.0 && abs(value) < referenceScale * RELATIVE_RESIDUAL_EPSILON) {
+            return 0.0
+        }
         val rounded = BigDecimal.valueOf(value)
-            .setScale(10, RoundingMode.HALF_UP)
+            .round(SIG_FIGS_CONTEXT)
             .stripTrailingZeros()
             .toDouble()
         return if (rounded == 0.0) 0.0 else rounded

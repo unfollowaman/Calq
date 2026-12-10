@@ -13,9 +13,12 @@ import com.example.data.preferences.InMemoryPreferencesRepository
 import com.example.math.AngleUnit
 import com.example.math.NumberFormatStyle
 import com.example.math.NumberFormatter
+import androidx.compose.ui.graphics.Color
 import com.example.navigation.CalqRoutes
 import com.example.navigation.DrawerDestination
 import com.example.ui.groupHistoryByDate
+import com.example.ui.theme.buildCalqMaterialColorScheme
+import com.example.ui.theme.buildCalqPalette
 import com.example.viewmodel.SavedCalculationsViewModel
 import com.example.viewmodel.SettingsViewModel
 import kotlinx.coroutines.CoroutineScope
@@ -246,5 +249,62 @@ class FoundationAndPersistenceTest {
         assertEquals(DrawerDestination.FORMULA_LIBRARY, DrawerDestination.fromRoute(CalqRoutes.FORMULA_LIBRARY))
         assertEquals(DrawerDestination.SETTINGS, DrawerDestination.fromRoute(CalqRoutes.SETTINGS))
         assertEquals(DrawerDestination.ABOUT, DrawerDestination.fromRoute(CalqRoutes.ABOUT))
+    }
+
+    @Test
+    fun theme_palettes_and_material_schemes_meet_wcag_aa_text_contrast() {
+        fun linearize(channel: Float): Double {
+            val c = channel.toDouble()
+            return if (c <= 0.03928) c / 12.92 else Math.pow((c + 0.055) / 1.055, 2.4)
+        }
+
+        fun relativeLuminance(color: Color): Double {
+            return 0.2126 * linearize(color.red) +
+                0.7152 * linearize(color.green) +
+                0.0722 * linearize(color.blue)
+        }
+
+        fun contrastRatio(fg: Color, bg: Color): Double {
+            val l1 = relativeLuminance(fg)
+            val l2 = relativeLuminance(bg)
+            val lighter = maxOf(l1, l2)
+            val darker = minOf(l1, l2)
+            return (lighter + 0.05) / (darker + 0.05)
+        }
+
+        for (dark in listOf(false, true)) {
+            for (preset in AccentColorPreset.entries) {
+                val palette = buildCalqPalette(darkTheme = dark, accentPreset = preset)
+                val scheme = buildCalqMaterialColorScheme(palette)
+                val tag = "dark=$dark preset=$preset"
+
+                assertTrue("$tag: onChassis vs chassisBg", contrastRatio(palette.onChassis, palette.chassisBg) >= 4.5)
+                assertTrue("$tag: onChassis vs chassisInputBg", contrastRatio(palette.onChassis, palette.chassisInputBg) >= 4.5)
+                assertTrue("$tag: screenText vs screenBg", contrastRatio(palette.screenText, palette.screenBg) >= 4.5)
+                assertTrue("$tag: screenText vs screenInputBg", contrastRatio(palette.screenText, palette.screenInputBg) >= 4.5)
+                assertTrue("$tag: M3 onSurface vs surface", contrastRatio(scheme.onSurface, scheme.surface) >= 4.5)
+                assertTrue("$tag: M3 onBackground vs background", contrastRatio(scheme.onBackground, scheme.background) >= 4.5)
+                assertTrue("$tag: M3 onSurfaceVariant vs surface", contrastRatio(scheme.onSurfaceVariant, scheme.surface) >= 3.0)
+            }
+        }
+    }
+
+    @Test
+    fun exported_room_v2_schema_matches_migration_1_to_2_tables() {
+        val candidates = listOf(
+            File("schemas/com.example.data.CalqDatabase/2.json"),
+            File("app/schemas/com.example.data.CalqDatabase/2.json")
+        )
+        val schemaFile = candidates.firstOrNull { it.exists() }
+        assertTrue(
+            "Expected Room exported schema 2.json to exist at ${candidates.map { it.path }}",
+            schemaFile != null
+        )
+        val json = schemaFile!!.readText()
+        assertTrue(json.contains("\"tableName\": \"calculations\""))
+        assertTrue(json.contains("\"tableName\": \"saved_calculations\""))
+        assertTrue(json.contains("\"tableName\": \"formula_bookmarks\""))
+        assertTrue(json.contains("\"columnName\": \"formulaId\""))
+        assertTrue(json.contains("\"columnName\": \"bookmarkedAt\""))
     }
 }

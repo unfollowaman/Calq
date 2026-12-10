@@ -41,10 +41,12 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.math.AngleUnit
+import com.example.math.GraphEvaluator
 import com.example.ui.components.CalqSectionTopBar
 import com.example.ui.theme.ChakraPetchFontFamily
 import com.example.ui.theme.InterFontFamily
 import com.example.ui.theme.LocalCalqColors
+import com.example.ui.theme.calqChassisTextFieldColors
 import com.example.viewmodel.GraphViewport
 import com.example.viewmodel.GraphingViewModel
 import com.example.viewmodel.PlottedFunction
@@ -110,7 +112,7 @@ fun GraphingScreen(
                 viewport = uiState.viewport,
                 angleUnit = uiState.angleUnit,
                 onPan = { dx, dy -> viewModel.pan(dx, dy) },
-                onZoom = { factor -> viewModel.zoom(factor) },
+                onZoomAt = { factor, anchorX, anchorY -> viewModel.zoomAt(factor, anchorX, anchorY) },
                 modifier = Modifier.fillMaxSize()
             )
 
@@ -164,10 +166,10 @@ fun GraphingScreen(
                         shape = RoundedCornerShape(10.dp),
                         color = colors.screenBg,
                         border = BorderStroke(1.dp, colors.chassisBorder),
-                        modifier = Modifier.height(32.dp)
+                        modifier = Modifier.height(40.dp)
                     ) {
                         Box(
-                            modifier = Modifier.padding(horizontal = 10.dp),
+                            modifier = Modifier.padding(horizontal = 12.dp),
                             contentAlignment = Alignment.Center
                         ) {
                             Text(
@@ -195,6 +197,7 @@ fun GraphingScreen(
                     placeholder = { Text("e.g. x^2 - 3x + 1, sin(x), 1/x", fontFamily = InterFontFamily, fontSize = 13.sp) },
                     singleLine = true,
                     isError = uiState.inputError != null,
+                    colors = calqChassisTextFieldColors(),
                     modifier = Modifier
                         .weight(1f)
                         .testTag("graph_function_input")
@@ -260,18 +263,18 @@ private fun GraphControlButton(
     Surface(
         onClick = onClick,
         shape = RoundedCornerShape(12.dp),
-        color = colors.chassisBg.copy(alpha = 0.88f),
+        color = colors.chassisBg.copy(alpha = 0.92f),
         border = BorderStroke(1.dp, colors.chassisBorder),
         modifier = Modifier
-            .size(40.dp)
+            .size(48.dp)
             .testTag(testTag)
     ) {
         Box(contentAlignment = Alignment.Center) {
             Icon(
                 imageVector = icon,
                 contentDescription = contentDescription,
-                tint = colors.screenBg,
-                modifier = Modifier.size(20.dp)
+                tint = colors.onChassis,
+                modifier = Modifier.size(22.dp)
             )
         }
     }
@@ -318,24 +321,24 @@ private fun PlottedFunctionRow(
             )
             IconButton(
                 onClick = onToggle,
-                modifier = Modifier.size(38.dp)
+                modifier = Modifier.size(48.dp)
             ) {
                 Icon(
                     imageVector = if (fn.isEnabled) Icons.Default.Visibility else Icons.Default.VisibilityOff,
                     contentDescription = if (fn.isEnabled) "Hide curve" else "Show curve",
                     tint = if (fn.isEnabled) colors.keyOpBg else colors.screenSubtext,
-                    modifier = Modifier.size(18.dp)
+                    modifier = Modifier.size(20.dp)
                 )
             }
             IconButton(
                 onClick = onRemove,
-                modifier = Modifier.size(38.dp)
+                modifier = Modifier.size(48.dp)
             ) {
                 Icon(
                     imageVector = Icons.Default.Delete,
                     contentDescription = "Remove function",
                     tint = colors.screenSubtext,
-                    modifier = Modifier.size(18.dp)
+                    modifier = Modifier.size(20.dp)
                 )
             }
         }
@@ -348,7 +351,7 @@ private fun CartesianGraphCanvas(
     viewport: GraphViewport,
     angleUnit: AngleUnit,
     onPan: (dxUnits: Double, dyUnits: Double) -> Unit,
-    onZoom: (factor: Double) -> Unit,
+    onZoomAt: (factor: Double, anchorWorldX: Double, anchorWorldY: Double) -> Unit,
     modifier: Modifier = Modifier
 ) {
     val colors = LocalCalqColors.current
@@ -365,11 +368,18 @@ private fun CartesianGraphCanvas(
 
     Canvas(
         modifier = modifier.pointerInput(Unit) {
-            detectTransformGestures { _, pan, zoom, _ ->
+            detectTransformGestures { centroid, pan, zoom, _ ->
                 val widthPx = size.width.toFloat().coerceAtLeast(1f)
-                val unitsPerPx = currentViewport.xSpan / widthPx
+                val heightPx = size.height.toFloat().coerceAtLeast(1f)
+                val vp = currentViewport
+                val unitsPerPx = vp.xSpan / widthPx.toDouble()
                 if (zoom != 1f && zoom > 0f) {
-                    onZoom((1f / zoom).toDouble())
+                    val ySpan = unitsPerPx * heightPx.toDouble()
+                    val xMin = vp.centerX - vp.xSpan / 2.0
+                    val yMax = vp.centerY + ySpan / 2.0
+                    val anchorWorldX = xMin + centroid.x * unitsPerPx
+                    val anchorWorldY = yMax - centroid.y * unitsPerPx
+                    onZoomAt((1f / zoom).toDouble(), anchorWorldX, anchorWorldY)
                 }
                 if (pan != Offset.Zero) {
                     onPan(pan.x * unitsPerPx, pan.y * unitsPerPx)
@@ -450,36 +460,51 @@ private fun CartesianGraphCanvas(
         // Plot each enabled function
         val samples = (w / 2f).toInt().coerceIn(240, 640)
         val dx = xSpan / samples.toDouble()
-        val discontinuityThresholdPx = h * 1.5f
+        val yRenderLimit = ySpan * 4.0
 
         for (fn in functions) {
             if (!fn.isEnabled) continue
             val compiled = fn.compiled ?: continue
             val path = Path()
             var hasActiveSegment = false
-            var prevY = 0f
+            var prevMathX = 0.0
+            var prevMathY = 0.0
 
             for (i in 0..samples) {
                 val x = xMin + i * dx
                 val y = compiled.evaluateAt(x, angleUnit)
-                if (!y.isFinite() || abs(y) > 1e7) {
+                if (!y.isFinite() || abs(y - viewport.centerY) > yRenderLimit.coerceAtLeast(1e6)) {
                     hasActiveSegment = false
                     continue
                 }
 
                 val sx = toScreenX(x)
                 val sy = toScreenY(y)
+                if (!sx.isFinite() || !sy.isFinite()) {
+                    hasActiveSegment = false
+                    continue
+                }
 
                 if (!hasActiveSegment) {
                     path.moveTo(sx, sy)
                     hasActiveSegment = true
-                } else if (abs(sy - prevY) > discontinuityThresholdPx) {
+                } else if (GraphEvaluator.hasDiscontinuityBetween(
+                        compiled = compiled,
+                        xPrev = prevMathX,
+                        yPrev = prevMathY,
+                        xCurr = x,
+                        yCurr = y,
+                        ySpan = ySpan,
+                        angleUnit = angleUnit
+                    )
+                ) {
                     // Break path across vertical asymptotes / discontinuities (e.g. 1/x, tan(x))
                     path.moveTo(sx, sy)
                 } else {
                     path.lineTo(sx, sy)
                 }
-                prevY = sy
+                prevMathX = x
+                prevMathY = y
             }
 
             drawPath(
