@@ -4,6 +4,7 @@ import android.content.Context
 import android.media.AudioAttributes
 import android.media.SoundPool
 import android.os.Build
+import android.os.SystemClock
 import android.os.VibrationEffect
 import android.os.Vibrator
 import android.os.VibratorManager
@@ -50,6 +51,8 @@ class TactileFeedbackManager(private val context: Context) {
     private var soundPool: SoundPool? = null
     private val soundIds = mutableMapOf<SoundKeyType, Int>()
     private var isLoaded = false
+    private var lastStreamId: Int = 0
+    private var lastClickTimestampMs: Long = 0L
 
     var isSoundEnabled: Boolean = true
     var isHapticsEnabled: Boolean = true
@@ -66,7 +69,7 @@ class TactileFeedbackManager(private val context: Context) {
                 .build()
 
             soundPool = SoundPool.Builder()
-                .setMaxStreams(6)
+                .setMaxStreams(MAX_CONCURRENT_STREAMS)
                 .setAudioAttributes(audioAttributes)
                 .build().apply {
                     setOnLoadCompleteListener { _, _, status ->
@@ -110,8 +113,20 @@ class TactileFeedbackManager(private val context: Context) {
 
     private fun playSoundInternal(keyType: SoundKeyType) {
         val soundId = soundIds[keyType] ?: return
+        val pool = soundPool ?: return
         try {
-            soundPool?.play(soundId, 0.85f, 0.85f, 1, 0, 1.0f)
+            val nowMs = SystemClock.elapsedRealtime()
+            if (lastClickTimestampMs > 0L && (nowMs - lastClickTimestampMs) < MIN_CLICK_INTERVAL_MS) {
+                return
+            }
+            lastClickTimestampMs = nowMs
+
+            // Stop previous click stream before playing the next so rapid input never stacks loudly
+            if (lastStreamId != 0) {
+                pool.stop(lastStreamId)
+            }
+            val volume = resolvePlaybackVolume(keyType)
+            lastStreamId = pool.play(soundId, volume, volume, 1, 0, 1.0f)
         } catch (e: Exception) {
             // Audio error handled silently
         }
@@ -171,6 +186,24 @@ class TactileFeedbackManager(private val context: Context) {
     }
 
     companion object {
+        /** Centralized, restrained mechanical click gain (noticeably calmer than legacy 0.85f). */
+        const val MECHANICAL_CLICK_VOLUME: Float = 0.24f
+
+        /** Cap concurrent streams to avoid amplitude stacking during rapid key presses. */
+        internal const val MAX_CONCURRENT_STREAMS: Int = 2
+
+        /** Minimum spacing between consecutive click sounds to prevent double-triggered bursts. */
+        internal const val MIN_CLICK_INTERVAL_MS: Long = 18L
+
+        internal fun resolvePlaybackVolume(keyType: SoundKeyType): Float {
+            return when (keyType) {
+                SoundKeyType.NUMBER -> MECHANICAL_CLICK_VOLUME
+                SoundKeyType.OPERATOR -> (MECHANICAL_CLICK_VOLUME + 0.02f).coerceAtMost(0.35f)
+                SoundKeyType.EQUALS -> (MECHANICAL_CLICK_VOLUME + 0.04f).coerceAtMost(0.35f)
+                SoundKeyType.UTILITY -> (MECHANICAL_CLICK_VOLUME - 0.02f).coerceAtLeast(0.15f)
+            }
+        }
+
         internal fun resolveFeedbackConstant(
             type: HapticType,
             sdkInt: Int = Build.VERSION.SDK_INT

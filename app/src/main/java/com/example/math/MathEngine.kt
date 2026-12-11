@@ -579,12 +579,27 @@ object MathEngine {
                 formatted = formatDisplayNumber(cleaned)
             )
         } catch (e: ArithmeticException) {
-            EvaluationResult(
-                value = Double.NaN,
-                formatted = "Error",
-                isError = true,
-                errorMessage = e.message ?: "Math Error"
-            )
+            val msg = e.message.orEmpty()
+            when {
+                msg.contains("Division by zero", ignoreCase = true) -> EvaluationResult(
+                    value = Double.NaN,
+                    formatted = "Undefined",
+                    isError = true,
+                    errorMessage = "Not defined in real arithmetic"
+                )
+                msg.contains("Tangent undefined", ignoreCase = true) -> EvaluationResult(
+                    value = Double.NaN,
+                    formatted = "Undefined",
+                    isError = true,
+                    errorMessage = "Not defined in real arithmetic"
+                )
+                else -> EvaluationResult(
+                    value = Double.NaN,
+                    formatted = "Domain error",
+                    isError = true,
+                    errorMessage = e.message ?: "Math Error"
+                )
+            }
         } catch (e: Exception) {
             EvaluationResult(
                 value = Double.NaN,
@@ -608,7 +623,13 @@ object MathEngine {
         if (trimmed.isEmpty()) {
             return SaveValidationResult.Invalid("Enter an expression to save.")
         }
-        if (trimmed.equals("Error", ignoreCase = true) || trimmed == "∞" || trimmed == "-∞") {
+        if (
+            trimmed.equals("Error", ignoreCase = true) ||
+            trimmed.equals("Undefined", ignoreCase = true) ||
+            trimmed.equals("Domain error", ignoreCase = true) ||
+            trimmed == "∞" ||
+            trimmed == "-∞"
+        ) {
             return SaveValidationResult.Invalid("Cannot save an error or non-finite result.")
         }
 
@@ -623,7 +644,7 @@ object MathEngine {
         }
 
         val eval = evaluate(trimmed, angleUnit)
-        if (eval.isError || !eval.value.isFinite() || eval.formatted == "Error") {
+        if (eval.isError || !eval.value.isFinite() || eval.formatted == "Error" || eval.formatted == "Undefined") {
             return SaveValidationResult.Invalid(eval.errorMessage ?: "Invalid mathematical expression.")
         }
         return SaveValidationResult.Valid(trimmed, eval.formatted)

@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- Explicit 240dp Android 12+ splash icon container bounds -->
+    <item>
+        <shape android:shape="rectangle">
+            <size
+                android:width="240dp"
+                android:height="240dp" />
+            <solid android:color="@android:color/transparent" />
+        </shape>
+    </item>
+    <!-- 140dp centered logo fits cleanly inside Android 12+ 160dp circular splash safe zone (max radius 76.7dp < 80dp) -->
+    <item
+        android:width="140dp"
+        android:height="140dp"
+        android:drawable="@drawable/calq_logo"
+        android:gravity="center" />
+</layer-list>

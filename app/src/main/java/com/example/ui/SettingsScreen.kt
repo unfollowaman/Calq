@@ -49,6 +49,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.audio.LocalTactileFeedback
 import com.example.data.preferences.AccentColorPreset
+import com.example.data.preferences.AppThemeMode
 import com.example.math.AngleUnit
 import com.example.math.NumberFormatStyle
 import com.example.math.NumberFormatter
@@ -249,18 +250,24 @@ fun SettingsScreen(
                 SettingsRowDivider()
             }
 
-            // 6. Theme Selector Row (Light / Dark)
+            // 6. Theme Selector Row (Light / Dark / System)
             item {
                 SettingsDropdownRow(
                     title = "Theme",
-                    subtitle = if (prefs.isDarkTheme) "Warm charcoal dark surfaces" else "Warm paper light surfaces",
-                    selectedLabel = if (prefs.isDarkTheme) "Dark" else "Light",
-                    options = listOf(false, true),
-                    optionLabel = { dark -> if (dark) "Dark" else "Light" },
-                    isOptionSelected = { it == prefs.isDarkTheme },
-                    onSelect = { viewModel.setDarkTheme(it) },
+                    subtitle = prefs.themeMode.subtitle,
+                    selectedLabel = prefs.themeMode.displayName,
+                    options = AppThemeMode.entries,
+                    optionLabel = { mode -> mode.displayName },
+                    isOptionSelected = { it == prefs.themeMode },
+                    onSelect = { viewModel.setThemeMode(it) },
                     testTag = "settings_dark_theme_switch",
-                    optionTestTag = { dark -> if (dark) "settings_theme_dark" else "settings_theme_light" }
+                    optionTestTag = { mode ->
+                        when (mode) {
+                            AppThemeMode.LIGHT -> "settings_theme_light"
+                            AppThemeMode.DARK -> "settings_theme_dark"
+                            AppThemeMode.SYSTEM -> "settings_theme_system"
+                        }
+                    }
                 )
                 SettingsRowDivider()
             }

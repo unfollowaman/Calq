@@ -92,18 +92,38 @@ enum class AccentColorPreset(
     )
 }
 
+enum class AppThemeMode(
+    val displayName: String,
+    val subtitle: String
+) {
+    LIGHT("Light", "Warm paper light surfaces"),
+    DARK("Dark", "Warm charcoal dark surfaces"),
+    SYSTEM("System", "Follows Android system theme");
+
+    fun resolveDarkTheme(systemInDarkTheme: Boolean): Boolean = when (this) {
+        LIGHT -> false
+        DARK -> true
+        SYSTEM -> systemInDarkTheme
+    }
+}
+
 data class UserPreferences(
-    val isDarkTheme: Boolean = false,
+    val themeMode: AppThemeMode = AppThemeMode.SYSTEM,
     val angleUnit: AngleUnit = AngleUnit.DEG,
     val numberFormat: NumberFormatStyle = NumberFormatStyle.STANDARD,
     val isHapticsEnabled: Boolean = true,
     val isSoundEnabled: Boolean = true,
     val accentColor: AccentColorPreset = AccentColorPreset.CORAL_SLATE
-)
+) {
+    /** Backward-compatible convenience property reflecting explicit dark selection. */
+    val isDarkTheme: Boolean
+        get() = themeMode == AppThemeMode.DARK
+}
 
 interface PreferencesRepository {
     val userPreferences: Flow<UserPreferences>
 
+    suspend fun setThemeMode(mode: AppThemeMode)
     suspend fun setDarkTheme(enabled: Boolean)
     suspend fun setAngleUnit(unit: AngleUnit)
     suspend fun setNumberFormat(style: NumberFormatStyle)
@@ -121,6 +141,7 @@ class DataStorePreferencesRepository(
     constructor(context: Context) : this(context.applicationContext.calqDataStore)
 
     private object Keys {
+        val THEME_MODE = stringPreferencesKey("theme_mode")
         val DARK_THEME = booleanPreferencesKey("is_dark_theme")
         val ANGLE_UNIT = stringPreferencesKey("angle_unit")
         val NUMBER_FORMAT = stringPreferencesKey("number_format")
@@ -138,8 +159,15 @@ class DataStorePreferencesRepository(
             }
         }
         .map { prefs ->
+            val resolvedThemeMode = prefs[Keys.THEME_MODE]?.let { name ->
+                AppThemeMode.entries.firstOrNull { it.name == name }
+            } ?: prefs[Keys.DARK_THEME]?.let { legacyDark ->
+                // Seamless backward-compatible migration of legacy boolean dark-theme preference
+                if (legacyDark) AppThemeMode.DARK else AppThemeMode.LIGHT
+            } ?: AppThemeMode.SYSTEM
+
             UserPreferences(
-                isDarkTheme = prefs[Keys.DARK_THEME] ?: false,
+                themeMode = resolvedThemeMode,
                 angleUnit = prefs[Keys.ANGLE_UNIT]?.let { name ->
                     AngleUnit.entries.firstOrNull { it.name == name }
                 } ?: AngleUnit.DEG,
@@ -154,8 +182,19 @@ class DataStorePreferencesRepository(
             )
         }
 
+    override suspend fun setThemeMode(mode: AppThemeMode) {
+        dataStore.edit { prefs ->
+            prefs[Keys.THEME_MODE] = mode.name
+            when (mode) {
+                AppThemeMode.DARK -> prefs[Keys.DARK_THEME] = true
+                AppThemeMode.LIGHT -> prefs[Keys.DARK_THEME] = false
+                AppThemeMode.SYSTEM -> prefs.remove(Keys.DARK_THEME)
+            }
+        }
+    }
+
     override suspend fun setDarkTheme(enabled: Boolean) {
-        dataStore.edit { it[Keys.DARK_THEME] = enabled }
+        setThemeMode(if (enabled) AppThemeMode.DARK else AppThemeMode.LIGHT)
     }
 
     override suspend fun setAngleUnit(unit: AngleUnit) {
@@ -186,8 +225,12 @@ class InMemoryPreferencesRepository(
     private val _prefs = MutableStateFlow(initial)
     override val userPreferences: Flow<UserPreferences> = _prefs.asStateFlow()
 
+    override suspend fun setThemeMode(mode: AppThemeMode) {
+        _prefs.update { it.copy(themeMode = mode) }
+    }
+
     override suspend fun setDarkTheme(enabled: Boolean) {
-        _prefs.update { it.copy(isDarkTheme = enabled) }
+        setThemeMode(if (enabled) AppThemeMode.DARK else AppThemeMode.LIGHT)
     }
 
     override suspend fun setAngleUnit(unit: AngleUnit) {

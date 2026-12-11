@@ -7,6 +7,7 @@ import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -74,9 +75,11 @@ class MainActivity : ComponentActivity() {
 
         setContent {
             val prefs by settingsViewModel.preferences.collectAsStateWithLifecycle()
+            val systemInDarkTheme = isSystemInDarkTheme()
+            val effectiveDarkTheme = prefs.themeMode.resolveDarkTheme(systemInDarkTheme)
 
-            LaunchedEffect(prefs.isDarkTheme) {
-                val barStyle = if (prefs.isDarkTheme) {
+            LaunchedEffect(effectiveDarkTheme) {
+                val barStyle = if (effectiveDarkTheme) {
                     SystemBarStyle.dark(AndroidColor.TRANSPARENT)
                 } else {
                     SystemBarStyle.light(AndroidColor.TRANSPARENT, AndroidColor.TRANSPARENT)
@@ -88,7 +91,7 @@ class MainActivity : ComponentActivity() {
             }
 
             CalqTheme(
-                darkTheme = prefs.isDarkTheme,
+                darkTheme = effectiveDarkTheme,
                 accentPreset = prefs.accentColor
             ) {
                 CalqAppShell(

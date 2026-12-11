@@ -58,7 +58,6 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
@@ -72,7 +71,8 @@ import com.example.data.CalculationEntity
 import com.example.data.SavedCalculationEntity
 import com.example.navigation.CalqRoutes
 import com.example.navigation.DrawerDestination
-import com.example.ui.components.CalqWordmark
+import com.example.ui.components.CalqLogo
+import com.example.ui.components.CalqLogoSizes
 import com.example.ui.theme.CalqMonoTypography
 import com.example.ui.theme.CalqMotion
 import com.example.ui.theme.CalqShapes
@@ -447,7 +447,7 @@ private fun CalqNavigationDrawerSheet(
                 .statusBarsPadding()
                 .navigationBarsPadding()
         ) {
-            // Stitch Drawer Header: CALQ Wordmark + Inverse Close Square Button
+            // Stitch Drawer Header: Official CALQ Logo + Inverse Close Square Button
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -456,7 +456,11 @@ private fun CalqNavigationDrawerSheet(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                CalqWordmark(fontSize = 22.sp)
+                CalqLogo(
+                    size = CalqLogoSizes.Drawer,
+                    contentDescription = "CALQ",
+                    modifier = Modifier.testTag("drawer_brand_logo")
+                )
 
                 Surface(
                     onClick = onClose,

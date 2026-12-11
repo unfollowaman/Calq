@@ -27,6 +27,8 @@ data class CalculatorUiState(
     val expression: String = "",
     val displayValue: String = "0",
     val liveResultPreview: String? = null,
+    val livePreviewError: String? = null,
+    val livePreviewErrorDetail: String? = null,
     val mode: CalculatorMode = CalculatorMode.STANDARD,
     val angleUnit: AngleUnit = AngleUnit.DEG,
     val numberFormat: NumberFormatStyle = NumberFormatStyle.STANDARD,
@@ -45,7 +47,7 @@ data class CalculatorUiState(
     /** Presentation-only formatted display text; internal state always stays raw/unformatted. */
     val formattedDisplayValue: String
         get() = if (hasError) {
-            errorMessage ?: "Error"
+            displayValue.ifBlank { "Error" }
         } else {
             NumberFormatter.formatRawString(
                 rawValue = displayValue,
@@ -62,6 +64,41 @@ data class CalculatorUiState(
                 style = numberFormat,
                 isTypingInProgress = false
             )
+        }
+
+    /** True when the primary result slot is presenting an error or undefined mathematical state. */
+    val isResultErrorState: Boolean
+        get() = hasError || (!isNewCalculation && livePreviewError != null)
+
+    /**
+     * Authoritative 2-row primary result output:
+     * - Committed error (after `=`) -> concise error label (e.g. "Undefined", "Domain error", "Error")
+     * - Committed / initial / recalled calculation -> formatted result value
+     * - Active valid expression -> formatted live evaluation result (never the last operand!)
+     * - Active invalid math expression (e.g. "5 ÷ 0") -> concise error label ("Undefined")
+     * - Single plain number without operators -> formatted number
+     * - Incomplete expression (e.g. "25 × ", "sin(") -> blank neutral preview
+     */
+    val primaryResultText: String
+        get() = when {
+            hasError -> displayValue.ifBlank { "Error" }
+            isNewCalculation -> formattedDisplayValue
+            liveResultPreview != null -> formattedLivePreview ?: ""
+            livePreviewError != null -> livePreviewError
+            expression.isBlank() -> formattedDisplayValue
+            !hasExpressionOperatorOrFunction(expression) -> formattedDisplayValue
+            else -> ""
+        }
+
+    /** Optional restrained supporting caption for error/undefined states (e.g. "Not defined in real arithmetic"). */
+    val primaryResultSupportingText: String?
+        get() {
+            val detail = when {
+                hasError -> errorMessage
+                !isNewCalculation && livePreviewError != null -> livePreviewErrorDetail
+                else -> null
+            }
+            return detail?.takeIf { it.isNotBlank() && !it.equals(primaryResultText, ignoreCase = true) }
         }
 
     /**
@@ -81,6 +118,19 @@ data class CalculatorUiState(
 
     val canSaveCalculation: Boolean
         get() = saveValidation is SaveValidationResult.Valid
+
+    companion object {
+        internal fun hasExpressionOperatorOrFunction(expr: String): Boolean {
+            val trimmed = expr.trim()
+            if (trimmed.isEmpty()) return false
+            val body = if (trimmed.startsWith("-")) trimmed.drop(1) else trimmed
+            return body.any {
+                it == '+' || it == '-' || it == '×' || it == '÷' ||
+                    it == '^' || it == '%' || it == '!' || it == '√' ||
+                    it == '(' || it == ')' || it == 'π' || it.isLetter()
+            }
+        }
+    }
 }
 
 class CalculatorViewModel(
@@ -104,9 +154,13 @@ class CalculatorViewModel(
                 prefsRepo.userPreferences.collect { prefs ->
                     _uiState.update { state ->
                         val recomputedLive = if (state.expression.isNotEmpty() && !state.isNewCalculation) {
-                            computeLiveResult(state.expression, prefs.angleUnit)
+                            computeLiveEvaluation(state.expression, prefs.angleUnit)
                         } else {
-                            state.liveResultPreview
+                            LiveEvaluation(
+                                preview = state.liveResultPreview,
+                                error = state.livePreviewError,
+                                errorDetail = state.livePreviewErrorDetail
+                            )
                         }
                         state.copy(
                             isDarkTheme = prefs.isDarkTheme,
@@ -115,7 +169,9 @@ class CalculatorViewModel(
                             isHapticsEnabled = prefs.isHapticsEnabled,
                             isSoundEnabled = prefs.isSoundEnabled,
                             accentColor = prefs.accentColor,
-                            liveResultPreview = recomputedLive
+                            liveResultPreview = recomputedLive.preview,
+                            livePreviewError = recomputedLive.error,
+                            livePreviewErrorDetail = recomputedLive.errorDetail
                         )
                     }
                 }
@@ -139,11 +195,13 @@ class CalculatorViewModel(
                 newIsNewCalc = false
             }
 
-            val live = computeLiveResult(newExpr, state.angleUnit)
+            val live = computeLiveEvaluation(newExpr, state.angleUnit)
             state.copy(
                 expression = newExpr,
                 displayValue = newDisplay,
-                liveResultPreview = live,
+                liveResultPreview = live.preview,
+                livePreviewError = live.error,
+                livePreviewErrorDetail = live.errorDetail,
                 isNewCalculation = newIsNewCalc,
                 hasError = false,
                 errorMessage = null
@@ -159,6 +217,8 @@ class CalculatorViewModel(
                     expression = newExpr,
                     displayValue = newExpr,
                     liveResultPreview = null,
+                    livePreviewError = null,
+                    livePreviewErrorDetail = null,
                     isNewCalculation = false,
                     hasError = false,
                     errorMessage = null
@@ -177,11 +237,13 @@ class CalculatorViewModel(
                         state.expression + "."
                     }
                     val newDisplay = getCurrentNumberSegment(newExpr)
-                    val live = computeLiveResult(newExpr, state.angleUnit)
+                    val live = computeLiveEvaluation(newExpr, state.angleUnit)
                     state.copy(
                         expression = newExpr,
                         displayValue = newDisplay,
-                        liveResultPreview = live
+                        liveResultPreview = live.preview,
+                        livePreviewError = live.error,
+                        livePreviewErrorDetail = live.errorDetail
                     )
                 } else {
                     state
@@ -221,9 +283,12 @@ class CalculatorViewModel(
                 "$expr $opSymbol "
             }
 
+            val live = computeLiveEvaluation(newExpr, state.angleUnit)
             state.copy(
                 expression = newExpr,
-                liveResultPreview = computeLiveResult(newExpr, state.angleUnit),
+                liveResultPreview = live.preview,
+                livePreviewError = live.error,
+                livePreviewErrorDetail = live.errorDetail,
                 isNewCalculation = false,
                 hasError = false,
                 errorMessage = null
@@ -235,11 +300,13 @@ class CalculatorViewModel(
         _uiState.update { state ->
             if (state.hasError || state.expression.isEmpty()) return@update state
             val newExpr = state.expression + "%"
-            val live = computeLiveResult(newExpr, state.angleUnit)
+            val live = computeLiveEvaluation(newExpr, state.angleUnit)
             state.copy(
                 expression = newExpr,
-                liveResultPreview = live,
-                displayValue = live ?: state.displayValue
+                liveResultPreview = live.preview,
+                livePreviewError = live.error,
+                livePreviewErrorDetail = live.errorDetail,
+                displayValue = live.preview ?: state.displayValue
             )
         }
     }
@@ -252,11 +319,13 @@ class CalculatorViewModel(
                 val v = state.displayValue
                 if (v == "0") return@update state
                 val toggled = if (v.startsWith("-")) v.removePrefix("-") else "-$v"
-                val live = computeLiveResult(toggled, state.angleUnit)
+                val live = computeLiveEvaluation(toggled, state.angleUnit)
                 state.copy(
                     displayValue = toggled,
                     expression = toggled,
-                    liveResultPreview = live,
+                    liveResultPreview = live.preview,
+                    livePreviewError = live.error,
+                    livePreviewErrorDetail = live.errorDetail,
                     isNewCalculation = false
                 )
             } else {
@@ -284,11 +353,13 @@ class CalculatorViewModel(
                         }
                     }
                 }
-                val live = computeLiveResult(newExpr, state.angleUnit)
+                val live = computeLiveEvaluation(newExpr, state.angleUnit)
                 state.copy(
                     expression = newExpr,
                     displayValue = getCurrentNumberSegment(newExpr),
-                    liveResultPreview = live
+                    liveResultPreview = live.preview,
+                    livePreviewError = live.error,
+                    livePreviewErrorDetail = live.errorDetail
                 )
             }
         }
@@ -302,11 +373,13 @@ class CalculatorViewModel(
             } else {
                 state.expression + paren
             }
-            val live = computeLiveResult(newExpr, state.angleUnit)
+            val live = computeLiveEvaluation(newExpr, state.angleUnit)
             state.copy(
                 expression = newExpr,
-                displayValue = if (open) paren else (live ?: state.displayValue),
-                liveResultPreview = live,
+                displayValue = if (open) paren else (live.preview ?: state.displayValue),
+                liveResultPreview = live.preview,
+                livePreviewError = live.error,
+                livePreviewErrorDetail = live.errorDetail,
                 isNewCalculation = false,
                 hasError = false,
                 errorMessage = null
@@ -346,11 +419,13 @@ class CalculatorViewModel(
                 else -> state.expression + toAppend
             }
 
-            val live = computeLiveResult(newExpr, state.angleUnit)
+            val live = computeLiveEvaluation(newExpr, state.angleUnit)
             state.copy(
                 expression = newExpr,
                 displayValue = getCurrentNumberSegment(newExpr),
-                liveResultPreview = live,
+                liveResultPreview = live.preview,
+                livePreviewError = live.error,
+                livePreviewErrorDetail = live.errorDetail,
                 isNewCalculation = false,
                 hasError = false,
                 errorMessage = null
@@ -365,11 +440,13 @@ class CalculatorViewModel(
             } else {
                 state.expression + constant
             }
-            val live = computeLiveResult(newExpr, state.angleUnit)
+            val live = computeLiveEvaluation(newExpr, state.angleUnit)
             state.copy(
                 expression = newExpr,
                 displayValue = constant,
-                liveResultPreview = live,
+                liveResultPreview = live.preview,
+                livePreviewError = live.error,
+                livePreviewErrorDetail = live.errorDetail,
                 isNewCalculation = false,
                 hasError = false,
                 errorMessage = null
@@ -387,8 +464,10 @@ class CalculatorViewModel(
                 state.copy(
                     hasError = true,
                     errorMessage = result.errorMessage ?: "Error",
-                    displayValue = "Error",
+                    displayValue = result.formatted.ifBlank { "Error" },
                     liveResultPreview = null,
+                    livePreviewError = null,
+                    livePreviewErrorDetail = null,
                     errorEventId = state.errorEventId + 1L
                 )
             } else {
@@ -402,6 +481,8 @@ class CalculatorViewModel(
                     expression = exprToEval,
                     displayValue = result.formatted,
                     liveResultPreview = null,
+                    livePreviewError = null,
+                    livePreviewErrorDetail = null,
                     isNewCalculation = true,
                     hasError = false,
                     errorMessage = null,
@@ -417,6 +498,8 @@ class CalculatorViewModel(
                 displayValue = "0",
                 expression = "",
                 liveResultPreview = null,
+                livePreviewError = null,
+                livePreviewErrorDetail = null,
                 isNewCalculation = true,
                 hasError = false,
                 errorMessage = null
@@ -431,6 +514,8 @@ class CalculatorViewModel(
                     displayValue = "0",
                     expression = "",
                     liveResultPreview = null,
+                    livePreviewError = null,
+                    livePreviewErrorDetail = null,
                     isNewCalculation = true,
                     hasError = false,
                     errorMessage = null
@@ -448,12 +533,14 @@ class CalculatorViewModel(
             }
 
             val newDisplay = if (expr.isEmpty()) "0" else getCurrentNumberSegment(expr)
-            val live = if (expr.isEmpty()) null else computeLiveResult(expr, state.angleUnit)
+            val live = if (expr.isEmpty()) LiveEvaluation() else computeLiveEvaluation(expr, state.angleUnit)
 
             state.copy(
                 expression = expr,
                 displayValue = newDisplay,
-                liveResultPreview = live,
+                liveResultPreview = live.preview,
+                livePreviewError = live.error,
+                livePreviewErrorDetail = live.errorDetail,
                 isNewCalculation = expr.isEmpty()
             )
         }
@@ -483,13 +570,15 @@ class CalculatorViewModel(
         val nextUnit = if (_uiState.value.angleUnit == AngleUnit.DEG) AngleUnit.RAD else AngleUnit.DEG
         _uiState.update { state ->
             val live = if (state.expression.isNotEmpty() && !state.isNewCalculation) {
-                computeLiveResult(state.expression, nextUnit)
+                computeLiveEvaluation(state.expression, nextUnit)
             } else {
-                null
+                LiveEvaluation()
             }
             state.copy(
                 angleUnit = nextUnit,
-                liveResultPreview = live
+                liveResultPreview = live.preview,
+                livePreviewError = live.error,
+                livePreviewErrorDetail = live.errorDetail
             )
         }
         preferencesRepository?.let { repo ->
@@ -523,6 +612,8 @@ class CalculatorViewModel(
                 expression = entity.expression,
                 displayValue = entity.result,
                 liveResultPreview = null,
+                livePreviewError = null,
+                livePreviewErrorDetail = null,
                 isNewCalculation = true,
                 hasError = false,
                 errorMessage = null
@@ -536,6 +627,8 @@ class CalculatorViewModel(
                 expression = entity.expression,
                 displayValue = entity.result,
                 liveResultPreview = null,
+                livePreviewError = null,
+                livePreviewErrorDetail = null,
                 isNewCalculation = true,
                 hasError = false,
                 errorMessage = null
@@ -581,13 +674,41 @@ class CalculatorViewModel(
         return t.endsWith("+") || t.endsWith("-") || t.endsWith("×") || t.endsWith("÷") || t.endsWith("^")
     }
 
-    private fun computeLiveResult(expr: String, angleUnit: AngleUnit): String? {
-        if (expr.isEmpty()) return null
-        val hasOp = expr.any { it == '+' || it == '-' || it == '×' || it == '÷' || it == '^' || it == '%' || it == '!' || it == '√' || it.isLetter() }
-        if (!hasOp) return null
+    private data class LiveEvaluation(
+        val preview: String? = null,
+        val error: String? = null,
+        val errorDetail: String? = null
+    )
 
-        val res = MathEngine.evaluate(expr, angleUnit)
-        return if (!res.isError) res.formatted else null
+    private fun computeLiveEvaluation(expr: String, angleUnit: AngleUnit): LiveEvaluation {
+        val trimmed = expr.trim()
+        if (trimmed.isEmpty()) return LiveEvaluation()
+
+        val lastChar = trimmed.last()
+        if (lastChar == '+' || lastChar == '-' || lastChar == '×' || lastChar == '÷' || lastChar == '^' || lastChar == '(') {
+            return LiveEvaluation()
+        }
+
+        if (!CalculatorUiState.hasExpressionOperatorOrFunction(trimmed)) {
+            return LiveEvaluation()
+        }
+
+        val res = MathEngine.evaluate(trimmed, angleUnit)
+        return if (!res.isError) {
+            LiveEvaluation(preview = res.formatted)
+        } else if (
+            res.formatted == "Undefined" ||
+            res.formatted == "Domain error" ||
+            res.errorMessage == "Result overflow"
+        ) {
+            LiveEvaluation(
+                preview = null,
+                error = res.formatted,
+                errorDetail = res.errorMessage
+            )
+        } else {
+            LiveEvaluation()
+        }
     }
 
     companion object {

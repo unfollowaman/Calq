@@ -111,7 +111,8 @@ class MathEngineTest {
     fun testDivisionByZero() {
         val res = MathEngine.evaluate("5 ÷ 0")
         assertTrue(res.isError)
-        assertEquals("Error", res.formatted)
+        assertEquals("Undefined", res.formatted)
+        assertEquals("Not defined in real arithmetic", res.errorMessage)
     }
 
     @Test

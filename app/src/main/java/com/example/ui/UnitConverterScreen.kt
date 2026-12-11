@@ -25,6 +25,7 @@ import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -58,14 +59,18 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -102,6 +107,24 @@ fun UnitConverterScreen(
     val tactile = LocalTactileFeedback.current
     val view = LocalView.current
     val reducedMotion = rememberReducedMotion()
+    val inputFocusRequester = remember { FocusRequester() }
+    var inputFieldValue by remember {
+        mutableStateOf(
+            TextFieldValue(
+                text = uiState.inputText,
+                selection = TextRange(uiState.inputText.length)
+            )
+        )
+    }
+
+    // Keep TextFieldValue text synchronized with ViewModel state without clobbering explicit cursor placement
+    if (inputFieldValue.text != uiState.inputText) {
+        val clampedCursor = inputFieldValue.selection.end.coerceIn(0, uiState.inputText.length)
+        inputFieldValue = TextFieldValue(
+            text = uiState.inputText,
+            selection = TextRange(clampedCursor)
+        )
+    }
 
     var lastHandledErrorEventId by rememberSaveable { mutableLongStateOf(uiState.errorEventId) }
     var lastErrorMessage by remember { mutableStateOf(uiState.errorMessage.orEmpty()) }
@@ -162,6 +185,7 @@ fun UnitConverterScreen(
             .background(colors.background)
             .statusBarsPadding()
             .navigationBarsPadding()
+            .imePadding()
             .testTag("unit_converter_screen")
     ) {
         CalqSectionTopBar(
@@ -231,8 +255,17 @@ fun UnitConverterScreen(
                         }
 
                         OutlinedTextField(
-                            value = uiState.inputText,
-                            onValueChange = { viewModel.onInputChanged(it) },
+                            value = inputFieldValue,
+                            onValueChange = { updated ->
+                                val normalized = updated.text.trim().replace('−', '-')
+                                val clampedStart = updated.selection.start.coerceIn(0, normalized.length)
+                                val clampedEnd = updated.selection.end.coerceIn(0, normalized.length)
+                                inputFieldValue = updated.copy(
+                                    text = normalized,
+                                    selection = TextRange(clampedStart, clampedEnd)
+                                )
+                                viewModel.onInputChanged(normalized)
+                            },
                             placeholder = {
                                 Text(
                                     text = "Enter value",
@@ -253,7 +286,21 @@ fun UnitConverterScreen(
                                 Row(verticalAlignment = Alignment.CenterVertically) {
                                     if (uiState.selectedCategory == ConversionCategory.TEMPERATURE) {
                                         TextButton(
-                                            onClick = { viewModel.toggleSign() },
+                                            onClick = {
+                                                val previous = inputFieldValue
+                                                viewModel.toggleSign()
+                                                val nextText = viewModel.uiState.value.inputText
+                                                inputFieldValue = computeSignToggleTextFieldValue(
+                                                    previous = previous,
+                                                    nextText = nextText
+                                                )
+                                                tactile?.performHaptic(view, HapticType.TICK)
+                                                try {
+                                                    inputFocusRequester.requestFocus()
+                                                } catch (_: Exception) {
+                                                    // Focus requester not yet attached
+                                                }
+                                            },
                                             modifier = Modifier
                                                 .defaultMinSize(minWidth = CalqSpacing.touchTarget, minHeight = CalqSpacing.touchTarget)
                                                 .testTag("converter_toggle_sign_button")
@@ -267,7 +314,10 @@ fun UnitConverterScreen(
                                     }
                                     if (uiState.inputText.isNotEmpty()) {
                                         TextButton(
-                                            onClick = { viewModel.clearInput() },
+                                            onClick = {
+                                                viewModel.clearInput()
+                                                inputFieldValue = TextFieldValue(text = "", selection = TextRange(0))
+                                            },
                                             modifier = Modifier
                                                 .defaultMinSize(minWidth = CalqSpacing.touchTarget, minHeight = CalqSpacing.touchTarget)
                                                 .testTag("converter_clear_button")
@@ -283,6 +333,7 @@ fun UnitConverterScreen(
                             },
                             modifier = Modifier
                                 .fillMaxWidth()
+                                .focusRequester(inputFocusRequester)
                                 .testTag("converter_input_field")
                         )
 
@@ -516,4 +567,29 @@ private fun UnitDropdownSelector(
             }
         }
     }
+}
+
+/**
+ * Computes deterministic cursor placement after tapping the Temperature +/− toggle:
+ * - When inserting a leading minus sign (`"" -> "-"`, `"25" -> "-25"`), immediately positions
+ *   the cursor right after the minus sign (`TextRange(1)`, e.g. `-|` or `-|25`) so digits can
+ *   be typed immediately without ever landing before the sign.
+ * - When removing a leading minus sign (`"-" -> ""`, `"-25" -> "25"`), shifts cursor cleanly
+ *   back within bounds (`(prevEnd - 1).coerceIn(0, nextText.length)`).
+ */
+internal fun computeSignToggleTextFieldValue(
+    previous: TextFieldValue,
+    nextText: String
+): TextFieldValue {
+    val addedMinus = nextText.startsWith("-") && !previous.text.startsWith("-")
+    val removedMinus = !nextText.startsWith("-") && previous.text.startsWith("-")
+    val cursorIndex = when {
+        addedMinus -> 1.coerceAtMost(nextText.length)
+        removedMinus -> (previous.selection.end - 1).coerceIn(0, nextText.length)
+        else -> nextText.length
+    }
+    return TextFieldValue(
+        text = nextText,
+        selection = TextRange(cursorIndex)
+    )
 }

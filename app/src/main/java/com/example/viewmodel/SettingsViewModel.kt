@@ -3,6 +3,7 @@ package com.example.viewmodel
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.data.preferences.AccentColorPreset
+import com.example.data.preferences.AppThemeMode
 import com.example.data.preferences.PreferencesRepository
 import com.example.data.preferences.UserPreferences
 import com.example.math.AngleUnit
@@ -22,6 +23,10 @@ class SettingsViewModel(
             started = SharingStarted.WhileSubscribed(5_000),
             initialValue = UserPreferences()
         )
+
+    fun setThemeMode(mode: AppThemeMode) {
+        viewModelScope.launch { preferencesRepository.setThemeMode(mode) }
+    }
 
     fun setDarkTheme(enabled: Boolean) {
         viewModelScope.launch { preferencesRepository.setDarkTheme(enabled) }

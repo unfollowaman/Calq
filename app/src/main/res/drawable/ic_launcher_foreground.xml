@@ -1,77 +1,18 @@
 <?xml version="1.0" encoding="utf-8"?>
-<vector xmlns:android="http://schemas.android.com/apk/res/android"
-    android:width="108dp"
-    android:height="108dp"
-    android:viewportWidth="108"
-    android:viewportHeight="108">
-    <!-- Calculator Outer Shell (Matte Charcoal) -->
-    <path
-        android:fillColor="#1E2022"
-        android:pathData="M35,21 h38 c4.4,0 8,3.6 8,8 v50 c0,4.4 -3.6,8 -8,8 h-38 c-4.4,0 -8,-3.6 -8,-8 v-50 c0,-4.4 3.6,-8 8,-8 z" />
-    
-    <!-- Display Screen -->
-    <path
-        android:fillColor="#2D3033"
-        android:pathData="M32,27 h44 c2.2,0 4,1.8 4,4 v14 c0,2.2 -1.8,4 -4,4 h-44 c-2.2,0 -4,-1.8 -4,-4 v-14 c0,-2.2 1.8,-4 4,-4 z" />
-    
-    <!-- Screen Display Digits (75) -->
-    <path
-        android:fillColor="#E5DCCF"
-        android:pathData="M64,32 h8 v2 h-6 v6 h4 v-3 h2 v5 h-8 z M54,32 h8 v2 h-6 v3 h5 v5 h-7 v-2 h5 v-1 h-5 z" />
-
-    <!-- Utility Keys Row 1: AC, +/-, %, / -->
-    <path
-        android:fillColor="#7E8287"
-        android:pathData="M32,52 h7 c1,0 2,1 2,2 v4 c0,1 -1,2 -2,2 h-7 c-1,0 -2,-1 -2,-2 v-4 c0,-1 1,-2 2,-2 z" />
-    <path
-        android:fillColor="#7E8287"
-        android:pathData="M43,52 h7 c1,0 2,1 2,2 v4 c0,1 -1,2 -2,2 h-7 c-1,0 -2,-1 -2,-2 v-4 c0,-1 1,-2 2,-2 z" />
-    <path
-        android:fillColor="#7E8287"
-        android:pathData="M54,52 h7 c1,0 2,1 2,2 v4 c0,1 -1,2 -2,2 h-7 c-1,0 -2,-1 -2,-2 v-4 c0,-1 1,-2 2,-2 z" />
-    <path
-        android:fillColor="#6B8EAA"
-        android:pathData="M65,52 h11 c1,0 2,1 2,2 v4 c0,1 -1,2 -2,2 h-11 c-1,0 -2,-1 -2,-2 v-4 c0,-1 1,-2 2,-2 z" />
-
-    <!-- Number Row 2: 7, 8, 9, * -->
-    <path
-        android:fillColor="#E75A4D"
-        android:pathData="M32,60 h7 c1,0 2,1 2,2 v4 c0,1 -1,2 -2,2 h-7 c-1,0 -2,-1 -2,-2 v-4 c0,-1 1,-2 2,-2 z" />
-    <path
-        android:fillColor="#E75A4D"
-        android:pathData="M43,60 h7 c1,0 2,1 2,2 v4 c0,1 -1,2 -2,2 h-7 c-1,0 -2,-1 -2,-2 v-4 c0,-1 1,-2 2,-2 z" />
-    <path
-        android:fillColor="#E75A4D"
-        android:pathData="M54,60 h7 c1,0 2,1 2,2 v4 c0,1 -1,2 -2,2 h-7 c-1,0 -2,-1 -2,-2 v-4 c0,-1 1,-2 2,-2 z" />
-    <path
-        android:fillColor="#6B8EAA"
-        android:pathData="M65,60 h11 c1,0 2,1 2,2 v4 c0,1 -1,2 -2,2 h-11 c-1,0 -2,-1 -2,-2 v-4 c0,-1 1,-2 2,-2 z" />
-
-    <!-- Number Row 3: 4, 5, 6, - -->
-    <path
-        android:fillColor="#E75A4D"
-        android:pathData="M32,68 h7 c1,0 2,1 2,2 v4 c0,1 -1,2 -2,2 h-7 c-1,0 -2,-1 -2,-2 v-4 c0,-1 1,-2 2,-2 z" />
-    <path
-        android:fillColor="#E75A4D"
-        android:pathData="M43,68 h7 c1,0 2,1 2,2 v4 c0,1 -1,2 -2,2 h-7 c-1,0 -2,-1 -2,-2 v-4 c0,-1 1,-2 2,-2 z" />
-    <path
-        android:fillColor="#E75A4D"
-        android:pathData="M54,68 h7 c1,0 2,1 2,2 v4 c0,1 -1,2 -2,2 h-7 c-1,0 -2,-1 -2,-2 v-4 c0,-1 1,-2 2,-2 z" />
-    <path
-        android:fillColor="#6B8EAA"
-        android:pathData="M65,68 h11 c1,0 2,1 2,2 v4 c0,1 -1,2 -2,2 h-11 c-1,0 -2,-1 -2,-2 v-4 c0,-1 1,-2 2,-2 z" />
-
-    <!-- Number Row 4: 1, 2, 3, + -->
-    <path
-        android:fillColor="#E75A4D"
-        android:pathData="M32,76 h7 c1,0 2,1 2,2 v4 c0,1 -1,2 -2,2 h-7 c-1,0 -2,-1 -2,-2 v-4 c0,-1 1,-2 2,-2 z" />
-    <path
-        android:fillColor="#E75A4D"
-        android:pathData="M43,76 h7 c1,0 2,1 2,2 v4 c0,1 -1,2 -2,2 h-7 c-1,0 -2,-1 -2,-2 v-4 c0,-1 1,-2 2,-2 z" />
-    <path
-        android:fillColor="#E75A4D"
-        android:pathData="M54,76 h7 c1,0 2,1 2,2 v4 c0,1 -1,2 -2,2 h-7 c-1,0 -2,-1 -2,-2 v-4 c0,-1 1,-2 2,-2 z" />
-    <path
-        android:fillColor="#6B8EAA"
-        android:pathData="M65,76 h11 c1,0 2,1 2,2 v4 c0,1 -1,2 -2,2 h-11 c-1,0 -2,-1 -2,-2 v-4 c0,-1 1,-2 2,-2 z" />
-</vector>
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- Explicit 108dp adaptive canvas bounds prevent scaling collapse across Android versions -->
+    <item>
+        <shape android:shape="rectangle">
+            <size
+                android:width="108dp"
+                android:height="108dp" />
+            <solid android:color="@android:color/transparent" />
+        </shape>
+    </item>
+    <!-- 60dp centered master logo keeps all 4 rounded corners strictly within the 66dp circular safe zone (max radius 32.88dp < 33dp) -->
+    <item
+        android:width="60dp"
+        android:height="60dp"
+        android:drawable="@drawable/calq_logo"
+        android:gravity="center" />
+</layer-list>

@@ -56,17 +56,12 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import com.example.audio.HapticType
 import com.example.audio.LocalTactileFeedback
@@ -77,34 +72,7 @@ import com.example.ui.theme.CalqMotion
 import com.example.ui.theme.CalqShapes
 import com.example.ui.theme.CalqSpacing
 import com.example.ui.theme.LocalCalqColors
-import com.example.ui.theme.MulishFontFamily
 import com.example.ui.theme.rememberReducedMotion
-
-/**
- * Signature CALQ brand wordmark ("CAL" in onSurface + "Q" in Stitch accent).
- */
-@Composable
-fun CalqWordmark(
-    fontSize: TextUnit = 20.sp,
-    modifier: Modifier = Modifier
-) {
-    val colors = LocalCalqColors.current
-    Text(
-        text = buildAnnotatedString {
-            withStyle(SpanStyle(color = colors.onSurface)) {
-                append("CAL")
-            }
-            withStyle(SpanStyle(color = colors.accent)) {
-                append("Q")
-            }
-        },
-        fontFamily = MulishFontFamily,
-        fontWeight = FontWeight.SemiBold,
-        fontSize = fontSize,
-        letterSpacing = (-0.5).sp,
-        modifier = modifier
-    )
-}
 
 /**
  * Stitch architectural top bar used across all secondary CALQ screens.

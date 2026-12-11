@@ -12,8 +12,10 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.animateScrollBy
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -26,6 +28,7 @@ import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -34,6 +37,8 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.SwapVert
@@ -55,6 +60,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
@@ -64,6 +70,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
@@ -76,6 +83,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.launch
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.audio.HapticType
 import com.example.audio.LocalTactileFeedback
@@ -105,7 +113,7 @@ private sealed interface FocusedMatrixField {
 
 private const val KEY_RESULT_CARD = "matrix_result_card"
 
-@OptIn(ExperimentalLayoutApi::class)
+@OptIn(ExperimentalLayoutApi::class, ExperimentalFoundationApi::class)
 @Composable
 fun MatrixScreen(
     viewModel: MatrixViewModel,
@@ -118,9 +126,11 @@ fun MatrixScreen(
     val colors = LocalCalqColors.current
     val tactile = LocalTactileFeedback.current
     val view = LocalView.current
+    val density = LocalDensity.current
     val focusManager = LocalFocusManager.current
     val reducedMotion = rememberReducedMotion()
     val listState = rememberLazyListState()
+    val coroutineScope = rememberCoroutineScope()
     val op = uiState.selectedOperation
 
     var focusedField by remember { mutableStateOf<FocusedMatrixField?>(null) }
@@ -131,7 +141,7 @@ fun MatrixScreen(
         label = "matrixSwapRotation"
     )
 
-    // Event-gated result reveal & haptic feedback (does not re-fire on rotation or recomposition)
+    // Event-gated smooth result reveal & haptic feedback (does not re-fire on rotation or recomposition)
     var lastHandledComputeEventId by rememberSaveable { mutableLongStateOf(uiState.computeEventId) }
     LaunchedEffect(uiState.computeEventId) {
         val currentResult = uiState.result
@@ -142,18 +152,74 @@ fun MatrixScreen(
 
             // Wait for the newly emitted result card to be measured in LazyColumn
             withFrameNanos { }
+            withFrameNanos { }
             val layoutInfo = listState.layoutInfo
+            val bottomComfortPx = with(density) { 20.dp.toPx() }
+            val resultIndex = (layoutInfo.totalItemsCount - 2).coerceAtLeast(0)
             val visibleResult = layoutInfo.visibleItemsInfo.firstOrNull { it.key == KEY_RESULT_CARD }
             val isFullyVisible = visibleResult != null &&
                 visibleResult.offset >= 0 &&
-                (visibleResult.offset + visibleResult.size) <= layoutInfo.viewportEndOffset
+                (visibleResult.offset + visibleResult.size) <= (layoutInfo.viewportEndOffset - bottomComfortPx / 2f)
 
             if (!isFullyVisible && layoutInfo.totalItemsCount >= 2) {
-                val targetIndex = (layoutInfo.totalItemsCount - 2).coerceAtLeast(0)
                 if (reducedMotion) {
-                    listState.scrollToItem(targetIndex)
+                    listState.scrollToItem(resultIndex)
                 } else {
-                    listState.animateScrollToItem(targetIndex)
+                    val viewportHeightPx = (layoutInfo.viewportEndOffset - layoutInfo.viewportStartOffset)
+                        .coerceAtLeast(1)
+                        .toFloat()
+                    if (visibleResult != null) {
+                        val deltaPx = (visibleResult.offset + visibleResult.size + bottomComfortPx) -
+                            layoutInfo.viewportEndOffset
+                        if (deltaPx > 1f) {
+                            val durationMs = computeResultScrollDurationMs(deltaPx, viewportHeightPx)
+                            listState.animateScrollBy(
+                                value = deltaPx,
+                                animationSpec = tween(
+                                    durationMillis = durationMs,
+                                    easing = FastOutSlowInEasing
+                                )
+                            )
+                        }
+                    } else {
+                        // Result card is below the current viewport: glide smoothly down then align cleanly
+                        val lastVisibleIndex = layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0
+                        val remainingItems = (resultIndex - lastVisibleIndex).coerceAtLeast(1)
+                        val avgItemSizePx = layoutInfo.visibleItemsInfo
+                            .map { it.size }
+                            .average()
+                            .takeIf { !it.isNaN() && it > 0.0 }
+                            ?.toFloat()
+                            ?: (viewportHeightPx * 0.45f)
+                        val estimatedDeltaPx = (remainingItems * avgItemSizePx + viewportHeightPx * 0.35f)
+                            .coerceAtLeast(viewportHeightPx * 0.4f)
+                        val durationMs = computeResultScrollDurationMs(estimatedDeltaPx, viewportHeightPx)
+
+                        listState.animateScrollBy(
+                            value = estimatedDeltaPx,
+                            animationSpec = tween(
+                                durationMillis = durationMs,
+                                easing = FastOutSlowInEasing
+                            )
+                        )
+
+                        // Final precision alignment if the tall result card's bottom still sits below viewport
+                        withFrameNanos { }
+                        val updatedLayout = listState.layoutInfo
+                        val updatedResult = updatedLayout.visibleItemsInfo.firstOrNull { it.key == KEY_RESULT_CARD }
+                        if (updatedResult != null) {
+                            val residualPx = (updatedResult.offset + updatedResult.size + bottomComfortPx) -
+                                updatedLayout.viewportEndOffset
+                            if (residualPx > 2f) {
+                                listState.animateScrollBy(
+                                    value = residualPx,
+                                    animationSpec = tween(durationMillis = 160, easing = FastOutSlowInEasing)
+                                )
+                            }
+                        } else {
+                            listState.scrollToItem(resultIndex)
+                        }
+                    }
                 }
             }
         }
@@ -198,6 +264,7 @@ fun MatrixScreen(
             .background(colors.background)
             .statusBarsPadding()
             .navigationBarsPadding()
+            .imePadding()
             .testTag("matrix_screen")
     ) {
         CalqSectionTopBar(
@@ -213,8 +280,14 @@ fun MatrixScreen(
                 .fillMaxWidth()
                 .weight(1f)
                 .widthIn(max = 600.dp)
-                .align(Alignment.CenterHorizontally),
-            contentPadding = PaddingValues(horizontal = CalqSpacing.pageMargin, vertical = 14.dp),
+                .align(Alignment.CenterHorizontally)
+                .testTag("matrix_scroll_list"),
+            contentPadding = PaddingValues(
+                start = CalqSpacing.pageMargin,
+                end = CalqSpacing.pageMargin,
+                top = 14.dp,
+                bottom = 24.dp
+            ),
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
             // Quick Square Preset Row (2x2, 3x3, 4x4) matching Stitch header controls
@@ -323,9 +396,11 @@ fun MatrixScreen(
                             .fillMaxWidth()
                             .animateItem()
                     ) {
+                        val scalarBringIntoView = remember { BringIntoViewRequester() }
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
+                                .bringIntoViewRequester(scalarBringIntoView)
                                 .padding(14.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(12.dp)
@@ -351,6 +426,10 @@ fun MatrixScreen(
                                     .onFocusChanged { focusState ->
                                         if (focusState.isFocused) {
                                             focusedField = FocusedMatrixField.Scalar
+                                            coroutineScope.launch {
+                                                delay(120)
+                                                scalarBringIntoView.bringIntoView()
+                                            }
                                         } else if (focusedField == FocusedMatrixField.Scalar) {
                                             focusedField = null
                                         }
@@ -442,7 +521,11 @@ fun MatrixScreen(
             item(key = "compute_btn") {
                 CalqPrimaryButton(
                     text = "Compute  ${op.symbol}",
-                    onClick = { viewModel.compute() },
+                    onClick = {
+                        focusManager.clearFocus()
+                        focusedField = null
+                        viewModel.compute()
+                    },
                     testTag = "matrix_compute_button",
                     modifier = Modifier
                         .fillMaxWidth()
@@ -469,6 +552,7 @@ fun MatrixScreen(
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun MatrixEditorCard(
     title: String,
@@ -560,6 +644,7 @@ private fun MatrixEditorCard(
             }
 
             // Matrix Input Grid (KeyboardType.Text supports negative signs across keyboards)
+            val cellScope = rememberCoroutineScope()
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 for (r in 0 until state.rows) {
                     Row(
@@ -567,6 +652,7 @@ private fun MatrixEditorCard(
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         for (c in 0 until state.cols) {
+                            val cellBringIntoView = remember(tagPrefix, r, c) { BringIntoViewRequester() }
                             OutlinedTextField(
                                 value = state.cells[r][c],
                                 onValueChange = { onCellChange(r, c, it) },
@@ -580,8 +666,15 @@ private fun MatrixEditorCard(
                                 colors = calqScreenTextFieldColors(),
                                 modifier = Modifier
                                     .weight(1f)
+                                    .bringIntoViewRequester(cellBringIntoView)
                                     .onFocusChanged { focusState ->
                                         onCellFocusChanged(r, c, focusState.isFocused)
+                                        if (focusState.isFocused) {
+                                            cellScope.launch {
+                                                delay(120)
+                                                cellBringIntoView.bringIntoView()
+                                            }
+                                        }
                                     }
                                     .testTag("${tagPrefix}_cell_${r}_${c}")
                             )
@@ -591,6 +684,16 @@ private fun MatrixEditorCard(
             }
         }
     }
+}
+
+/**
+ * Computes a calm, distance-adaptive auto-scroll duration in the 450–600ms range
+ * so revealing the Matrix Result Card feels deliberate and readable without jumping or lagging.
+ */
+internal fun computeResultScrollDurationMs(distancePx: Float, viewportHeightPx: Float): Int {
+    val safeViewport = viewportHeightPx.coerceAtLeast(1f)
+    val normalized = (distancePx / safeViewport).coerceIn(0f, 1.5f) / 1.5f
+    return (450 + (normalized * 150f).toInt()).coerceIn(450, 600)
 }
 
 @Composable

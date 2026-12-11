@@ -33,12 +33,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.example.BuildConfig
 import com.example.ui.components.CalqDialog
+import com.example.ui.components.CalqLogo
+import com.example.ui.components.CalqLogoSizes
 import com.example.ui.components.CalqPrimaryButton
 import com.example.ui.components.CalqSectionTopBar
-import com.example.ui.components.CalqWordmark
 import com.example.ui.components.LateStudentRunnerGame
 import com.example.ui.theme.CalqMonoTypography
 import com.example.ui.theme.CalqSpacing
@@ -88,7 +88,11 @@ fun AboutScreen(
                             .padding(bottom = 20.dp),
                         verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        CalqWordmark(fontSize = 32.sp)
+                        CalqLogo(
+                            size = CalqLogoSizes.About,
+                            contentDescription = "CALQ",
+                            modifier = Modifier.testTag("about_brand_logo")
+                        )
                         Text(
                             text = "A scientific and educational calculator for Android, built for mathematical clarity across arithmetic, trigonometry, 2D graphing, matrices, unit conversions, and reference formulas.",
                             style = MaterialTheme.typography.bodyLarge,

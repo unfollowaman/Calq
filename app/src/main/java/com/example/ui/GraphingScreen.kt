@@ -46,6 +46,7 @@ import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material.icons.filled.ZoomIn
 import androidx.compose.material.icons.filled.ZoomOut
 import androidx.compose.material.icons.outlined.ErrorOutline
+import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -60,21 +61,25 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -83,6 +88,10 @@ import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.audio.HapticType
@@ -121,8 +130,20 @@ fun GraphingScreen(
     val colors = LocalCalqColors.current
     val tactile = LocalTactileFeedback.current
     val view = LocalView.current
+    val context = LocalContext.current
+    val coroutineScope = rememberCoroutineScope()
     val reducedMotion = rememberReducedMotion()
     val hasActiveCurves = uiState.functions.any { it.isEnabled && it.compiled != null }
+
+    var isExportingShare by remember { mutableStateOf(false) }
+    var shareFeedbackMessage by remember { mutableStateOf<String?>(null) }
+
+    LaunchedEffect(shareFeedbackMessage) {
+        if (shareFeedbackMessage != null) {
+            delay(2600)
+            shareFeedbackMessage = null
+        }
+    }
 
     var lastHandledAddSuccessEventId by rememberSaveable { mutableLongStateOf(uiState.addSuccessEventId) }
     var lastHandledErrorEventId by rememberSaveable { mutableLongStateOf(uiState.errorEventId) }
@@ -159,6 +180,57 @@ fun GraphingScreen(
             onNavigateBack = onNavigateBack,
             strongDivider = true,
             actions = {
+                IconButton(
+                    onClick = {
+                        if (isExportingShare) return@IconButton
+                        if (!hasActiveCurves) {
+                            tactile?.performHaptic(view, HapticType.REJECT)
+                            shareFeedbackMessage = "Show at least one curve to share"
+                            return@IconButton
+                        }
+                        isExportingShare = true
+                        tactile?.performHaptic(view, HapticType.TICK)
+                        val exportPalette = GraphExportPalette.fromCalqColors(colors)
+                        val snapshotFunctions = uiState.functions
+                        val snapshotViewport = uiState.viewport
+                        val snapshotAngle = uiState.angleUnit
+                        coroutineScope.launch {
+                            val result = withContext(Dispatchers.IO) {
+                                GraphPngExporter.exportToCachePng(
+                                    context = context,
+                                    functions = snapshotFunctions,
+                                    viewport = snapshotViewport,
+                                    angleUnit = snapshotAngle,
+                                    palette = exportPalette
+                                )
+                            }
+                            isExportingShare = false
+                            result.onSuccess { pngFile ->
+                                runCatching {
+                                    val shareIntent = GraphPngExporter.createShareIntent(context, pngFile)
+                                    context.startActivity(shareIntent)
+                                }.onFailure {
+                                    shareFeedbackMessage = "Unable to open share sheet"
+                                }
+                            }.onFailure {
+                                tactile?.performHaptic(view, HapticType.REJECT)
+                                shareFeedbackMessage = "Unable to export graph image"
+                            }
+                        }
+                    },
+                    enabled = !isExportingShare,
+                    modifier = Modifier
+                        .size(CalqSpacing.touchTarget)
+                        .testTag("graph_share_button")
+                ) {
+                    Icon(
+                        imageVector = Icons.Outlined.Share,
+                        contentDescription = "Share Graph as PNG",
+                        tint = if (hasActiveCurves && !isExportingShare) colors.onSurface else colors.onSurfaceVariant,
+                        modifier = Modifier.size(21.dp)
+                    )
+                }
+
                 Box(
                     modifier = Modifier
                         .defaultMinSize(minWidth = CalqSpacing.touchTarget, minHeight = CalqSpacing.touchTarget)
@@ -187,12 +259,13 @@ fun GraphingScreen(
             }
         )
 
-        // Full-width Stitch Cartesian Graph Canvas
+        // Full-width Stitch Cartesian Graph Canvas (strictly clipped to its plot rectangle)
         Box(
             modifier = Modifier
                 .fillMaxWidth()
                 .weight(1.05f)
-                .background(if (colors.isDark) colors.surfaceContainerLowest else colors.surfaceContainerLowest)
+                .clipToBounds()
+                .background(colors.surfaceContainerLowest)
                 .testTag("graph_canvas_container")
         ) {
             CartesianGraphCanvas(
@@ -201,7 +274,9 @@ fun GraphingScreen(
                 angleUnit = uiState.angleUnit,
                 onPan = { dx, dy -> viewModel.pan(dx, dy) },
                 onZoomAt = { factor, anchorX, anchorY -> viewModel.zoomAt(factor, anchorX, anchorY) },
-                modifier = Modifier.fillMaxSize()
+                modifier = Modifier
+                    .fillMaxSize()
+                    .clipToBounds()
             )
 
             androidx.compose.animation.AnimatedVisibility(
@@ -219,6 +294,24 @@ fun GraphingScreen(
                         icon = Icons.AutoMirrored.Outlined.ShowChart,
                         title = "No active curves",
                         subtitle = "Enter an expression like sin(x) or x^2 - 2 below to plot on the Cartesian grid."
+                    )
+                }
+            }
+
+            if (shareFeedbackMessage != null) {
+                Surface(
+                    shape = CalqShapes.default,
+                    color = colors.inverseSurface,
+                    modifier = Modifier
+                        .align(Alignment.TopCenter)
+                        .padding(top = 12.dp)
+                        .testTag("graph_share_feedback")
+                ) {
+                    Text(
+                        text = shareFeedbackMessage.orEmpty(),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = colors.inverseOnSurface,
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp)
                     )
                 }
             }
@@ -606,115 +699,118 @@ private fun CartesianGraphCanvas(
         val gridColor = colors.outlineVariant
         val axisColor = colors.outline
 
-        // Vertical grid lines & X ticks
-        val firstX = ceil(xMin / gridStep) * gridStep
-        val axisYScreen = toScreenY(0.0).coerceIn(28f, h - 22f)
-        var gx = firstX
-        var guard = 0
-        while (gx <= xMax && guard < 100) {
-            val sx = toScreenX(gx)
-            drawLine(gridColor, Offset(sx, 0f), Offset(sx, h), strokeWidth = 1f)
-            if (abs(gx) > gridStep * 0.01) {
-                drawContext.canvas.nativeCanvas.drawText(
-                    formatTick(gx, labelFormatter),
-                    sx + 4f,
-                    axisYScreen - 6f,
-                    textPaint
-                )
-            }
-            gx += gridStep
-            guard++
-        }
-
-        // Horizontal grid lines & Y ticks
-        val firstY = ceil(yMin / gridStep) * gridStep
-        val axisXScreen = toScreenX(0.0).coerceIn(8f, w - 54f)
-        var gy = firstY
-        guard = 0
-        while (gy <= yMax && guard < 100) {
-            val sy = toScreenY(gy)
-            drawLine(gridColor, Offset(0f, sy), Offset(w, sy), strokeWidth = 1f)
-            if (abs(gy) > gridStep * 0.01) {
-                drawContext.canvas.nativeCanvas.drawText(
-                    formatTick(gy, labelFormatter),
-                    axisXScreen + 6f,
-                    sy - 4f,
-                    textPaint
-                )
-            }
-            gy += gridStep
-            guard++
-        }
-
-        // Primary Coordinate Axes
-        if (yMin <= 0.0 && yMax >= 0.0) {
-            val sy0 = toScreenY(0.0)
-            drawLine(axisColor, Offset(0f, sy0), Offset(w, sy0), strokeWidth = 2.2f)
-        }
-        if (xMin <= 0.0 && xMax >= 0.0) {
-            val sx0 = toScreenX(0.0)
-            drawLine(axisColor, Offset(sx0, 0f), Offset(sx0, h), strokeWidth = 2.2f)
-        }
-
-        // Plot each enabled function
-        val samples = (w / 2f).toInt().coerceIn(240, 640)
-        val dx = xSpan / samples.toDouble()
-        val yRenderLimit = ySpan * 4.0
-
-        for (fn in functions) {
-            if (!fn.isEnabled) continue
-            val compiled = fn.compiled ?: continue
-            val path = Path()
-            var hasActiveSegment = false
-            var prevMathX = 0.0
-            var prevMathY = 0.0
-
-            for (i in 0..samples) {
-                val x = xMin + i * dx
-                val y = compiled.evaluateAt(x, angleUnit)
-                if (!y.isFinite() || abs(y - viewport.centerY) > yRenderLimit.coerceAtLeast(1e6)) {
-                    hasActiveSegment = false
-                    continue
-                }
-
-                val sx = toScreenX(x)
-                val sy = toScreenY(y)
-                if (!sx.isFinite() || !sy.isFinite()) {
-                    hasActiveSegment = false
-                    continue
-                }
-
-                if (!hasActiveSegment) {
-                    path.moveTo(sx, sy)
-                    hasActiveSegment = true
-                } else if (GraphEvaluator.hasDiscontinuityBetween(
-                        compiled = compiled,
-                        xPrev = prevMathX,
-                        yPrev = prevMathY,
-                        xCurr = x,
-                        yCurr = y,
-                        ySpan = ySpan,
-                        angleUnit = angleUnit
+        // Strictly clip all grid, axis, tick labels, and function curves to the exact plot rectangle
+        clipRect(left = 0f, top = 0f, right = w, bottom = h) {
+            // Vertical grid lines & X ticks
+            val firstX = ceil(xMin / gridStep) * gridStep
+            val axisYScreen = toScreenY(0.0).coerceIn(28f, h - 22f)
+            var gx = firstX
+            var guard = 0
+            while (gx <= xMax && guard < 100) {
+                val sx = toScreenX(gx)
+                drawLine(gridColor, Offset(sx, 0f), Offset(sx, h), strokeWidth = 1f)
+                if (abs(gx) > gridStep * 0.01) {
+                    drawContext.canvas.nativeCanvas.drawText(
+                        formatTick(gx, labelFormatter),
+                        sx + 4f,
+                        axisYScreen - 6f,
+                        textPaint
                     )
-                ) {
-                    path.moveTo(sx, sy)
-                } else {
-                    path.lineTo(sx, sy)
                 }
-                prevMathX = x
-                prevMathY = y
+                gx += gridStep
+                guard++
             }
 
-            drawPath(
-                path = path,
-                color = Color(fn.colorArgb),
-                style = Stroke(width = 4.5f, cap = StrokeCap.Round, join = StrokeJoin.Round)
-            )
+            // Horizontal grid lines & Y ticks
+            val firstY = ceil(yMin / gridStep) * gridStep
+            val axisXScreen = toScreenX(0.0).coerceIn(8f, w - 54f)
+            var gy = firstY
+            guard = 0
+            while (gy <= yMax && guard < 100) {
+                val sy = toScreenY(gy)
+                drawLine(gridColor, Offset(0f, sy), Offset(w, sy), strokeWidth = 1f)
+                if (abs(gy) > gridStep * 0.01) {
+                    drawContext.canvas.nativeCanvas.drawText(
+                        formatTick(gy, labelFormatter),
+                        axisXScreen + 6f,
+                        sy - 4f,
+                        textPaint
+                    )
+                }
+                gy += gridStep
+                guard++
+            }
+
+            // Primary Coordinate Axes
+            if (yMin <= 0.0 && yMax >= 0.0) {
+                val sy0 = toScreenY(0.0)
+                drawLine(axisColor, Offset(0f, sy0), Offset(w, sy0), strokeWidth = 2.2f)
+            }
+            if (xMin <= 0.0 && xMax >= 0.0) {
+                val sx0 = toScreenX(0.0)
+                drawLine(axisColor, Offset(sx0, 0f), Offset(sx0, h), strokeWidth = 2.2f)
+            }
+
+            // Plot each enabled function strictly inside the clipped plot rectangle
+            val samples = (w / 2f).toInt().coerceIn(240, 640)
+            val dx = xSpan / samples.toDouble()
+            val yRenderLimit = ySpan * 4.0
+
+            for (fn in functions) {
+                if (!fn.isEnabled) continue
+                val compiled = fn.compiled ?: continue
+                val path = Path()
+                var hasActiveSegment = false
+                var prevMathX = 0.0
+                var prevMathY = 0.0
+
+                for (i in 0..samples) {
+                    val x = xMin + i * dx
+                    val y = compiled.evaluateAt(x, angleUnit)
+                    if (!y.isFinite() || abs(y - viewport.centerY) > yRenderLimit.coerceAtLeast(1e6)) {
+                        hasActiveSegment = false
+                        continue
+                    }
+
+                    val sx = toScreenX(x)
+                    val sy = toScreenY(y)
+                    if (!sx.isFinite() || !sy.isFinite()) {
+                        hasActiveSegment = false
+                        continue
+                    }
+
+                    if (!hasActiveSegment) {
+                        path.moveTo(sx, sy)
+                        hasActiveSegment = true
+                    } else if (GraphEvaluator.hasDiscontinuityBetween(
+                            compiled = compiled,
+                            xPrev = prevMathX,
+                            yPrev = prevMathY,
+                            xCurr = x,
+                            yCurr = y,
+                            ySpan = ySpan,
+                            angleUnit = angleUnit
+                        )
+                    ) {
+                        path.moveTo(sx, sy)
+                    } else {
+                        path.lineTo(sx, sy)
+                    }
+                    prevMathX = x
+                    prevMathY = y
+                }
+
+                drawPath(
+                    path = path,
+                    color = Color(fn.colorArgb),
+                    style = Stroke(width = 4.5f, cap = StrokeCap.Round, join = StrokeJoin.Round)
+                )
+            }
         }
     }
 }
 
-private fun niceGridStep(rawStep: Double): Double {
+internal fun niceGridStep(rawStep: Double): Double {
     if (rawStep <= 0.0 || !rawStep.isFinite()) return 1.0
     val exponent = floor(log10(rawStep))
     val base = 10.0.pow(exponent)
@@ -728,7 +824,7 @@ private fun niceGridStep(rawStep: Double): Double {
     return niceFraction * base
 }
 
-private fun formatTick(value: Double, formatter: DecimalFormat): String {
+internal fun formatTick(value: Double, formatter: DecimalFormat): String {
     val cleaned = if (abs(value) < 1e-9) 0.0 else value
     return if (abs(cleaned) >= 10000 || (abs(cleaned) > 0 && abs(cleaned) < 0.01)) {
         String.format(java.util.Locale.US, "%.1e", cleaned)
