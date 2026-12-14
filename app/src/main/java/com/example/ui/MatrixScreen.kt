@@ -5,6 +5,8 @@ import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.CubicBezierEasing
+import androidx.compose.animation.core.Easing
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
@@ -15,7 +17,6 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.animateScrollBy
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -24,10 +25,12 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
@@ -35,11 +38,11 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.relocation.BringIntoViewRequester
 import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.SwapVert
 import androidx.compose.material.icons.outlined.Check
@@ -56,19 +59,25 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.layout.positionInParent
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
@@ -83,7 +92,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import kotlinx.coroutines.launch
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.audio.HapticType
 import com.example.audio.LocalTactileFeedback
@@ -104,14 +112,18 @@ import com.example.ui.theme.calqScreenTextFieldColors
 import com.example.ui.theme.rememberReducedMotion
 import com.example.viewmodel.MatrixEditorState
 import com.example.viewmodel.MatrixViewModel
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
+import kotlin.math.abs
+import kotlin.math.roundToInt
 
 private sealed interface FocusedMatrixField {
     data class Cell(val isMatrixA: Boolean, val row: Int, val col: Int) : FocusedMatrixField
     data object Scalar : FocusedMatrixField
 }
-
-private const val KEY_RESULT_CARD = "matrix_result_card"
 
 @OptIn(ExperimentalLayoutApi::class, ExperimentalFoundationApi::class)
 @Composable
@@ -129,11 +141,17 @@ fun MatrixScreen(
     val density = LocalDensity.current
     val focusManager = LocalFocusManager.current
     val reducedMotion = rememberReducedMotion()
-    val listState = rememberLazyListState()
+    val scrollState = rememberScrollState()
     val coroutineScope = rememberCoroutineScope()
     val op = uiState.selectedOperation
 
     var focusedField by remember { mutableStateOf<FocusedMatrixField?>(null) }
+    var bringIntoViewJob by remember { mutableStateOf<Job?>(null) }
+    var viewportHeightPx by remember { mutableIntStateOf(0) }
+    var resultTopPx by remember { mutableFloatStateOf(0f) }
+    var resultBottomPx by remember { mutableFloatStateOf(0f) }
+    val currentImeBottomPx by rememberUpdatedState(WindowInsets.ime.getBottom(density))
+
     var swapCount by remember { mutableIntStateOf(0) }
     val swapRotation by animateFloatAsState(
         targetValue = if (reducedMotion) 0f else swapCount * 180f,
@@ -141,7 +159,26 @@ fun MatrixScreen(
         label = "matrixSwapRotation"
     )
 
-    // Event-gated smooth result reveal & haptic feedback (does not re-fire on rotation or recomposition)
+    // Clear stale measured result bounds whenever the result is cleared
+    LaunchedEffect(uiState.result == null) {
+        if (uiState.result == null) {
+            resultTopPx = 0f
+            resultBottomPx = 0f
+        }
+    }
+
+    fun requestFieldBringIntoView(requester: BringIntoViewRequester) {
+        bringIntoViewJob?.cancel()
+        bringIntoViewJob = coroutineScope.launch {
+            delay(120)
+            requester.bringIntoView()
+        }
+    }
+
+    // Event-gated single continuous result reveal & haptic feedback.
+    // Because MatrixScreen uses a full-measure verticalScroll Column, the exact result card
+    // position and height are known immediately on the next layout frame — zero estimation,
+    // zero two-stage jumps, and cleanly cancelled by rapid Compute taps or user touch scrolls.
     var lastHandledComputeEventId by rememberSaveable { mutableLongStateOf(uiState.computeEventId) }
     LaunchedEffect(uiState.computeEventId) {
         val currentResult = uiState.result
@@ -150,76 +187,48 @@ fun MatrixScreen(
             val haptic = if (currentResult is MatrixResult.Error) HapticType.REJECT else HapticType.CONFIRM
             tactile?.performHaptic(view, haptic)
 
-            // Wait for the newly emitted result card to be measured in LazyColumn
-            withFrameNanos { }
-            withFrameNanos { }
-            val layoutInfo = listState.layoutInfo
-            val bottomComfortPx = with(density) { 20.dp.toPx() }
-            val resultIndex = (layoutInfo.totalItemsCount - 2).coerceAtLeast(0)
-            val visibleResult = layoutInfo.visibleItemsInfo.firstOrNull { it.key == KEY_RESULT_CARD }
-            val isFullyVisible = visibleResult != null &&
-                visibleResult.offset >= 0 &&
-                (visibleResult.offset + visibleResult.size) <= (layoutInfo.viewportEndOffset - bottomComfortPx / 2f)
+            // If the soft keyboard was visible on Compute, allow its collapse animation to finish
+            // before starting the single continuous scroll so viewport height does not shift mid-flight.
+            if (currentImeBottomPx > 0) {
+                withTimeoutOrNull(300L) {
+                    snapshotFlow { currentImeBottomPx }.first { it == 0 }
+                }
+            }
 
-            if (!isFullyVisible && layoutInfo.totalItemsCount >= 2) {
+            // Wait one layout frame so the newly composed result card and scrollState.maxValue settle.
+            withFrameNanos { }
+            if (resultBottomPx <= resultTopPx || viewportHeightPx <= 0) {
+                withFrameNanos { }
+            }
+
+            val topComfortPx = with(density) { 16.dp.toPx() }
+            val bottomComfortPx = with(density) { 24.dp.toPx() }
+            val targetScrollPx = computeMatrixResultTargetScrollPx(
+                currentScrollPx = scrollState.value,
+                maxScrollPx = scrollState.maxValue,
+                viewportHeightPx = viewportHeightPx,
+                resultTopPx = resultTopPx,
+                resultBottomPx = resultBottomPx,
+                topComfortPx = topComfortPx,
+                bottomComfortPx = bottomComfortPx
+            )
+
+            if (targetScrollPx != null) {
                 if (reducedMotion) {
-                    listState.scrollToItem(resultIndex)
+                    scrollState.scrollTo(targetScrollPx)
                 } else {
-                    val viewportHeightPx = (layoutInfo.viewportEndOffset - layoutInfo.viewportStartOffset)
-                        .coerceAtLeast(1)
-                        .toFloat()
-                    if (visibleResult != null) {
-                        val deltaPx = (visibleResult.offset + visibleResult.size + bottomComfortPx) -
-                            layoutInfo.viewportEndOffset
-                        if (deltaPx > 1f) {
-                            val durationMs = computeResultScrollDurationMs(deltaPx, viewportHeightPx)
-                            listState.animateScrollBy(
-                                value = deltaPx,
-                                animationSpec = tween(
-                                    durationMillis = durationMs,
-                                    easing = FastOutSlowInEasing
-                                )
-                            )
-                        }
-                    } else {
-                        // Result card is below the current viewport: glide smoothly down then align cleanly
-                        val lastVisibleIndex = layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0
-                        val remainingItems = (resultIndex - lastVisibleIndex).coerceAtLeast(1)
-                        val avgItemSizePx = layoutInfo.visibleItemsInfo
-                            .map { it.size }
-                            .average()
-                            .takeIf { !it.isNaN() && it > 0.0 }
-                            ?.toFloat()
-                            ?: (viewportHeightPx * 0.45f)
-                        val estimatedDeltaPx = (remainingItems * avgItemSizePx + viewportHeightPx * 0.35f)
-                            .coerceAtLeast(viewportHeightPx * 0.4f)
-                        val durationMs = computeResultScrollDurationMs(estimatedDeltaPx, viewportHeightPx)
-
-                        listState.animateScrollBy(
-                            value = estimatedDeltaPx,
-                            animationSpec = tween(
-                                durationMillis = durationMs,
-                                easing = FastOutSlowInEasing
-                            )
+                    val distancePx = abs(targetScrollPx - scrollState.value).toFloat()
+                    val durationMs = computeResultScrollDurationMs(
+                        distancePx = distancePx,
+                        viewportHeightPx = viewportHeightPx.toFloat()
+                    )
+                    scrollState.animateScrollTo(
+                        value = targetScrollPx,
+                        animationSpec = tween(
+                            durationMillis = durationMs,
+                            easing = MatrixResultScrollEasing
                         )
-
-                        // Final precision alignment if the tall result card's bottom still sits below viewport
-                        withFrameNanos { }
-                        val updatedLayout = listState.layoutInfo
-                        val updatedResult = updatedLayout.visibleItemsInfo.firstOrNull { it.key == KEY_RESULT_CARD }
-                        if (updatedResult != null) {
-                            val residualPx = (updatedResult.offset + updatedResult.size + bottomComfortPx) -
-                                updatedLayout.viewportEndOffset
-                            if (residualPx > 2f) {
-                                listState.animateScrollBy(
-                                    value = residualPx,
-                                    animationSpec = tween(durationMillis = 160, easing = FastOutSlowInEasing)
-                                )
-                            }
-                        } else {
-                            listState.scrollToItem(resultIndex)
-                        }
-                    }
+                    )
                 }
             }
         }
@@ -274,280 +283,259 @@ fun MatrixScreen(
             strongDivider = true
         )
 
-        LazyColumn(
-            state = listState,
+        Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .weight(1f)
                 .widthIn(max = 600.dp)
                 .align(Alignment.CenterHorizontally)
+                .onSizeChanged { viewportHeightPx = it.height }
+                .verticalScroll(scrollState)
+                .padding(horizontal = CalqSpacing.pageMargin)
                 .testTag("matrix_scroll_list"),
-            contentPadding = PaddingValues(
-                start = CalqSpacing.pageMargin,
-                end = CalqSpacing.pageMargin,
-                top = 14.dp,
-                bottom = 24.dp
-            ),
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
+            // Top breathing room (0.dp + spacedBy 14.dp = 14.dp top margin, keeping y=0 exact)
+            Spacer(modifier = Modifier.height(0.dp))
+
             // Quick Square Preset Row (2x2, 3x3, 4x4) matching Stitch header controls
-            item(key = "quick_size") {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(
-                        text = "Quick Size",
-                        style = MaterialTheme.typography.labelLarge,
-                        color = colors.onSurfaceVariant
-                    )
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        (MatrixData.MIN_SIZE..MatrixData.MAX_SIZE).forEach { n ->
-                            CalqChip(
-                                label = "${n}×${n}",
-                                selected = quickSquareSize == n,
-                                useMonospace = true,
-                                onClick = {
-                                    clearFocusIfInvalidForDimensions(true, n, n)
-                                    clearFocusIfInvalidForDimensions(false, n, n)
-                                    viewModel.setDimensions(true, n, n)
-                                    viewModel.setDimensions(false, n, n)
-                                },
-                                testTag = "matrix_quick_size_$n"
-                            )
-                        }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "Quick Size",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = colors.onSurfaceVariant
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    (MatrixData.MIN_SIZE..MatrixData.MAX_SIZE).forEach { n ->
+                        CalqChip(
+                            label = "${n}×${n}",
+                            selected = quickSquareSize == n,
+                            useMonospace = true,
+                            onClick = {
+                                clearFocusIfInvalidForDimensions(true, n, n)
+                                clearFocusIfInvalidForDimensions(false, n, n)
+                                viewModel.setDimensions(true, n, n)
+                                viewModel.setDimensions(false, n, n)
+                            },
+                            testTag = "matrix_quick_size_$n"
+                        )
                     }
                 }
             }
 
             // Stitch Operation Chips (FlowRow)
-            item(key = "operation_selector") {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(
-                        text = "Operation",
-                        style = MaterialTheme.typography.labelLarge,
-                        color = colors.onSurfaceVariant
-                    )
-                    FlowRow(
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalArrangement = Arrangement.spacedBy(4.dp)
-                    ) {
-                        MatrixOperation.entries.forEach { item ->
-                            CalqChip(
-                                label = item.symbol,
-                                selected = op == item,
-                                useMonospace = true,
-                                onClick = {
-                                    clearFocusIfInvalidForOperation(item)
-                                    viewModel.selectOperation(item)
-                                },
-                                testTag = "matrix_op_${item.name}"
-                            )
-                        }
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(
+                    text = "Operation",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = colors.onSurfaceVariant
+                )
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    MatrixOperation.entries.forEach { item ->
+                        CalqChip(
+                            label = item.symbol,
+                            selected = op == item,
+                            useMonospace = true,
+                            onClick = {
+                                clearFocusIfInvalidForOperation(item)
+                                viewModel.selectOperation(item)
+                            },
+                            testTag = "matrix_op_${item.name}"
+                        )
                     }
                 }
             }
 
-            item(key = "top_divider") {
-                HorizontalDivider(thickness = CalqSpacing.divider, color = colors.outlineVariant)
-            }
+            HorizontalDivider(thickness = CalqSpacing.divider, color = colors.outlineVariant)
 
             // Matrix A Editor Card
-            item(key = "matrix_a") {
-                MatrixEditorCard(
-                    title = "Matrix A",
-                    state = uiState.matrixA,
-                    tagPrefix = "matrix_a",
-                    reducedMotion = reducedMotion,
-                    onChangeDimensions = { r, c ->
-                        clearFocusIfInvalidForDimensions(true, r, c)
-                        viewModel.setDimensions(true, r, c)
-                    },
-                    onCellChange = { r, c, v -> viewModel.updateCell(true, r, c, v) },
-                    onCellFocusChanged = { r, c, focused ->
-                        if (focused) {
-                            focusedField = FocusedMatrixField.Cell(true, r, c)
-                        } else if (focusedField == FocusedMatrixField.Cell(true, r, c)) {
-                            focusedField = null
-                        }
-                    },
-                    onClear = {
-                        tactile?.performHaptic(view, HapticType.TICK)
-                        viewModel.clearMatrix(true)
-                    },
-                    onIdentity = {
-                        clearFocusIfInvalidForDimensions(true, uiState.matrixA.rows, uiState.matrixA.rows)
-                        tactile?.performHaptic(view, HapticType.TICK)
-                        viewModel.setIdentity(true)
-                    },
-                    modifier = Modifier.animateItem()
-                )
-            }
+            MatrixEditorCard(
+                title = "Matrix A",
+                state = uiState.matrixA,
+                tagPrefix = "matrix_a",
+                reducedMotion = reducedMotion,
+                onChangeDimensions = { r, c ->
+                    clearFocusIfInvalidForDimensions(true, r, c)
+                    viewModel.setDimensions(true, r, c)
+                },
+                onCellChange = { r, c, v -> viewModel.updateCell(true, r, c, v) },
+                onCellFocusChanged = { r, c, focused ->
+                    if (focused) {
+                        focusedField = FocusedMatrixField.Cell(true, r, c)
+                    } else if (focusedField == FocusedMatrixField.Cell(true, r, c)) {
+                        focusedField = null
+                    }
+                },
+                onRequestBringIntoView = ::requestFieldBringIntoView,
+                onClear = {
+                    tactile?.performHaptic(view, HapticType.TICK)
+                    viewModel.clearMatrix(true)
+                },
+                onIdentity = {
+                    clearFocusIfInvalidForDimensions(true, uiState.matrixA.rows, uiState.matrixA.rows)
+                    tactile?.performHaptic(view, HapticType.TICK)
+                    viewModel.setIdentity(true)
+                }
+            )
 
             // Scalar k Editor Card
             if (op.requiresScalar) {
-                item(key = "scalar_card") {
-                    Surface(
-                        shape = CalqShapes.md,
-                        color = if (colors.isDark) colors.surfaceContainerLow else colors.surfaceContainerLowest,
-                        border = BorderStroke(CalqSpacing.divider, colors.outlineVariant),
+                Surface(
+                    shape = CalqShapes.md,
+                    color = if (colors.isDark) colors.surfaceContainerLow else colors.surfaceContainerLowest,
+                    border = BorderStroke(CalqSpacing.divider, colors.outlineVariant),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    val scalarBringIntoView = remember { BringIntoViewRequester() }
+                    Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .animateItem()
+                            .bringIntoViewRequester(scalarBringIntoView)
+                            .padding(14.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
-                        val scalarBringIntoView = remember { BringIntoViewRequester() }
-                        Row(
+                        Text(
+                            text = "Scalar (k)",
+                            style = MaterialTheme.typography.titleMedium,
+                            color = colors.onSurface
+                        )
+                        OutlinedTextField(
+                            value = uiState.scalarText,
+                            onValueChange = { viewModel.onScalarChanged(it) },
+                            singleLine = true,
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Text),
+                            textStyle = CalqMonoTypography.monoLarge.copy(
+                                color = colors.onSurface,
+                                textAlign = TextAlign.Center
+                            ),
+                            shape = CalqShapes.default,
+                            colors = calqScreenTextFieldColors(),
                             modifier = Modifier
-                                .fillMaxWidth()
-                                .bringIntoViewRequester(scalarBringIntoView)
-                                .padding(14.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(12.dp)
-                        ) {
-                            Text(
-                                text = "Scalar (k)",
-                                style = MaterialTheme.typography.titleMedium,
-                                color = colors.onSurface
-                            )
-                            OutlinedTextField(
-                                value = uiState.scalarText,
-                                onValueChange = { viewModel.onScalarChanged(it) },
-                                singleLine = true,
-                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Text),
-                                textStyle = CalqMonoTypography.monoLarge.copy(
-                                    color = colors.onSurface,
-                                    textAlign = TextAlign.Center
-                                ),
-                                shape = CalqShapes.default,
-                                colors = calqScreenTextFieldColors(),
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .onFocusChanged { focusState ->
-                                        if (focusState.isFocused) {
-                                            focusedField = FocusedMatrixField.Scalar
-                                            coroutineScope.launch {
-                                                delay(120)
-                                                scalarBringIntoView.bringIntoView()
-                                            }
-                                        } else if (focusedField == FocusedMatrixField.Scalar) {
-                                            focusedField = null
-                                        }
+                                .weight(1f)
+                                .onFocusChanged { focusState ->
+                                    if (focusState.isFocused) {
+                                        focusedField = FocusedMatrixField.Scalar
+                                        requestFieldBringIntoView(scalarBringIntoView)
+                                    } else if (focusedField == FocusedMatrixField.Scalar) {
+                                        focusedField = null
                                     }
-                                    .testTag("matrix_scalar_input")
-                            )
-                        }
+                                }
+                                .testTag("matrix_scalar_input")
+                        )
                     }
                 }
             }
 
             // Swap & Matrix B Card
             if (op.requiresMatrixB) {
-                item(key = "swap_btn") {
-                    Box(
+                Box(
+                    modifier = Modifier.fillMaxWidth(),
+                    contentAlignment = Alignment.Center
+                ) {
+                    OutlinedButton(
+                        onClick = {
+                            swapCount += 1
+                            tactile?.performHaptic(view, HapticType.TOGGLE)
+                            viewModel.swapMatrices()
+                        },
+                        shape = CalqShapes.default,
+                        border = BorderStroke(CalqSpacing.divider, colors.outlineVariant),
+                        colors = ButtonDefaults.outlinedButtonColors(
+                            containerColor = colors.surfaceContainerLowest,
+                            contentColor = colors.onSurface
+                        ),
+                        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
                         modifier = Modifier
-                            .fillMaxWidth()
-                            .animateItem(),
-                        contentAlignment = Alignment.Center
+                            .defaultMinSize(minHeight = CalqSpacing.touchTarget)
+                            .testTag("matrix_swap_button")
                     ) {
-                        OutlinedButton(
-                            onClick = {
-                                swapCount += 1
-                                tactile?.performHaptic(view, HapticType.TOGGLE)
-                                viewModel.swapMatrices()
-                            },
-                            shape = CalqShapes.default,
-                            border = BorderStroke(CalqSpacing.divider, colors.outlineVariant),
-                            colors = ButtonDefaults.outlinedButtonColors(
-                                containerColor = colors.surfaceContainerLowest,
-                                contentColor = colors.onSurface
-                            ),
-                            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
+                        Icon(
+                            imageVector = Icons.Default.SwapVert,
+                            contentDescription = null,
                             modifier = Modifier
-                                .defaultMinSize(minHeight = CalqSpacing.touchTarget)
-                                .testTag("matrix_swap_button")
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.SwapVert,
-                                contentDescription = null,
-                                modifier = Modifier
-                                    .size(18.dp)
-                                    .graphicsLayer { rotationZ = swapRotation }
-                            )
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Text(
-                                text = "Swap A ↔ B",
-                                style = MaterialTheme.typography.labelLarge,
-                                fontWeight = FontWeight.Medium,
-                                maxLines = 1
-                            )
-                        }
+                                .size(18.dp)
+                                .graphicsLayer { rotationZ = swapRotation }
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            text = "Swap A ↔ B",
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.Medium,
+                            maxLines = 1
+                        )
                     }
                 }
 
-                item(key = "matrix_b") {
-                    MatrixEditorCard(
-                        title = "Matrix B",
-                        state = uiState.matrixB,
-                        tagPrefix = "matrix_b",
-                        reducedMotion = reducedMotion,
-                        onChangeDimensions = { r, c ->
-                            clearFocusIfInvalidForDimensions(false, r, c)
-                            viewModel.setDimensions(false, r, c)
-                        },
-                        onCellChange = { r, c, v -> viewModel.updateCell(false, r, c, v) },
-                        onCellFocusChanged = { r, c, focused ->
-                            if (focused) {
-                                focusedField = FocusedMatrixField.Cell(false, r, c)
-                            } else if (focusedField == FocusedMatrixField.Cell(false, r, c)) {
-                                focusedField = null
-                            }
-                        },
-                        onClear = {
-                            tactile?.performHaptic(view, HapticType.TICK)
-                            viewModel.clearMatrix(false)
-                        },
-                        onIdentity = {
-                            clearFocusIfInvalidForDimensions(false, uiState.matrixB.rows, uiState.matrixB.rows)
-                            tactile?.performHaptic(view, HapticType.TICK)
-                            viewModel.setIdentity(false)
-                        },
-                        modifier = Modifier.animateItem()
-                    )
-                }
-            }
-
-            // Primary Compute Action
-            item(key = "compute_btn") {
-                CalqPrimaryButton(
-                    text = "Compute  ${op.symbol}",
-                    onClick = {
-                        focusManager.clearFocus()
-                        focusedField = null
-                        viewModel.compute()
+                MatrixEditorCard(
+                    title = "Matrix B",
+                    state = uiState.matrixB,
+                    tagPrefix = "matrix_b",
+                    reducedMotion = reducedMotion,
+                    onChangeDimensions = { r, c ->
+                        clearFocusIfInvalidForDimensions(false, r, c)
+                        viewModel.setDimensions(false, r, c)
                     },
-                    testTag = "matrix_compute_button",
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(52.dp)
-                        .animateItem()
+                    onCellChange = { r, c, v -> viewModel.updateCell(false, r, c, v) },
+                    onCellFocusChanged = { r, c, focused ->
+                        if (focused) {
+                            focusedField = FocusedMatrixField.Cell(false, r, c)
+                        } else if (focusedField == FocusedMatrixField.Cell(false, r, c)) {
+                            focusedField = null
+                        }
+                    },
+                    onRequestBringIntoView = ::requestFieldBringIntoView,
+                    onClear = {
+                        tactile?.performHaptic(view, HapticType.TICK)
+                        viewModel.clearMatrix(false)
+                    },
+                    onIdentity = {
+                        clearFocusIfInvalidForDimensions(false, uiState.matrixB.rows, uiState.matrixB.rows)
+                        tactile?.performHaptic(view, HapticType.TICK)
+                        viewModel.setIdentity(false)
+                    }
                 )
             }
 
-            // Result Section
+            // Primary Compute Action
+            CalqPrimaryButton(
+                text = "Compute  ${op.symbol}",
+                onClick = {
+                    bringIntoViewJob?.cancel()
+                    bringIntoViewJob = null
+                    focusManager.clearFocus()
+                    focusedField = null
+                    viewModel.compute()
+                },
+                testTag = "matrix_compute_button",
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(52.dp)
+            )
+
+            // Result Section (exact coordinates measured synchronously in the same Column pass)
             uiState.result?.let { result ->
-                item(key = KEY_RESULT_CARD) {
-                    MatrixResultCard(
-                        operation = op,
-                        result = result,
-                        numberFormat = numberFormat,
-                        reducedMotion = reducedMotion,
-                        modifier = Modifier.animateItem()
-                    )
-                }
+                MatrixResultCard(
+                    operation = op,
+                    result = result,
+                    numberFormat = numberFormat,
+                    reducedMotion = reducedMotion,
+                    modifier = Modifier.onGloballyPositioned { coords ->
+                        val top = coords.positionInParent().y
+                        resultTopPx = top
+                        resultBottomPx = top + coords.size.height
+                    }
+                )
             }
 
-            item(key = "bottom_spacer") { Spacer(modifier = Modifier.height(12.dp)) }
+            Spacer(modifier = Modifier.height(22.dp))
         }
     }
 }
@@ -562,6 +550,7 @@ private fun MatrixEditorCard(
     onChangeDimensions: (Int, Int) -> Unit,
     onCellChange: (Int, Int, String) -> Unit,
     onCellFocusChanged: (Int, Int, Boolean) -> Unit,
+    onRequestBringIntoView: (BringIntoViewRequester) -> Unit,
     onClear: () -> Unit,
     onIdentity: () -> Unit,
     modifier: Modifier = Modifier
@@ -644,7 +633,6 @@ private fun MatrixEditorCard(
             }
 
             // Matrix Input Grid (KeyboardType.Text supports negative signs across keyboards)
-            val cellScope = rememberCoroutineScope()
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 for (r in 0 until state.rows) {
                     Row(
@@ -670,10 +658,7 @@ private fun MatrixEditorCard(
                                     .onFocusChanged { focusState ->
                                         onCellFocusChanged(r, c, focusState.isFocused)
                                         if (focusState.isFocused) {
-                                            cellScope.launch {
-                                                delay(120)
-                                                cellBringIntoView.bringIntoView()
-                                            }
+                                            onRequestBringIntoView(cellBringIntoView)
                                         }
                                     }
                                     .testTag("${tagPrefix}_cell_${r}_${c}")
@@ -687,13 +672,61 @@ private fun MatrixEditorCard(
 }
 
 /**
- * Computes a calm, distance-adaptive auto-scroll duration in the 450–600ms range
- * so revealing the Matrix Result Card feels deliberate and readable without jumping or lagging.
+ * Natural continuous easing curve for Matrix result auto-scroll:
+ * gentle acceleration from rest (no abrupt initial jump) followed by a long, smooth deceleration
+ * into the final resting position with zero overshoot or bounce.
+ */
+internal val MatrixResultScrollEasing: Easing = CubicBezierEasing(0.32f, 0.0f, 0.16f, 1.0f)
+
+/**
+ * Computes a calm, distance-adaptive auto-scroll duration for the single continuous Matrix result scroll:
+ * - Short shifts (~0.1x–0.3x viewport): ~490–620ms (responsive, not artificially sluggish)
+ * - Substantial scrolls (~0.75x–1.6x viewport): ~700–960ms (continuous, calm, natural motion)
  */
 internal fun computeResultScrollDurationMs(distancePx: Float, viewportHeightPx: Float): Int {
     val safeViewport = viewportHeightPx.coerceAtLeast(1f)
-    val normalized = (distancePx / safeViewport).coerceIn(0f, 1.5f) / 1.5f
-    return (450 + (normalized * 150f).toInt()).coerceIn(450, 600)
+    val ratio = (abs(distancePx) / safeViewport).coerceIn(0f, 1.6f)
+    val normalized = ratio / 1.6f
+    return (460 + (normalized * 500f).roundToInt()).coerceIn(460, 960)
+}
+
+/**
+ * Computes the exact target vertical scroll position (px) to reveal the Matrix Result Card
+ * cleanly in one continuous scroll, or returns null when the result card is already fully visible.
+ */
+internal fun computeMatrixResultTargetScrollPx(
+    currentScrollPx: Int,
+    maxScrollPx: Int,
+    viewportHeightPx: Int,
+    resultTopPx: Float,
+    resultBottomPx: Float,
+    topComfortPx: Float,
+    bottomComfortPx: Float
+): Int? {
+    if (viewportHeightPx <= 0 || maxScrollPx <= 0 || resultBottomPx <= resultTopPx) return null
+
+    val visibleTop = currentScrollPx.toFloat()
+    val visibleBottom = (currentScrollPx + viewportHeightPx).toFloat()
+
+    val isFullyVisible = resultTopPx >= visibleTop &&
+        resultBottomPx <= (visibleBottom - bottomComfortPx * 0.5f)
+    if (isFullyVisible) return null
+
+    val cardHeightPx = resultBottomPx - resultTopPx
+    val desiredScroll = if (cardHeightPx + topComfortPx + bottomComfortPx <= viewportHeightPx) {
+        val bottomAligned = resultBottomPx + bottomComfortPx - viewportHeightPx
+        val topAligned = resultTopPx - topComfortPx
+        if (resultBottomPx > visibleBottom - bottomComfortPx * 0.5f) {
+            bottomAligned.coerceAtMost(topAligned)
+        } else {
+            topAligned
+        }
+    } else {
+        resultTopPx - topComfortPx
+    }
+
+    val clampedTarget = desiredScroll.roundToInt().coerceIn(0, maxScrollPx)
+    return if (abs(clampedTarget - currentScrollPx) <= 2) null else clampedTarget
 }
 
 @Composable

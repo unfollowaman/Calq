@@ -4,20 +4,49 @@ import android.content.Context
 import android.content.Intent
 import android.graphics.BitmapFactory
 import android.net.Uri
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.width
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.test.assertContentDescriptionEquals
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.height
+import androidx.compose.ui.unit.width
 import androidx.datastore.preferences.core.PreferenceDataStoreFactory
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
+import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
+import com.example.audio.TactileFeedbackManager
+import com.example.data.CalculationRepository
+import com.example.data.CalqDatabase
 import com.example.data.preferences.AccentColorPreset
 import com.example.data.preferences.AppThemeMode
 import com.example.data.preferences.DataStorePreferencesRepository
 import com.example.math.AngleUnit
 import com.example.math.GraphCompileResult
 import com.example.math.GraphEvaluator
+import com.example.math.NumberFormatStyle
+import com.example.ui.CalculatorScreen
 import com.example.ui.GraphExportPalette
 import com.example.ui.GraphPngExporter
+import com.example.ui.MatrixScreen
+import com.example.ui.theme.CalqTheme
 import com.example.ui.theme.buildCalqPalette
+import com.example.viewmodel.CalculatorMode
+import com.example.viewmodel.CalculatorViewModel
 import com.example.viewmodel.GraphViewport
+import com.example.viewmodel.MatrixViewModel
 import com.example.viewmodel.PlottedFunction
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -30,16 +59,21 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
+import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import java.io.File
 import java.util.UUID
+import kotlin.math.abs
 
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [33])
+@Config(sdk = [33], qualifiers = "w960dp-h960dp-xxhdpi")
 class UxRefinementRobolectricTest {
+
+    @get:Rule
+    val composeTestRule = createComposeRule()
 
     private lateinit var context: Context
 
@@ -135,4 +169,146 @@ class UxRefinementRobolectricTest {
             prefsFile.delete()
         }
     }
+
+    @Test
+    fun landscapeCalculatorHeader_showsOnlyLogoAndBookmark_preservesPortraitAndStateAcrossRotation() {
+        val db = Room.inMemoryDatabaseBuilder(context, CalqDatabase::class.java)
+            .allowMainThreadQueries()
+            .build()
+        val calcVm = CalculatorViewModel(CalculationRepository(db.calculationDao()))
+        val tactile = TactileFeedbackManager(context)
+        var simulateLandscape by mutableStateOf(true)
+
+        try {
+            // Prepare an active expression before rendering landscape
+            calcVm.onDigit("2")
+            calcVm.onDigit("5")
+            calcVm.onOperator("×")
+            calcVm.onDigit("4")
+            assertEquals(CalculatorMode.STANDARD, calcVm.uiState.value.mode)
+
+            composeTestRule.setContent {
+                CalqTheme {
+                    Box(
+                        modifier = if (simulateLandscape) {
+                            Modifier.width(900.dp).height(410.dp)
+                        } else {
+                            Modifier.width(412.dp).height(915.dp)
+                        }
+                    ) {
+                        CalculatorScreen(
+                            viewModel = calcVm,
+                            soundManager = tactile,
+                            onOpenMenu = {},
+                            onSaveCalculation = { _, _, _ -> }
+                        )
+                    }
+                }
+            }
+            composeTestRule.waitForIdle()
+
+            // --- Verify streamlined Landscape header ---
+            composeTestRule.onNodeWithTag("calculator_landscape_layout").assertIsDisplayed()
+            composeTestRule.onNodeWithTag("calculator_landscape_header").assertIsDisplayed()
+
+            val logoNode = composeTestRule.onNodeWithTag("calculator_brand_logo")
+            val bookmarkNode = composeTestRule.onNodeWithTag("save_calculation_button")
+            logoNode.assertIsDisplayed().assertContentDescriptionEquals("CALQ")
+            bookmarkNode.assertIsDisplayed()
+
+            // Verify square logo aspect ratio and restrained spacing immediately next to bookmark
+            val logoBounds = logoNode.getUnclippedBoundsInRoot()
+            val bookmarkBounds = bookmarkNode.getUnclippedBoundsInRoot()
+            assertTrue(
+                "Landscape logo must stay 1:1 square",
+                abs(logoBounds.width.value - logoBounds.height.value) <= 0.5f
+            )
+            assertTrue("Bookmark must sit to the right of logo", bookmarkBounds.left >= logoBounds.right)
+            assertTrue(
+                "Spacing between logo and bookmark should remain compact (got ${bookmarkBounds.left - logoBounds.right})",
+                (bookmarkBounds.left - logoBounds.right) <= 16.dp
+            )
+
+            // Verify removed controls do NOT exist in Landscape
+            composeTestRule.onNodeWithTag("hamburger_menu_button").assertDoesNotExist()
+            composeTestRule.onNodeWithTag("toggle_angle_button").assertDoesNotExist()
+            composeTestRule.onNodeWithTag("key_inverse").assertDoesNotExist()
+            composeTestRule.onNodeWithTag("toggle_mode_button").assertDoesNotExist()
+
+            // Verify Scientific + Standard keypads are both automatically visible in Landscape
+            composeTestRule.onNodeWithTag("key_sin").assertIsDisplayed()
+            composeTestRule.onNodeWithTag("key_cos").assertIsDisplayed()
+            composeTestRule.onNodeWithTag("key_sqrt").assertIsDisplayed()
+            composeTestRule.onNodeWithTag("key_pi").assertIsDisplayed()
+            composeTestRule.onNodeWithTag("key_7").assertIsDisplayed()
+            composeTestRule.onNodeWithTag("key_equals").assertIsDisplayed()
+
+            // Verify bookmark button is enabled for a valid active calculation
+            bookmarkNode.assertIsEnabled()
+
+            // Perform a live calculation step in Landscape (25 × 4 + 5 = 105)
+            composeTestRule.onNodeWithTag("key_add").performClick()
+            composeTestRule.onNodeWithTag("key_5").performClick()
+            composeTestRule.waitForIdle()
+            assertEquals("25 × 4 + 5", calcVm.uiState.value.expression)
+            assertEquals("105", calcVm.uiState.value.primaryResultText)
+
+            // --- Rotate back to Portrait and verify Portrait header is 100% intact & state preserved ---
+            simulateLandscape = false
+            composeTestRule.waitForIdle()
+
+            composeTestRule.onNodeWithTag("calculator_portrait_layout").assertIsDisplayed()
+            composeTestRule.onNodeWithTag("calculator_brand_logo").assertIsDisplayed()
+            composeTestRule.onNodeWithTag("save_calculation_button").assertIsDisplayed()
+            composeTestRule.onNodeWithTag("hamburger_menu_button").assertIsDisplayed()
+            composeTestRule.onNodeWithTag("toggle_angle_button").assertIsDisplayed()
+            composeTestRule.onNodeWithTag("toggle_mode_button").assertIsDisplayed()
+
+            // Persisted mode and active calculation state must remain intact
+            assertEquals(CalculatorMode.STANDARD, calcVm.uiState.value.mode)
+            assertEquals("25 × 4 + 5", calcVm.uiState.value.expression)
+            assertEquals("105", calcVm.uiState.value.primaryResultText)
+        } finally {
+            tactile.release()
+            db.close()
+        }
+    }
+
+    @Test
+    fun matrixScreen_verticalScrollComputesAndReveals4x4ResultCleanly() {
+        val matrixVm = MatrixViewModel()
+        composeTestRule.setContent {
+            CalqTheme {
+                Box(modifier = Modifier.width(412.dp).height(840.dp)) {
+                    MatrixScreen(
+                        viewModel = matrixVm,
+                        numberFormat = NumberFormatStyle.STANDARD,
+                        onOpenMenu = {},
+                        onNavigateBack = {}
+                    )
+                }
+            }
+        }
+        composeTestRule.waitForIdle()
+
+        composeTestRule.onNodeWithTag("matrix_screen").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("matrix_scroll_list").assertIsDisplayed()
+
+        // Switch to 4x4 matrices (tall layout requiring auto-scroll to reveal result)
+        composeTestRule.onNodeWithTag("matrix_quick_size_4").performClick()
+        composeTestRule.waitForIdle()
+
+        // Scroll to Compute button and trigger computation
+        composeTestRule.onNodeWithTag("matrix_compute_button")
+            .performScrollTo()
+            .performClick()
+        composeTestRule.waitForIdle()
+
+        // Result card must be composed immediately and visible after smooth reveal
+        composeTestRule.onNodeWithTag("matrix_result_card")
+            .performScrollTo()
+            .assertIsDisplayed()
+        assertEquals(1L, matrixVm.uiState.value.computeEventId)
+    }
 }
+

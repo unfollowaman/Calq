@@ -12,11 +12,14 @@ import com.example.math.GraphEvaluator
 import com.example.math.MathEngine
 import com.example.math.SaveValidationResult
 import com.example.ui.GraphPngExporter
+import com.example.ui.MatrixResultScrollEasing
+import com.example.ui.computeMatrixResultTargetScrollPx
 import com.example.ui.computeResultScrollDurationMs
 import com.example.ui.computeSignToggleTextFieldValue
 import com.example.ui.isCalculatorLandscapeViewport
 import com.example.viewmodel.CalculatorMode
 import com.example.viewmodel.CalculatorViewModel
+import com.example.viewmodel.MatrixViewModel
 import com.example.viewmodel.PlottedFunction
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -166,20 +169,119 @@ class UxRefinementUnitTest {
     }
 
     // -------------------------------------------------------------------------
-    // Phase 3: Matrix Auto-Scroll Duration Curve
+    // Phase 3 / Follow-up Phase 1: Matrix Auto-Scroll Continuous Motion & Target Math
     // -------------------------------------------------------------------------
 
     @Test
-    fun matrixResultAutoScroll_durationIsCalmAndDistanceAdaptive() {
+    fun matrixResultAutoScroll_durationAndEasingAreNaturalAndDistanceAdaptive() {
         val shortDur = computeResultScrollDurationMs(distancePx = 100f, viewportHeightPx = 1000f)
-        val mediumDur = computeResultScrollDurationMs(distancePx = 700f, viewportHeightPx = 1000f)
-        val longDur = computeResultScrollDurationMs(distancePx = 2200f, viewportHeightPx = 1000f)
+        val mediumDur = computeResultScrollDurationMs(distancePx = 900f, viewportHeightPx = 1000f)
+        val longDur = computeResultScrollDurationMs(distancePx = 1800f, viewportHeightPx = 1000f)
 
-        assertTrue(shortDur in 450..600)
-        assertTrue(mediumDur in 450..600)
-        assertTrue(longDur in 450..600)
-        assertTrue(shortDur <= mediumDur)
-        assertTrue(mediumDur <= longDur)
+        // Short shifts remain responsive (~460–600ms), substantial scrolls sit in ~700–960ms
+        assertTrue("Short shift should not feel sluggish: $shortDur", shortDur in 460..600)
+        assertTrue("Substantial scroll should sit in calm 700..960ms band: $mediumDur", mediumDur in 700..960)
+        assertTrue("Long scroll should stay capped under 1000ms: $longDur", longDur in 850..960)
+        assertTrue(shortDur < mediumDur)
+        assertTrue(mediumDur < longDur)
+
+        // Verify natural acceleration (gentle start, no abrupt jump) + monotonic smooth settle (no overshoot)
+        assertEquals(0f, MatrixResultScrollEasing.transform(0f), 0.0001f)
+        assertEquals(1f, MatrixResultScrollEasing.transform(1f), 0.0001f)
+        assertTrue(
+            "Start of curve should accelerate gently without initial jump",
+            MatrixResultScrollEasing.transform(0.05f) < 0.05f
+        )
+        var prev = 0f
+        for (i in 1..20) {
+            val t = i / 20f
+            val y = MatrixResultScrollEasing.transform(t)
+            assertTrue("Easing must stay within [0, 1] without overshoot at t=$t (got $y)", y in 0f..1f)
+            assertTrue("Easing must be monotonically non-decreasing at t=$t", y >= prev)
+            prev = y
+        }
+    }
+
+    @Test
+    fun matrixResultAutoScroll_targetPositionCalculation_handlesAllVisibilityAndSizeCases() {
+        // 1. Result card already fully visible -> returns null (skip unnecessary scroll)
+        assertNull(
+            computeMatrixResultTargetScrollPx(
+                currentScrollPx = 0,
+                maxScrollPx = 800,
+                viewportHeightPx = 1000,
+                resultTopPx = 500f,
+                resultBottomPx = 850f,
+                topComfortPx = 16f,
+                bottomComfortPx = 24f
+            )
+        )
+
+        // 2. Result card below viewport (fits inside viewport) -> exact single target revealing card + bottom comfort
+        val targetBelow = computeMatrixResultTargetScrollPx(
+            currentScrollPx = 0,
+            maxScrollPx = 900,
+            viewportHeightPx = 1000,
+            resultTopPx = 1200f,
+            resultBottomPx = 1520f,
+            topComfortPx = 16f,
+            bottomComfortPx = 24f
+        )
+        assertEquals(544, targetBelow) // 1520 + 24 - 1000 = 544
+
+        // 3. Tall 4x4 result card taller than compact viewport -> aligns top neatly with top comfort
+        val targetTall = computeMatrixResultTargetScrollPx(
+            currentScrollPx = 0,
+            maxScrollPx = 1500,
+            viewportHeightPx = 400,
+            resultTopPx = 950f,
+            resultBottomPx = 1480f,
+            topComfortPx = 16f,
+            bottomComfortPx = 24f
+        )
+        assertEquals(934, targetTall) // 950 - 16 = 934
+
+        // 4. User had scrolled past the result card -> scrolls up cleanly to align card top
+        val targetAbove = computeMatrixResultTargetScrollPx(
+            currentScrollPx = 1400,
+            maxScrollPx = 1600,
+            viewportHeightPx = 600,
+            resultTopPx = 1100f,
+            resultBottomPx = 1380f,
+            topComfortPx = 16f,
+            bottomComfortPx = 24f
+        )
+        assertEquals(1084, targetAbove)
+
+        // 5. Trivial sub-2px delta -> no jittery micro-scroll
+        assertNull(
+            computeMatrixResultTargetScrollPx(
+                currentScrollPx = 543,
+                maxScrollPx = 900,
+                viewportHeightPx = 1000,
+                resultTopPx = 1200f,
+                resultBottomPx = 1520f,
+                topComfortPx = 16f,
+                bottomComfortPx = 24f
+            )
+        )
+    }
+
+    @Test
+    fun matrixViewModel_rapidComputeIncrementsEventIdMonotonicallyForScrollSuperseding() {
+        val vm = MatrixViewModel()
+        assertEquals(0L, vm.uiState.value.computeEventId)
+        vm.compute()
+        val firstId = vm.uiState.value.computeEventId
+        vm.compute()
+        val secondId = vm.uiState.value.computeEventId
+        vm.compute()
+        val thirdId = vm.uiState.value.computeEventId
+
+        assertTrue(firstId > 0L)
+        assertEquals(firstId + 1L, secondId)
+        assertEquals(secondId + 1L, thirdId)
+        assertTrue(vm.uiState.value.result != null)
     }
 
     // -------------------------------------------------------------------------

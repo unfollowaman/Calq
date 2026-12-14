@@ -165,16 +165,10 @@ fun CalculatorScreen(
                 soundManager = soundManager,
                 canSave = canSave,
                 reducedMotion = reducedMotion,
-                modeDropdownExpanded = modeDropdownExpanded,
-                modeChevronRotation = modeChevronRotation,
-                onExpandModeDropdown = { modeDropdownExpanded = it },
                 onOpenSaveDialog = {
                     saveTitle = ""
                     showSaveDialog = true
                 },
-                onOpenMenu = onOpenMenu,
-                onNavigateToGraphing = onNavigateToGraphing,
-                onNavigateToMatrix = onNavigateToMatrix,
                 availableHeight = maxHeight,
                 modifier = Modifier.fillMaxSize()
             )
@@ -1256,7 +1250,8 @@ internal fun isCalculatorLandscapeViewport(maxWidth: Dp, maxHeight: Dp): Boolean
 
 /**
  * Dedicated Landscape-Responsive Calculator Layout:
- * - Unified compact top header + 2-row display band (no vertical scrolling needed)
+ * - Streamlined top header band containing ONLY the official CALQ logo + Save/Bookmark button
+ *   grouped compactly on the left alongside a spacious 2-row expression/result display
  * - Full-width 7x5 keypad combining the 3x5 Scientific cluster and 4x5 Standard grid
  * - Preserves all ViewModel state and never mutates the user's persisted portrait mode
  */
@@ -1267,25 +1262,18 @@ private fun LandscapeCalculatorLayout(
     soundManager: TactileFeedbackManager,
     canSave: Boolean,
     reducedMotion: Boolean,
-    modeDropdownExpanded: Boolean,
-    modeChevronRotation: Float,
-    onExpandModeDropdown: (Boolean) -> Unit,
     onOpenSaveDialog: () -> Unit,
-    onOpenMenu: () -> Unit,
-    onNavigateToGraphing: () -> Unit,
-    onNavigateToMatrix: () -> Unit,
     availableHeight: Dp,
     modifier: Modifier = Modifier
 ) {
     val colors = LocalCalqColors.current
-    val view = LocalView.current
-    val isScientific = uiState.mode == CalculatorMode.SCIENTIFIC
     val clearLabel = if (uiState.expression.isEmpty() && uiState.displayValue == "0") "AC" else "C"
     val topBandHeight = when {
-        availableHeight < 380.dp -> 86.dp
-        availableHeight < 460.dp -> 98.dp
-        else -> 116.dp
+        availableHeight < 380.dp -> 80.dp
+        availableHeight < 460.dp -> 90.dp
+        else -> 104.dp
     }
+    val logoSize = if (availableHeight < 380.dp) 32.dp else 36.dp
     val keyDigitStyle = if (availableHeight < 420.dp) {
         CalqMonoTypography.keypadDigit.copy(fontSize = 20.sp, lineHeight = 24.sp)
     } else {
@@ -1312,216 +1300,45 @@ private fun LandscapeCalculatorLayout(
             .fillMaxSize()
             .testTag("calculator_landscape_layout")
     ) {
-        // 1. Unified Top Band: Compact Controls (Left) + 2-Row Display (Right)
+        // 1. Streamlined Landscape Top Band: Compact Brand + Save Group (Left) + Full-Width Display (Right)
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(topBandHeight),
+                .height(topBandHeight)
+                .testTag("calculator_landscape_header"),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Column(
+            Row(
                 modifier = Modifier
-                    .weight(0.40f)
                     .fillMaxHeight()
-                    .padding(horizontal = 12.dp, vertical = 4.dp),
-                verticalArrangement = Arrangement.SpaceBetween
+                    .padding(start = 16.dp, end = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
-                // Row A: Brand Logo + Save + Menu
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
+                CalqLogo(
+                    size = logoSize,
+                    contentDescription = "CALQ",
+                    modifier = Modifier.testTag("calculator_brand_logo")
+                )
+                IconButton(
+                    onClick = onOpenSaveDialog,
+                    enabled = canSave,
+                    modifier = Modifier
+                        .size(CalqSpacing.touchTarget)
+                        .testTag("save_calculation_button")
                 ) {
-                    CalqLogo(
-                        size = 28.dp,
-                        contentDescription = "CALQ",
-                        modifier = Modifier.testTag("calculator_brand_logo")
+                    Icon(
+                        imageVector = Icons.Outlined.BookmarkBorder,
+                        contentDescription = "Save Calculation",
+                        tint = if (canSave) colors.onSurface else colors.onSurfaceVariant.copy(alpha = 0.38f),
+                        modifier = Modifier.size(22.dp)
                     )
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        IconButton(
-                            onClick = onOpenSaveDialog,
-                            enabled = canSave,
-                            modifier = Modifier
-                                .size(40.dp)
-                                .testTag("save_calculation_button")
-                        ) {
-                            Icon(
-                                imageVector = Icons.Outlined.BookmarkBorder,
-                                contentDescription = "Save Calculation",
-                                tint = if (canSave) colors.onSurface else colors.onSurfaceVariant.copy(alpha = 0.38f),
-                                modifier = Modifier.size(20.dp)
-                            )
-                        }
-                        IconButton(
-                            onClick = onOpenMenu,
-                            modifier = Modifier
-                                .size(40.dp)
-                                .testTag("hamburger_menu_button")
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.Menu,
-                                contentDescription = "Open Navigation Menu",
-                                tint = colors.onSurface,
-                                modifier = Modifier.size(20.dp)
-                            )
-                        }
-                    }
-                }
-
-                // Row B: DEG/RAD + 2nd + Mode Switcher
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    // Angle unit toggle
-                    Surface(
-                        onClick = {
-                            soundManager.performHaptic(view, HapticType.TOGGLE)
-                            viewModel.toggleAngleUnit()
-                        },
-                        shape = CalqShapes.default,
-                        color = if (uiState.angleUnit == AngleUnit.RAD) colors.primaryContainer else colors.surfaceContainerLow,
-                        border = BorderStroke(
-                            CalqSpacing.divider,
-                            if (uiState.angleUnit == AngleUnit.RAD) colors.primary else colors.outlineVariant
-                        ),
-                        modifier = Modifier
-                            .defaultMinSize(minHeight = 36.dp)
-                            .testTag("toggle_angle_button")
-                    ) {
-                        Box(
-                            contentAlignment = Alignment.Center,
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
-                        ) {
-                            Text(
-                                text = uiState.angleUnit.name,
-                                style = MaterialTheme.typography.labelMedium,
-                                fontWeight = FontWeight.SemiBold,
-                                color = if (uiState.angleUnit == AngleUnit.RAD) colors.onPrimaryContainer else colors.onSurface
-                            )
-                        }
-                    }
-
-                    // 2nd inverse modifier
-                    Surface(
-                        onClick = {
-                            soundManager.performHaptic(view, HapticType.TOGGLE)
-                            viewModel.toggleInverse()
-                        },
-                        shape = CalqShapes.default,
-                        color = if (uiState.isInverse) colors.primary else colors.surfaceContainerLow,
-                        border = BorderStroke(
-                            CalqSpacing.divider,
-                            if (uiState.isInverse) colors.primary else colors.outlineVariant
-                        ),
-                        modifier = Modifier
-                            .defaultMinSize(minHeight = 36.dp)
-                            .testTag("key_inverse")
-                    ) {
-                        Box(
-                            contentAlignment = Alignment.Center,
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
-                        ) {
-                            Text(
-                                text = "2nd",
-                                style = MaterialTheme.typography.labelMedium,
-                                fontWeight = FontWeight.SemiBold,
-                                color = if (uiState.isInverse) colors.onPrimary else colors.onSurface
-                            )
-                        }
-                    }
-
-                    // Mode / section switcher (Graphing, Matrix, Standard, Scientific)
-                    Box {
-                        Row(
-                            modifier = Modifier
-                                .defaultMinSize(minHeight = 36.dp)
-                                .clip(CalqShapes.default)
-                                .clickable(role = Role.DropdownList) { onExpandModeDropdown(true) }
-                                .padding(horizontal = 6.dp, vertical = 6.dp)
-                                .testTag("toggle_mode_button"),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(2.dp)
-                        ) {
-                            Text(
-                                text = "Sci",
-                                style = MaterialTheme.typography.labelMedium,
-                                fontWeight = FontWeight.Medium,
-                                color = colors.onSurfaceVariant
-                            )
-                            Icon(
-                                imageVector = Icons.Default.KeyboardArrowDown,
-                                contentDescription = "Switch Calculator Mode",
-                                tint = colors.onSurfaceVariant,
-                                modifier = Modifier
-                                    .size(16.dp)
-                                    .graphicsLayer { rotationZ = modeChevronRotation }
-                            )
-                        }
-
-                        DropdownMenu(
-                            expanded = modeDropdownExpanded,
-                            onDismissRequest = { onExpandModeDropdown(false) },
-                            modifier = Modifier
-                                .background(if (colors.isDark) colors.surfaceContainerLow else colors.surfaceContainerLowest)
-                                .border(CalqSpacing.divider, colors.outlineVariant, CalqShapes.default)
-                        ) {
-                            DropdownMenuItem(
-                                text = {
-                                    Text(
-                                        text = "Standard",
-                                        style = MaterialTheme.typography.bodyMedium,
-                                        fontWeight = if (!isScientific) FontWeight.SemiBold else FontWeight.Normal,
-                                        color = if (!isScientific) colors.primary else colors.onSurface
-                                    )
-                                },
-                                onClick = {
-                                    onExpandModeDropdown(false)
-                                    viewModel.setMode(CalculatorMode.STANDARD)
-                                },
-                                modifier = Modifier.testTag("mode_menu_standard")
-                            )
-                            DropdownMenuItem(
-                                text = {
-                                    Text(
-                                        text = "Scientific",
-                                        style = MaterialTheme.typography.bodyMedium,
-                                        fontWeight = if (isScientific) FontWeight.SemiBold else FontWeight.Normal,
-                                        color = if (isScientific) colors.primary else colors.onSurface
-                                    )
-                                },
-                                onClick = {
-                                    onExpandModeDropdown(false)
-                                    viewModel.setMode(CalculatorMode.SCIENTIFIC)
-                                },
-                                modifier = Modifier.testTag("mode_menu_scientific")
-                            )
-                            HorizontalDivider(thickness = CalqSpacing.divider, color = colors.outlineVariant)
-                            DropdownMenuItem(
-                                text = { Text("Graphing", style = MaterialTheme.typography.bodyMedium, color = colors.onSurface) },
-                                onClick = {
-                                    onExpandModeDropdown(false)
-                                    onNavigateToGraphing()
-                                },
-                                modifier = Modifier.testTag("mode_menu_graphing")
-                            )
-                            DropdownMenuItem(
-                                text = { Text("Matrix", style = MaterialTheme.typography.bodyMedium, color = colors.onSurface) },
-                                onClick = {
-                                    onExpandModeDropdown(false)
-                                    onNavigateToMatrix()
-                                },
-                                modifier = Modifier.testTag("mode_menu_matrix")
-                            )
-                        }
-                    }
                 }
             }
 
             VerticalDivider(thickness = CalqSpacing.divider, color = colors.gridBorder)
 
-            // 2-Row Display on Right
+            // Spacious 2-Row Display on Right
             StitchCalculatorDisplay(
                 expression = uiState.expression,
                 primaryResult = uiState.primaryResultText,
@@ -1542,7 +1359,7 @@ private fun LandscapeCalculatorLayout(
                         after.hasError != before.hasError
                 },
                 modifier = Modifier
-                    .weight(0.60f)
+                    .weight(1f)
                     .fillMaxHeight()
             )
         }
@@ -1559,7 +1376,7 @@ private fun LandscapeCalculatorLayout(
             // Left 3x5 Scientific Panel
             Column(
                 modifier = Modifier
-                    .weight(0.43f)
+                    .weight(0.42f)
                     .fillMaxHeight(),
                 verticalArrangement = Arrangement.spacedBy(CalqSpacing.divider)
             ) {
@@ -1737,7 +1554,7 @@ private fun LandscapeCalculatorLayout(
             // Right 4x5 Standard Keypad (fluid row weights filling available height)
             Column(
                 modifier = Modifier
-                    .weight(0.57f)
+                    .weight(0.58f)
                     .fillMaxHeight(),
                 verticalArrangement = Arrangement.spacedBy(CalqSpacing.divider)
             ) {
