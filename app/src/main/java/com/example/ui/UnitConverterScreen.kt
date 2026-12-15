@@ -6,6 +6,7 @@ import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
@@ -508,7 +509,20 @@ private fun UnitDropdownSelector(
     testTag: String
 ) {
     val colors = LocalCalqColors.current
+    val reducedMotion = rememberReducedMotion()
     var expanded by remember { mutableStateOf(false) }
+    val chevronRotation by animateFloatAsState(
+        targetValue = if (expanded) 180f else 0f,
+        animationSpec = if (reducedMotion) {
+            snap()
+        } else {
+            tween(
+                durationMillis = CalqMotion.dropdownChevronDurationMs,
+                easing = FastOutSlowInEasing
+            )
+        },
+        label = "unitDropdownChevronRotation"
+    )
 
     Box {
         Surface(
@@ -536,7 +550,9 @@ private fun UnitDropdownSelector(
                     imageVector = Icons.Default.KeyboardArrowDown,
                     contentDescription = "Select unit",
                     tint = colors.onSurface,
-                    modifier = Modifier.size(18.dp)
+                    modifier = Modifier
+                        .size(18.dp)
+                        .graphicsLayer { rotationZ = chevronRotation }
                 )
             }
         }

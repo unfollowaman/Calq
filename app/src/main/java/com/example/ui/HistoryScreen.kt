@@ -220,7 +220,12 @@ fun HistoryScreen(
                                 item = item,
                                 numberFormat = uiState.numberFormat,
                                 timeText = timeFormatter.format(Date(item.timestamp)),
-                                onRecall = { onRecallCalculation(item) },
+                                onRecall = {
+                                    if (item.expression.isNotBlank() || item.result.isNotBlank()) {
+                                        onRecallCalculation(item)
+                                        tactile?.performHaptic(view, HapticType.TICK)
+                                    }
+                                },
                                 onSave = {
                                     itemToBookmark = item
                                     bookmarkTitle = ""

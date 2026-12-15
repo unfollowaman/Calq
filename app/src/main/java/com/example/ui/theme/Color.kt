@@ -115,9 +115,14 @@ object CalqShapes {
 
 object CalqMotion {
     const val pressDurationMs = 90
+    const val keyPressInDurationMs = 65
+    const val keyReleaseDurationMs = 110
+    const val keyPressGlyphScale = 0.98f
+    const val labelSwapDurationMs = 100
     const val microDurationMs = 140
-    const val enterDurationMs = 220
     const val exitDurationMs = 150
+    const val dropdownChevronDurationMs = 180
+    const val enterDurationMs = 220
 }
 
 /**

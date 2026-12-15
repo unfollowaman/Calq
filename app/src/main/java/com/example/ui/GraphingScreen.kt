@@ -2,15 +2,21 @@ package com.example.ui
 
 import android.graphics.Paint
 import android.graphics.Typeface
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.AnimationSpec
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -84,6 +90,7 @@ import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -231,6 +238,31 @@ fun GraphingScreen(
                     )
                 }
 
+                val isRad = uiState.angleUnit == AngleUnit.RAD
+                val angleColorSpec: AnimationSpec<Color> = if (reducedMotion) {
+                    snap()
+                } else {
+                    tween(
+                        durationMillis = CalqMotion.microDurationMs,
+                        easing = FastOutSlowInEasing
+                    )
+                }
+                val angleBg by animateColorAsState(
+                    targetValue = if (isRad) colors.primaryContainer else colors.surfaceContainerLow,
+                    animationSpec = angleColorSpec,
+                    label = "graphAngleBg"
+                )
+                val angleBorder by animateColorAsState(
+                    targetValue = if (isRad) colors.primary else colors.outlineVariant,
+                    animationSpec = angleColorSpec,
+                    label = "graphAngleBorder"
+                )
+                val angleTextColor by animateColorAsState(
+                    targetValue = if (isRad) colors.onPrimaryContainer else colors.onSurface,
+                    animationSpec = angleColorSpec,
+                    label = "graphAngleTextColor"
+                )
+
                 Box(
                     modifier = Modifier
                         .defaultMinSize(minWidth = CalqSpacing.touchTarget, minHeight = CalqSpacing.touchTarget)
@@ -239,21 +271,42 @@ fun GraphingScreen(
                             tactile?.performHaptic(view, HapticType.TOGGLE)
                             viewModel.toggleAngleUnit()
                         }
-                        .testTag("graph_angle_toggle"),
+                        .testTag("graph_angle_toggle")
+                        .semantics {
+                            contentDescription = if (isRad) {
+                                "Angle unit Radians, tap to switch to Degrees"
+                            } else {
+                                "Angle unit Degrees, tap to switch to Radians"
+                            }
+                        },
                     contentAlignment = Alignment.Center
                 ) {
                     Surface(
                         shape = CalqShapes.default,
-                        color = colors.surfaceContainerLow,
-                        border = BorderStroke(CalqSpacing.divider, colors.outlineVariant)
+                        color = angleBg,
+                        border = BorderStroke(CalqSpacing.divider, angleBorder)
                     ) {
-                        Text(
-                            text = uiState.angleUnit.name,
-                            style = MaterialTheme.typography.labelMedium,
-                            fontWeight = FontWeight.SemiBold,
-                            color = colors.onSurface,
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
-                        )
+                        AnimatedContent(
+                            targetState = uiState.angleUnit.name,
+                            transitionSpec = {
+                                val transition = if (reducedMotion) {
+                                    EnterTransition.None togetherWith ExitTransition.None
+                                } else {
+                                    fadeIn(tween(CalqMotion.labelSwapDurationMs)) togetherWith
+                                        fadeOut(tween(CalqMotion.labelSwapDurationMs))
+                                }
+                                transition using SizeTransform(clip = false)
+                            },
+                            label = "graphAngleLabel"
+                        ) { label ->
+                            Text(
+                                text = label,
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.SemiBold,
+                                color = angleTextColor,
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                            )
+                        }
                     }
                 }
             }
@@ -364,7 +417,10 @@ fun GraphingScreen(
                     }
                     VerticalDivider(thickness = CalqSpacing.divider, color = colors.outlineVariant)
                     IconButton(
-                        onClick = { viewModel.resetViewport() },
+                        onClick = {
+                            tactile?.performHaptic(view, HapticType.TICK)
+                            viewModel.resetViewport()
+                        },
                         modifier = Modifier
                             .size(CalqSpacing.touchTarget)
                             .testTag("graph_reset_view")

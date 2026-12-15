@@ -3,8 +3,14 @@ package com.example.ui.components
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.AnimationSpec
+import androidx.compose.animation.core.FastOutLinearInEasing
+import androidx.compose.animation.core.LinearOutSlowInEasing
 import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -50,6 +56,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
@@ -205,11 +212,31 @@ fun CalqKeypadCell(
     val isPressed by interactionSource.collectIsPressedAsState()
     val view = LocalView.current
     val tactile = soundManager ?: LocalTactileFeedback.current
+    val reducedMotion = rememberReducedMotion()
 
     val animatedBg by animateColorAsState(
         targetValue = if (isPressed) pressedBackgroundColor else backgroundColor,
-        animationSpec = tween(durationMillis = CalqMotion.pressDurationMs),
+        animationSpec = if (reducedMotion) {
+            snap()
+        } else {
+            tween(durationMillis = CalqMotion.pressDurationMs)
+        },
         label = "keypadCellBg"
+    )
+    val glyphScale by animateFloatAsState(
+        targetValue = if (isPressed && !reducedMotion) CalqMotion.keyPressGlyphScale else 1f,
+        animationSpec = when {
+            reducedMotion -> snap()
+            isPressed -> tween(
+                durationMillis = CalqMotion.keyPressInDurationMs,
+                easing = FastOutLinearInEasing
+            )
+            else -> tween(
+                durationMillis = CalqMotion.keyReleaseDurationMs,
+                easing = LinearOutSlowInEasing
+            )
+        },
+        label = "keypadGlyphScale"
     )
 
     Box(
@@ -235,7 +262,12 @@ fun CalqKeypadCell(
                 imageVector = icon,
                 contentDescription = null,
                 tint = contentColor,
-                modifier = Modifier.size(24.dp)
+                modifier = Modifier
+                    .size(24.dp)
+                    .graphicsLayer {
+                        scaleX = glyphScale
+                        scaleY = glyphScale
+                    }
             )
         } else {
             Text(
@@ -243,7 +275,11 @@ fun CalqKeypadCell(
                 style = textStyle,
                 color = contentColor,
                 textAlign = TextAlign.Center,
-                maxLines = 1
+                maxLines = 1,
+                modifier = Modifier.graphicsLayer {
+                    scaleX = glyphScale
+                    scaleY = glyphScale
+                }
             )
         }
     }
@@ -276,8 +312,27 @@ fun CalqScientificKey(
 
     val animatedBg by animateColorAsState(
         targetValue = if (isPressed) pressedBg else baseBg,
-        animationSpec = tween(durationMillis = CalqMotion.pressDurationMs),
+        animationSpec = if (reducedMotion) {
+            snap()
+        } else {
+            tween(durationMillis = CalqMotion.pressDurationMs)
+        },
         label = "sciKeyBg"
+    )
+    val glyphScale by animateFloatAsState(
+        targetValue = if (isPressed && !reducedMotion) CalqMotion.keyPressGlyphScale else 1f,
+        animationSpec = when {
+            reducedMotion -> snap()
+            isPressed -> tween(
+                durationMillis = CalqMotion.keyPressInDurationMs,
+                easing = FastOutLinearInEasing
+            )
+            else -> tween(
+                durationMillis = CalqMotion.keyReleaseDurationMs,
+                easing = LinearOutSlowInEasing
+            )
+        },
+        label = "sciKeyGlyphScale"
     )
 
     Box(
@@ -301,11 +356,12 @@ fun CalqScientificKey(
         AnimatedContent(
             targetState = label,
             transitionSpec = {
-                if (reducedMotion) {
+                val transition = if (reducedMotion) {
                     EnterTransition.None togetherWith ExitTransition.None
                 } else {
                     fadeIn(tween(110)) togetherWith fadeOut(tween(90))
                 }
+                transition using SizeTransform(clip = false)
             },
             label = "sciKeyLabel"
         ) { targetLabel ->
@@ -315,7 +371,11 @@ fun CalqScientificKey(
                 color = contentColor,
                 textAlign = TextAlign.Center,
                 maxLines = 1,
-                overflow = TextOverflow.Clip
+                overflow = TextOverflow.Clip,
+                modifier = Modifier.graphicsLayer {
+                    scaleX = glyphScale
+                    scaleY = glyphScale
+                }
             )
         }
     }
@@ -405,19 +465,36 @@ fun CalqPillSwitch(
     modifier: Modifier = Modifier
 ) {
     val colors = LocalCalqColors.current
+    val reducedMotion = rememberReducedMotion()
+    val colorSpec: AnimationSpec<Color> = if (reducedMotion) {
+        snap()
+    } else {
+        tween(durationMillis = CalqMotion.exitDurationMs, easing = LinearOutSlowInEasing)
+    }
+    val dpSpec: AnimationSpec<Dp> = if (reducedMotion) {
+        snap()
+    } else {
+        tween(durationMillis = CalqMotion.exitDurationMs, easing = LinearOutSlowInEasing)
+    }
+
     val trackColor by animateColorAsState(
         targetValue = if (checked) colors.onSurface else colors.surfaceContainerHighest,
-        animationSpec = tween(durationMillis = CalqMotion.exitDurationMs),
+        animationSpec = colorSpec,
         label = "switchTrack"
+    )
+    val borderColor by animateColorAsState(
+        targetValue = if (checked) colors.onSurface else colors.outlineVariant,
+        animationSpec = colorSpec,
+        label = "switchBorder"
     )
     val thumbColor by animateColorAsState(
         targetValue = if (checked) colors.surfaceContainerLowest else colors.onSurface,
-        animationSpec = tween(durationMillis = CalqMotion.exitDurationMs),
+        animationSpec = colorSpec,
         label = "switchThumb"
     )
     val thumbOffset by animateDpAsState(
         targetValue = if (checked) 22.dp else 3.dp,
-        animationSpec = tween(durationMillis = CalqMotion.exitDurationMs),
+        animationSpec = dpSpec,
         label = "switchThumbOffset"
     )
 
@@ -439,7 +516,7 @@ fun CalqPillSwitch(
                 .height(28.dp)
                 .clip(CalqShapes.full)
                 .background(trackColor)
-                .border(CalqSpacing.divider, if (checked) colors.onSurface else colors.outlineVariant, CalqShapes.full),
+                .border(CalqSpacing.divider, borderColor, CalqShapes.full),
             contentAlignment = Alignment.CenterStart
         ) {
             Box(

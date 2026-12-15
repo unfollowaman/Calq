@@ -1,5 +1,9 @@
 package com.example.ui
 
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -39,6 +43,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
@@ -56,9 +61,11 @@ import com.example.math.NumberFormatter
 import com.example.ui.components.CalqPillSwitch
 import com.example.ui.components.CalqSectionTopBar
 import com.example.ui.theme.CalqMonoTypography
+import com.example.ui.theme.CalqMotion
 import com.example.ui.theme.CalqShapes
 import com.example.ui.theme.CalqSpacing
 import com.example.ui.theme.LocalCalqColors
+import com.example.ui.theme.rememberReducedMotion
 import com.example.viewmodel.SettingsViewModel
 
 @Composable
@@ -352,7 +359,20 @@ private fun <T> SettingsDropdownRow(
     optionTestTag: (T) -> String
 ) {
     val colors = LocalCalqColors.current
+    val reducedMotion = rememberReducedMotion()
     var expanded by remember { mutableStateOf(false) }
+    val chevronRotation by animateFloatAsState(
+        targetValue = if (expanded) 180f else 0f,
+        animationSpec = if (reducedMotion) {
+            snap()
+        } else {
+            tween(
+                durationMillis = CalqMotion.dropdownChevronDurationMs,
+                easing = FastOutSlowInEasing
+            )
+        },
+        label = "settingsDropdownChevronRotation"
+    )
 
     Row(
         modifier = Modifier
@@ -404,7 +424,9 @@ private fun <T> SettingsDropdownRow(
                         imageVector = Icons.Default.KeyboardArrowDown,
                         contentDescription = "Change $title",
                         tint = colors.onSurface,
-                        modifier = Modifier.size(18.dp)
+                        modifier = Modifier
+                            .size(18.dp)
+                            .graphicsLayer { rotationZ = chevronRotation }
                     )
                 }
             }
