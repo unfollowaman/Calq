@@ -9,10 +9,10 @@
             <solid android:color="@android:color/transparent" />
         </shape>
     </item>
-    <!-- 140dp centered logo fits cleanly inside Android 12+ 160dp circular splash safe zone (max radius 76.7dp < 80dp) -->
+    <!-- 196dp centered foreground keeps full artwork safely inside Android 12+ 160dp circular mask -->
     <item
-        android:width="140dp"
-        android:height="140dp"
-        android:drawable="@drawable/calq_logo"
+        android:width="196dp"
+        android:height="196dp"
+        android:drawable="@drawable/ic_launcher_foreground"
         android:gravity="center" />
 </layer-list>

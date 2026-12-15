@@ -8,11 +8,13 @@ import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.Path
+import android.graphics.Rect
 import android.graphics.RectF
 import android.graphics.Typeface
 import android.text.TextPaint
 import android.text.TextUtils
 import androidx.compose.ui.graphics.toArgb
+import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
 import com.example.R
 import com.example.math.AngleUnit
@@ -221,12 +223,21 @@ object GraphPngExporter {
 
     private fun drawBrandLogo(context: Context, canvas: Canvas, dstRect: RectF) {
         try {
-            val rawLogo = BitmapFactory.decodeResource(context.resources, R.drawable.calq_logo)
+            val rawLogo = BitmapFactory.decodeResource(context.resources, R.drawable.ic_launcher_foreground)
             if (rawLogo != null) {
                 canvas.save()
-                val rounded = Path().apply { addRoundRect(dstRect, 14f, 14f, Path.Direction.CW) }
+                val radius = dstRect.width() * 0.22f
+                val rounded = Path().apply { addRoundRect(dstRect, radius, radius, Path.Direction.CW) }
                 canvas.clipPath(rounded)
-                canvas.drawBitmap(rawLogo, null, dstRect, Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG))
+                val bgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    color = ContextCompat.getColor(context, R.color.ic_launcher_background)
+                    style = Paint.Style.FILL
+                }
+                canvas.drawRect(dstRect, bgPaint)
+                val insetX = (rawLogo.width * 0.14f).toInt()
+                val insetY = (rawLogo.height * 0.14f).toInt()
+                val srcRect = Rect(insetX, insetY, rawLogo.width - insetX, rawLogo.height - insetY)
+                canvas.drawBitmap(rawLogo, srcRect, dstRect, Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG))
                 canvas.restore()
                 rawLogo.recycle()
             }

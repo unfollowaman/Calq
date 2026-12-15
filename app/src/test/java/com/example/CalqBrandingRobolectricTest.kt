@@ -66,49 +66,30 @@ class CalqBrandingRobolectricTest {
     val composeTestRule = createComposeRule()
 
     @Test
-    fun officialLogoResource_exists_decodesCleanly_andIsExactSquareAcrossAllDensities() {
+    fun officialLogoResource_exists_decodesCleanly_andIsExact432Square() {
         val baseContext = ApplicationProvider.getApplicationContext<Context>()
 
-        val densityExpectations = listOf(
-            DisplayMetrics.DENSITY_MEDIUM to 192,
-            DisplayMetrics.DENSITY_HIGH to 288,
-            DisplayMetrics.DENSITY_XHIGH to 384,
-            DisplayMetrics.DENSITY_XXHIGH to 576,
-            DisplayMetrics.DENSITY_XXXHIGH to 768
-        )
+        val options = BitmapFactory.Options().apply { inScaled = false }
+        val bitmap = BitmapFactory.decodeResource(baseContext.resources, R.drawable.ic_launcher_foreground, options)
+        assertNotNull("ic_launcher_foreground must decode cleanly", bitmap)
+        assertEquals("Expected exact 432px width", 432, bitmap.width)
+        assertEquals("Expected exact 432px height", 432, bitmap.height)
+        assertEquals("Logo must keep 1:1 aspect ratio", bitmap.width, bitmap.height)
 
-        densityExpectations.forEach { (densityDpi, expectedPx) ->
-            val config = Configuration(baseContext.resources.configuration).apply {
-                this.densityDpi = densityDpi
-            }
-            val densityContext = baseContext.createConfigurationContext(config)
-            val options = BitmapFactory.Options().apply { inScaled = false }
-            val bitmap = BitmapFactory.decodeResource(densityContext.resources, R.drawable.calq_logo, options)
-            assertNotNull("calq_logo must decode at densityDpi=$densityDpi", bitmap)
-            assertEquals("Width mismatch at densityDpi=$densityDpi", expectedPx, bitmap.width)
-            assertEquals("Height mismatch at densityDpi=$densityDpi", expectedPx, bitmap.height)
-            assertEquals("Logo must keep 1:1 aspect ratio at densityDpi=$densityDpi", bitmap.width, bitmap.height)
-        }
-
-        val drawable = ContextCompat.getDrawable(baseContext, R.drawable.calq_logo)
-        assertNotNull("Drawable lookup for R.drawable.calq_logo must succeed", drawable)
+        val drawable = ContextCompat.getDrawable(baseContext, R.drawable.ic_launcher_foreground)
+        assertNotNull("Drawable lookup for R.drawable.ic_launcher_foreground must succeed", drawable)
     }
 
     @Test
-    fun adaptiveLauncherAndSplashResources_useOfficialLogoLayer_notOldVector() {
+    fun adaptiveLauncherAndSplashResources_useNewUploadedIconAndBlackBackground() {
         val context = ApplicationProvider.getApplicationContext<Context>()
 
         val foreground = ContextCompat.getDrawable(context, R.drawable.ic_launcher_foreground)
         assertNotNull(foreground)
-        assertTrue(
-            "ic_launcher_foreground must be a LayerDrawable hosting the official logo (not obsolete vector)",
-            foreground is LayerDrawable
-        )
         assertEquals(foreground!!.intrinsicWidth, foreground.intrinsicHeight)
 
-        val background = ContextCompat.getDrawable(context, R.drawable.ic_launcher_background)
-        assertNotNull(background)
-        assertEquals(background!!.intrinsicWidth, background.intrinsicHeight)
+        val backgroundColor = ContextCompat.getColor(context, R.color.ic_launcher_background)
+        assertEquals(0xFF000000.toInt(), backgroundColor)
 
         val launcher = ContextCompat.getDrawable(context, R.mipmap.ic_launcher)
         assertNotNull(launcher)

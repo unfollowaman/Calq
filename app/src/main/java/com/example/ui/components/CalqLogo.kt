@@ -1,12 +1,19 @@
 package com.example.ui.components
 
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.sizeIn
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.res.colorResource
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.SemanticsPropertyReceiver
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -31,16 +38,12 @@ object CalqLogoSizes {
 }
 
 /**
- * Official CALQ brand logo component backed by the single authoritative density-scaled
- * `R.drawable.calq_logo` artwork.
+ * Official CALQ brand logo component backed directly by the uploaded adaptive-icon foreground
+ * (`R.drawable.ic_launcher_foreground`) paired with `R.color.ic_launcher_background` (#000000).
  *
  * Strictly preserves the original 1:1 square aspect ratio, proportions, colors, and full composition
- * using [ContentScale.Fit] without cropping, stretching, recoloring, or decorative overlays.
- * Constrains itself within parent bounds via [sizeIn] + [aspectRatio] so it never overflows
- * tighter containers.
- *
- * Pass `contentDescription = null` for purely decorative brand placements so TalkBack skips
- * redundant announcements, or supply a concise label (default `"CALQ"`) for primary brand identity.
+ * while framing the adaptive-icon safe zone cleanly inside a rounded icon container so the white
+ * foreground remains crisp in both light and dark themes.
  */
 @Composable
 fun CalqLogo(
@@ -56,14 +59,26 @@ fun CalqLogo(
         else -> Modifier.semantics { this.contentDescription = contentDescription }
     }
 
-    Image(
-        painter = painterResource(id = R.drawable.calq_logo),
-        contentDescription = contentDescription,
-        alignment = alignment,
-        contentScale = ContentScale.Fit,
+    Box(
+        contentAlignment = alignment,
         modifier = modifier
             .sizeIn(maxWidth = size, maxHeight = size)
             .aspectRatio(1f)
+            .clip(RoundedCornerShape(percent = 22))
+            .background(colorResource(id = R.color.ic_launcher_background))
             .then(semanticsModifier)
-    )
+    ) {
+        Image(
+            painter = painterResource(id = R.drawable.ic_launcher_foreground),
+            contentDescription = null,
+            alignment = Alignment.Center,
+            contentScale = ContentScale.Fit,
+            modifier = Modifier
+                .fillMaxSize()
+                .graphicsLayer {
+                    scaleX = 1.38f
+                    scaleY = 1.38f
+                }
+        )
+    }
 }
