@@ -391,7 +391,9 @@ fun CalqAppShell(
                     composable(CalqRoutes.ABOUT) {
                         AboutScreen(
                             onOpenMenu = openDrawer,
-                            onNavigateBack = navigateBackToPrevious
+                            onNavigateBack = navigateBackToPrevious,
+                            runnerHighScore = prefs.runnerHighScore,
+                            onRunnerHighScoreChanged = settingsViewModel::updateRunnerHighScore
                         )
                     }
 

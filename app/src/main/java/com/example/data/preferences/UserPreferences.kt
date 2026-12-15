@@ -6,6 +6,7 @@ import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.emptyPreferences
+import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.example.math.AngleUnit
@@ -113,7 +114,8 @@ data class UserPreferences(
     val numberFormat: NumberFormatStyle = NumberFormatStyle.STANDARD,
     val isHapticsEnabled: Boolean = true,
     val isSoundEnabled: Boolean = true,
-    val accentColor: AccentColorPreset = AccentColorPreset.CORAL_SLATE
+    val accentColor: AccentColorPreset = AccentColorPreset.CORAL_SLATE,
+    val runnerHighScore: Int = 0
 ) {
     /** Backward-compatible convenience property reflecting explicit dark selection. */
     val isDarkTheme: Boolean
@@ -130,6 +132,7 @@ interface PreferencesRepository {
     suspend fun setHapticsEnabled(enabled: Boolean)
     suspend fun setSoundEnabled(enabled: Boolean)
     suspend fun setAccentColor(preset: AccentColorPreset)
+    suspend fun setRunnerHighScore(score: Int)
 }
 
 private val Context.calqDataStore: DataStore<Preferences> by preferencesDataStore(name = "calq_preferences")
@@ -148,6 +151,7 @@ class DataStorePreferencesRepository(
         val HAPTICS_ENABLED = booleanPreferencesKey("is_haptics_enabled")
         val SOUND_ENABLED = booleanPreferencesKey("is_sound_enabled")
         val ACCENT_COLOR = stringPreferencesKey("accent_color")
+        val RUNNER_HIGH_SCORE = intPreferencesKey("runner_high_score")
     }
 
     override val userPreferences: Flow<UserPreferences> = dataStore.data
@@ -178,7 +182,8 @@ class DataStorePreferencesRepository(
                 isSoundEnabled = prefs[Keys.SOUND_ENABLED] ?: true,
                 accentColor = prefs[Keys.ACCENT_COLOR]?.let { name ->
                     AccentColorPreset.entries.firstOrNull { it.name == name }
-                } ?: AccentColorPreset.CORAL_SLATE
+                } ?: AccentColorPreset.CORAL_SLATE,
+                runnerHighScore = (prefs[Keys.RUNNER_HIGH_SCORE] ?: 0).coerceAtLeast(0)
             )
         }
 
@@ -216,6 +221,16 @@ class DataStorePreferencesRepository(
     override suspend fun setAccentColor(preset: AccentColorPreset) {
         dataStore.edit { it[Keys.ACCENT_COLOR] = preset.name }
     }
+
+    override suspend fun setRunnerHighScore(score: Int) {
+        val sanitized = score.coerceAtLeast(0)
+        dataStore.edit { prefs ->
+            val current = prefs[Keys.RUNNER_HIGH_SCORE] ?: 0
+            if (sanitized > current) {
+                prefs[Keys.RUNNER_HIGH_SCORE] = sanitized
+            }
+        }
+    }
 }
 
 class InMemoryPreferencesRepository(
@@ -251,5 +266,12 @@ class InMemoryPreferencesRepository(
 
     override suspend fun setAccentColor(preset: AccentColorPreset) {
         _prefs.update { it.copy(accentColor = preset) }
+    }
+
+    override suspend fun setRunnerHighScore(score: Int) {
+        val sanitized = score.coerceAtLeast(0)
+        _prefs.update { current ->
+            if (sanitized > current.runnerHighScore) current.copy(runnerHighScore = sanitized) else current
+        }
     }
 }

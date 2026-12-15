@@ -48,6 +48,8 @@ import com.example.ui.theme.LocalCalqColors
 fun AboutScreen(
     onOpenMenu: () -> Unit,
     onNavigateBack: (() -> Unit)? = null,
+    runnerHighScore: Int = 0,
+    onRunnerHighScoreChanged: (Int) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val colors = LocalCalqColors.current
@@ -160,7 +162,10 @@ fun AboutScreen(
 
             // 4. Playable Native Late Student Runner Mini-Game
             item {
-                LateStudentRunnerGame()
+                LateStudentRunnerGame(
+                    persistedHighScore = runnerHighScore,
+                    onHighScoreUpdated = onRunnerHighScoreChanged
+                )
             }
 
             item { Spacer(modifier = Modifier.height(12.dp)) }

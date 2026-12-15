@@ -51,4 +51,8 @@ class SettingsViewModel(
     fun setAccentColor(preset: AccentColorPreset) {
         viewModelScope.launch { preferencesRepository.setAccentColor(preset) }
     }
+
+    fun updateRunnerHighScore(score: Int) {
+        viewModelScope.launch { preferencesRepository.setRunnerHighScore(score) }
+    }
 }
