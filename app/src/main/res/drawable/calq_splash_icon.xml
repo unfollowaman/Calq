@@ -1,18 +1,18 @@
 <?xml version="1.0" encoding="utf-8"?>
 <layer-list xmlns:android="http://schemas.android.com/apk/res/android">
-    <!-- Explicit 240dp Android 12+ splash icon container bounds -->
+    <!-- Explicit 288dp Android 12+ splash icon container bounds (1:1 with system icon box, preventing upscaling) -->
     <item>
         <shape android:shape="rectangle">
             <size
-                android:width="240dp"
-                android:height="240dp" />
+                android:width="288dp"
+                android:height="288dp" />
             <solid android:color="@android:color/transparent" />
         </shape>
     </item>
-    <!-- 196dp centered foreground keeps full artwork safely inside Android 12+ 160dp circular mask -->
+    <!-- 144dp centered foreground matches 432x432px native bitmap cleanly without upscaling blur or circular mask cropping -->
     <item
-        android:width="196dp"
-        android:height="196dp"
+        android:width="144dp"
+        android:height="144dp"
         android:drawable="@drawable/ic_launcher_foreground"
         android:gravity="center" />
 </layer-list>

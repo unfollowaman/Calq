@@ -105,7 +105,12 @@ class CalqBrandingRobolectricTest {
         val splashIcon = ContextCompat.getDrawable(context, R.drawable.calq_splash_icon)
         assertNotNull("Android 12+ splash icon drawable must exist", splashIcon)
         assertTrue(splashIcon is LayerDrawable)
-        assertEquals(splashIcon!!.intrinsicWidth, splashIcon.intrinsicHeight)
+        val splashLayer = splashIcon as LayerDrawable
+        assertEquals(splashLayer.intrinsicWidth, splashLayer.intrinsicHeight)
+        val density = context.resources.displayMetrics.density
+        assertEquals((288f * density).toInt(), splashLayer.intrinsicWidth)
+        assertEquals((144f * density).toInt(), splashLayer.getLayerWidth(1))
+        assertEquals((144f * density).toInt(), splashLayer.getLayerHeight(1))
     }
 
     @Test
