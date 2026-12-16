@@ -19,20 +19,26 @@ import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -40,8 +46,11 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ShowChart
 import androidx.compose.material.icons.filled.Add
@@ -75,6 +84,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
@@ -86,6 +96,7 @@ import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -126,6 +137,7 @@ import kotlin.math.floor
 import kotlin.math.log10
 import kotlin.math.pow
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun GraphingScreen(
     viewModel: GraphingViewModel,
@@ -138,9 +150,15 @@ fun GraphingScreen(
     val tactile = LocalTactileFeedback.current
     val view = LocalView.current
     val context = LocalContext.current
+    val density = LocalDensity.current
     val coroutineScope = rememberCoroutineScope()
     val reducedMotion = rememberReducedMotion()
     val hasActiveCurves = uiState.functions.any { it.isEnabled && it.compiled != null }
+    val outerScrollState = rememberScrollState()
+    val inputBringIntoViewRequester = remember { BringIntoViewRequester() }
+    var isInputFocused by remember { mutableStateOf(false) }
+    val imeBottomPx = WindowInsets.ime.getBottom(density)
+    val isImeVisible = imeBottomPx > 0
 
     var isExportingShare by remember { mutableStateOf(false) }
     var shareFeedbackMessage by remember { mutableStateOf<String?>(null) }
@@ -149,6 +167,15 @@ fun GraphingScreen(
         if (shareFeedbackMessage != null) {
             delay(2600)
             shareFeedbackMessage = null
+        }
+    }
+
+    LaunchedEffect(isInputFocused, imeBottomPx) {
+        if (isInputFocused) {
+            if (imeBottomPx > 0) {
+                delay(80)
+            }
+            inputBringIntoViewRequester.bringIntoView()
         }
     }
 
@@ -179,6 +206,7 @@ fun GraphingScreen(
             .background(colors.background)
             .statusBarsPadding()
             .navigationBarsPadding()
+            .imePadding()
             .testTag("graphing_screen")
     ) {
         CalqSectionTopBar(
@@ -312,15 +340,42 @@ fun GraphingScreen(
             }
         )
 
-        // Full-width Stitch Cartesian Graph Canvas (strictly clipped to its plot rectangle)
-        Box(
+        BoxWithConstraints(
             modifier = Modifier
                 .fillMaxWidth()
-                .weight(1.05f)
-                .clipToBounds()
-                .background(colors.surfaceContainerLowest)
-                .testTag("graph_canvas_container")
+                .weight(1f)
         ) {
+            val availableHeight = maxHeight
+            val isTightHeight = isImeVisible || availableHeight < 480.dp
+            val canvasHeight = if (isTightHeight) {
+                (availableHeight * 0.34f).coerceIn(104.dp, 168.dp)
+            } else {
+                ((availableHeight - CalqSpacing.divider) * 0.525f).coerceAtLeast(180.dp)
+            }
+            val functionsPanelHeight = (availableHeight - canvasHeight - CalqSpacing.divider)
+                .coerceAtLeast(0.dp)
+
+            LaunchedEffect(isTightHeight) {
+                if (!isTightHeight && outerScrollState.value != 0) {
+                    outerScrollState.scrollTo(0)
+                }
+            }
+
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .verticalScroll(outerScrollState, enabled = isTightHeight)
+                    .testTag("graph_body_scroll_container")
+            ) {
+                // Full-width Stitch Cartesian Graph Canvas (strictly clipped to its plot rectangle)
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(canvasHeight)
+                        .clipToBounds()
+                        .background(colors.surfaceContainerLowest)
+                        .testTag("graph_canvas_container")
+                ) {
             CartesianGraphCanvas(
                 functions = uiState.functions,
                 viewport = uiState.viewport,
@@ -442,7 +497,10 @@ fun GraphingScreen(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .weight(0.95f)
+                .then(
+                    if (isTightHeight) Modifier
+                    else Modifier.height(functionsPanelHeight)
+                )
                 .padding(horizontal = CalqSpacing.pageMargin, vertical = 10.dp)
         ) {
             Row(
@@ -502,9 +560,12 @@ fun GraphingScreen(
 
             Spacer(modifier = Modifier.height(6.dp))
 
-            // Equation input row
+            // Equation input row (remains single composable instance and stays above keyboard via BringIntoView)
             Row(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .bringIntoViewRequester(inputBringIntoViewRequester)
+                    .padding(bottom = 4.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
@@ -531,6 +592,9 @@ fun GraphingScreen(
                     colors = calqChassisTextFieldColors(),
                     modifier = Modifier
                         .weight(1f)
+                        .onFocusChanged { focusState ->
+                            isInputFocused = focusState.isFocused
+                        }
                         .testTag("graph_function_input")
                 )
 
@@ -588,7 +652,10 @@ fun GraphingScreen(
             LazyColumn(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .weight(1f)
+                    .then(
+                        if (isTightHeight) Modifier.heightIn(max = 220.dp)
+                        else Modifier.weight(1f)
+                    )
                     .testTag("graph_function_list"),
                 contentPadding = PaddingValues(bottom = 8.dp)
             ) {
@@ -608,6 +675,8 @@ fun GraphingScreen(
                         }
                     }
                 }
+            }
+        }
             }
         }
     }
