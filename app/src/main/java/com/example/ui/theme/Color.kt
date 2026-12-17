@@ -123,6 +123,17 @@ object CalqMotion {
     const val exitDurationMs = 150
     const val dropdownChevronDurationMs = 180
     const val enterDurationMs = 220
+
+    // Home display numeral vanish (C / AC)
+    const val clearVanishDurationMs = 185
+    const val clearZeroSettleDelayMs = 70
+    const val clearZeroSettleDurationMs = 140
+    const val allClearPulseDurationMs = 150
+    const val clearVanishScale = 0.962f
+    const val clearExpressionVanishScale = 0.975f
+    const val clearVanishLiftDp = 8f
+    const val clearExpressionLiftDp = 5f
+    const val clearVanishBlurDp = 2.0f
 }
 
 /**

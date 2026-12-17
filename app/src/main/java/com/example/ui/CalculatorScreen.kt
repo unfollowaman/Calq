@@ -1,12 +1,16 @@
 package com.example.ui
 
+import android.os.Build
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.CubicBezierEasing
+import androidx.compose.animation.core.Easing
 import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.LinearOutSlowInEasing
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
@@ -40,6 +44,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.wrapContentHeight
+import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.Backspace
@@ -68,6 +74,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.graphics.BlurEffect
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.TileMode
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
@@ -76,6 +86,7 @@ import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
@@ -83,6 +94,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -109,7 +121,11 @@ import com.example.ui.theme.rememberReducedMotion
 import com.example.viewmodel.CalculatorMode
 import com.example.viewmodel.CalculatorUiState
 import com.example.viewmodel.CalculatorViewModel
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlin.math.PI
+import kotlin.math.sin
 
 @Composable
 fun CalculatorScreen(
@@ -500,6 +516,8 @@ fun CalculatorScreen(
                 supportingErrorText = uiState.primaryResultSupportingText,
                 evaluationEventId = uiState.evaluationEventId,
                 errorEventId = uiState.errorEventId,
+                clearEventId = uiState.clearEventId,
+                lastClearHadContent = uiState.lastClearHadContent,
                 compact = isScientific,
                 reducedMotion = reducedMotion,
                 soundManager = soundManager,
@@ -620,6 +638,23 @@ fun CalculatorScreen(
     }
 }
 
+private val NumeralVanishMotionEasing: Easing = CubicBezierEasing(0.22f, 1f, 0.36f, 1f)
+private val NumeralVanishAlphaEasing: Easing = CubicBezierEasing(0.32f, 0f, 0.72f, 1f)
+private val NumeralZeroSettleEasing: Easing = CubicBezierEasing(0.16f, 1f, 0.3f, 1f)
+
+private data class DisplayVanishSnapshot(
+    val expression: String,
+    val primaryResult: String,
+    val resultFontSize: TextUnit,
+    val primaryResultColor: Color,
+    val isErrorState: Boolean,
+    val supportingErrorText: String?,
+    val expressionFontSize: TextUnit,
+    val lineSpacing: Dp
+)
+
+private class SnapshotHolder<T>(var value: T)
+
 @Composable
 private fun StitchCalculatorDisplay(
     expression: String,
@@ -628,6 +663,8 @@ private fun StitchCalculatorDisplay(
     supportingErrorText: String?,
     evaluationEventId: Long,
     errorEventId: Long,
+    clearEventId: Long = 0L,
+    lastClearHadContent: Boolean = false,
     compact: Boolean,
     isLandscape: Boolean = false,
     reducedMotion: Boolean,
@@ -646,8 +683,64 @@ private fun StitchCalculatorDisplay(
     val resultScale = remember { Animatable(1f) }
     val doubleTapFlashAlpha = remember { Animatable(0f) }
 
+    val vanishExprProgress = remember { Animatable(0f) }
+    val vanishMainProgress = remember { Animatable(0f) }
+    val incomingZeroAlpha = remember { Animatable(1f) }
+    val incomingZeroScale = remember { Animatable(1f) }
+    val incomingZeroOffsetDp = remember { Animatable(0f) }
+    val acPulseProgress = remember { Animatable(0f) }
+
     var lastHandledEvalEventId by rememberSaveable { mutableLongStateOf(evaluationEventId) }
     var lastHandledErrorEventId by rememberSaveable { mutableLongStateOf(errorEventId) }
+    var lastHandledClearEventId by rememberSaveable { mutableLongStateOf(clearEventId) }
+
+    var vanishingSnapshot by remember { mutableStateOf<DisplayVanishSnapshot?>(null) }
+
+    val resultFontSize = when {
+        isLandscape && isErrorState -> 24.sp
+        isLandscape && primaryResult.length > 14 -> 22.sp
+        isLandscape && primaryResult.length > 10 -> 28.sp
+        isLandscape -> 34.sp
+        isErrorState -> if (compact) 30.sp else 34.sp
+        primaryResult.length > 16 -> 26.sp
+        primaryResult.length > 12 -> 34.sp
+        primaryResult.length > 9 -> 40.sp
+        compact -> 44.sp
+        else -> 48.sp
+    }
+
+    val expressionFontSize = when {
+        isLandscape -> 16.sp
+        compact -> 20.sp
+        else -> 22.sp
+    }
+
+    val lineSpacing = if (isLandscape) 2.dp else if (compact) 4.dp else 8.dp
+
+    // Light mode emphasizes the primary result with the active CALQ accent;
+    // Dark mode preserves crisp high-contrast onSurface output.
+    val primaryResultColor = when {
+        isErrorState -> colors.error
+        !colors.isDark -> colors.accent
+        else -> colors.onSurface
+    }
+
+    val lastVisibleSnapshotRef = remember { SnapshotHolder<DisplayVanishSnapshot?>(null) }
+    if (clearEventId == lastHandledClearEventId) {
+        lastVisibleSnapshotRef.value = DisplayVanishSnapshot(
+            expression = expression,
+            primaryResult = primaryResult,
+            resultFontSize = resultFontSize,
+            primaryResultColor = primaryResultColor,
+            isErrorState = isErrorState,
+            supportingErrorText = supportingErrorText,
+            expressionFontSize = expressionFontSize,
+            lineSpacing = lineSpacing
+        )
+    }
+
+    val hasNonZeroContent = expression.isNotEmpty() || primaryResult != "0" || isErrorState
+    val isPendingClearLaunch = clearEventId > lastHandledClearEventId
 
     LaunchedEffect(expression) {
         exprScrollState.scrollTo(exprScrollState.maxValue)
@@ -660,6 +753,21 @@ private fun StitchCalculatorDisplay(
     LaunchedEffect(isErrorState) {
         if (!isErrorState && shakeOffsetDp.value != 0f) {
             shakeOffsetDp.snapTo(0f)
+        }
+    }
+
+    // Interrupt any active vanish/settle/pulse immediately when user types a new digit or operator
+    LaunchedEffect(hasNonZeroContent, reducedMotion) {
+        if (hasNonZeroContent || reducedMotion) {
+            if (vanishingSnapshot != null) {
+                vanishingSnapshot = null
+            }
+            if (vanishExprProgress.value != 0f) vanishExprProgress.snapTo(0f)
+            if (vanishMainProgress.value != 0f) vanishMainProgress.snapTo(0f)
+            if (incomingZeroAlpha.value != 1f) incomingZeroAlpha.snapTo(1f)
+            if (incomingZeroScale.value != 1f) incomingZeroScale.snapTo(1f)
+            if (incomingZeroOffsetDp.value != 0f) incomingZeroOffsetDp.snapTo(0f)
+            if (acPulseProgress.value != 0f) acPulseProgress.snapTo(0f)
         }
     }
 
@@ -694,25 +802,147 @@ private fun StitchCalculatorDisplay(
         }
     }
 
-    val resultFontSize = when {
-        isLandscape && isErrorState -> 24.sp
-        isLandscape && primaryResult.length > 14 -> 22.sp
-        isLandscape && primaryResult.length > 10 -> 28.sp
-        isLandscape -> 34.sp
-        isErrorState -> if (compact) 30.sp else 34.sp
-        primaryResult.length > 16 -> 26.sp
-        primaryResult.length > 12 -> 34.sp
-        primaryResult.length > 9 -> 40.sp
-        compact -> 44.sp
-        else -> 48.sp
+    // Event-gated C / AC numeral vanish and resting zero settle choreography
+    LaunchedEffect(clearEventId) {
+        if (clearEventId > lastHandledClearEventId) {
+            lastHandledClearEventId = clearEventId
+            if (reducedMotion) {
+                vanishingSnapshot = null
+                vanishExprProgress.snapTo(0f)
+                vanishMainProgress.snapTo(0f)
+                incomingZeroAlpha.snapTo(1f)
+                incomingZeroScale.snapTo(1f)
+                incomingZeroOffsetDp.snapTo(0f)
+                acPulseProgress.snapTo(0f)
+                return@LaunchedEffect
+            }
+
+            if (lastClearHadContent) {
+                val snapshot = lastVisibleSnapshotRef.value
+                if (snapshot == null) {
+                    vanishingSnapshot = null
+                    incomingZeroAlpha.snapTo(1f)
+                    incomingZeroScale.snapTo(1f)
+                    incomingZeroOffsetDp.snapTo(0f)
+                    return@LaunchedEffect
+                }
+                vanishingSnapshot = snapshot
+                resultScale.snapTo(1f)
+                acPulseProgress.snapTo(0f)
+                vanishExprProgress.snapTo(0f)
+                vanishMainProgress.snapTo(0f)
+                incomingZeroAlpha.snapTo(0f)
+                incomingZeroScale.snapTo(0.985f)
+                incomingZeroOffsetDp.snapTo(4f)
+
+                coroutineScope {
+                    launch {
+                        vanishExprProgress.animateTo(
+                            targetValue = 1f,
+                            animationSpec = tween(
+                                durationMillis = CalqMotion.microDurationMs,
+                                easing = LinearEasing
+                            )
+                        )
+                    }
+                    launch {
+                        vanishMainProgress.animateTo(
+                            targetValue = 1f,
+                            animationSpec = tween(
+                                durationMillis = CalqMotion.clearVanishDurationMs,
+                                easing = LinearEasing
+                            )
+                        )
+                    }
+                    launch {
+                        delay(CalqMotion.clearZeroSettleDelayMs.toLong())
+                        coroutineScope {
+                            launch {
+                                incomingZeroAlpha.animateTo(
+                                    targetValue = 1f,
+                                    animationSpec = tween(
+                                        durationMillis = CalqMotion.clearZeroSettleDurationMs,
+                                        easing = NumeralZeroSettleEasing
+                                    )
+                                )
+                            }
+                            launch {
+                                incomingZeroScale.animateTo(
+                                    targetValue = 1f,
+                                    animationSpec = tween(
+                                        durationMillis = CalqMotion.clearZeroSettleDurationMs,
+                                        easing = NumeralZeroSettleEasing
+                                    )
+                                )
+                            }
+                            launch {
+                                incomingZeroOffsetDp.animateTo(
+                                    targetValue = 0f,
+                                    animationSpec = tween(
+                                        durationMillis = CalqMotion.clearZeroSettleDurationMs,
+                                        easing = NumeralZeroSettleEasing
+                                    )
+                                )
+                            }
+                        }
+                    }
+                }
+
+                vanishingSnapshot = null
+                vanishExprProgress.snapTo(0f)
+                vanishMainProgress.snapTo(0f)
+                incomingZeroAlpha.snapTo(1f)
+                incomingZeroScale.snapTo(1f)
+                incomingZeroOffsetDp.snapTo(0f)
+            } else {
+                // AC tapped while already resting at "0": subtle single-breath acknowledgment
+                vanishingSnapshot = null
+                vanishExprProgress.snapTo(0f)
+                vanishMainProgress.snapTo(0f)
+                incomingZeroAlpha.snapTo(1f)
+                incomingZeroScale.snapTo(1f)
+                incomingZeroOffsetDp.snapTo(0f)
+                acPulseProgress.snapTo(0f)
+                acPulseProgress.animateTo(
+                    targetValue = 1f,
+                    animationSpec = tween(
+                        durationMillis = CalqMotion.allClearPulseDurationMs,
+                        easing = LinearEasing
+                    )
+                )
+                acPulseProgress.snapTo(0f)
+            }
+        }
     }
 
-    // Light mode emphasizes the primary result with the active CALQ accent;
-    // Dark mode preserves crisp high-contrast onSurface output.
-    val primaryResultColor = when {
-        isErrorState -> colors.error
-        !colors.isDark -> colors.accent
-        else -> colors.onSurface
+    val activeGhost = when {
+        hasNonZeroContent || reducedMotion -> null
+        isPendingClearLaunch && !lastClearHadContent -> null
+        vanishingSnapshot != null -> vanishingSnapshot
+        isPendingClearLaunch && lastClearHadContent -> lastVisibleSnapshotRef.value
+        else -> null
+    }
+
+    val acDipT = if (!hasNonZeroContent && !reducedMotion && acPulseProgress.value > 0f) {
+        sin(PI * FastOutSlowInEasing.transform(acPulseProgress.value)).toFloat()
+    } else {
+        0f
+    }
+
+    val liveMainAlpha = when {
+        hasNonZeroContent -> 1f
+        isPendingClearLaunch && lastClearHadContent && !reducedMotion -> 0f
+        else -> (incomingZeroAlpha.value * (1f - 0.62f * acDipT)).coerceIn(0f, 1f)
+    }
+    val liveMainScale = when {
+        hasNonZeroContent -> resultScale.value
+        isPendingClearLaunch && lastClearHadContent && !reducedMotion -> 0.985f
+        else -> resultScale.value * incomingZeroScale.value * (1f - 0.024f * acDipT)
+    }
+    val liveMainTranslationY = when {
+        hasNonZeroContent -> 0f
+        isPendingClearLaunch && lastClearHadContent && !reducedMotion -> with(density) { 4.dp.toPx() }
+        else -> with(density) { (incomingZeroOffsetDp.value - 2f * acDipT).dp.toPx() }
     }
 
     Column(
@@ -749,84 +979,204 @@ private fun StitchCalculatorDisplay(
         verticalArrangement = Arrangement.Bottom,
         horizontalAlignment = Alignment.End
     ) {
-        // Row 1: Complete Expression (smaller secondary typography, right-aligned, horizontally scrollable)
         Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .horizontalScroll(exprScrollState),
-            contentAlignment = Alignment.CenterEnd
+            modifier = Modifier.fillMaxWidth(),
+            contentAlignment = Alignment.BottomEnd
         ) {
-            Text(
-                text = expression.ifEmpty { " " },
-                style = MaterialTheme.typography.headlineMedium.copy(
-                    fontWeight = FontWeight.Normal,
-                    fontSize = when {
-                        isLandscape -> 16.sp
-                        compact -> 20.sp
-                        else -> 22.sp
-                    },
-                    fontFeatureSettings = "tnum"
-                ),
-                color = colors.onSurfaceVariant,
-                textAlign = TextAlign.End,
-                maxLines = 1,
-                modifier = Modifier.testTag("display_expression_text")
-            )
-        }
+            // Live authoritative display column
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalAlignment = Alignment.End
+            ) {
+                // Row 1: Complete Expression (smaller secondary typography, right-aligned, horizontally scrollable)
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(exprScrollState),
+                    contentAlignment = Alignment.CenterEnd
+                ) {
+                    Text(
+                        text = expression.ifEmpty { " " },
+                        style = MaterialTheme.typography.headlineMedium.copy(
+                            fontWeight = FontWeight.Normal,
+                            fontSize = expressionFontSize,
+                            fontFeatureSettings = "tnum"
+                        ),
+                        color = colors.onSurfaceVariant,
+                        textAlign = TextAlign.End,
+                        maxLines = 1,
+                        modifier = Modifier.testTag("display_expression_text")
+                    )
+                }
 
-        Spacer(modifier = Modifier.height(if (isLandscape) 2.dp else if (compact) 4.dp else 8.dp))
+                Spacer(modifier = Modifier.height(lineSpacing))
 
-        // Row 2: Live / Committed Result (primary visual focus, tabular Mulish, right-aligned)
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .horizontalScroll(resultScrollState),
-            contentAlignment = Alignment.CenterEnd
-        ) {
-            val errorLiveRegionModifier = if (isErrorState) {
-                Modifier.semantics { liveRegion = LiveRegionMode.Polite }
-            } else {
-                Modifier
-            }
-            Text(
-                text = primaryResult.ifEmpty { " " },
-                fontFamily = MulishFontFamily,
-                fontWeight = FontWeight.Medium,
-                fontSize = resultFontSize,
-                lineHeight = (resultFontSize.value + 6f).sp,
-                letterSpacing = (-0.75).sp,
-                style = MaterialTheme.typography.displayLarge.copy(
-                    fontSize = resultFontSize,
-                    lineHeight = (resultFontSize.value + 6f).sp,
-                    fontFeatureSettings = "tnum"
-                ),
-                color = primaryResultColor,
-                textAlign = TextAlign.End,
-                maxLines = 1,
-                modifier = Modifier
-                    .graphicsLayer {
-                        translationX = with(density) { shakeOffsetDp.value.dp.toPx() }
-                        scaleX = resultScale.value
-                        scaleY = resultScale.value
-                        transformOrigin = TransformOrigin(1f, 0.5f)
+                // Row 2: Live / Committed Result (primary visual focus, tabular Mulish, right-aligned)
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(resultScrollState),
+                    contentAlignment = Alignment.CenterEnd
+                ) {
+                    val errorLiveRegionModifier = if (isErrorState) {
+                        Modifier.semantics { liveRegion = LiveRegionMode.Polite }
+                    } else {
+                        Modifier
                     }
-                    .then(errorLiveRegionModifier)
-                    .testTag("display_main_text")
-            )
-        }
+                    Text(
+                        text = primaryResult.ifEmpty { " " },
+                        fontFamily = MulishFontFamily,
+                        fontWeight = FontWeight.Medium,
+                        fontSize = resultFontSize,
+                        lineHeight = (resultFontSize.value + 6f).sp,
+                        letterSpacing = (-0.75).sp,
+                        style = MaterialTheme.typography.displayLarge.copy(
+                            fontSize = resultFontSize,
+                            lineHeight = (resultFontSize.value + 6f).sp,
+                            fontFeatureSettings = "tnum"
+                        ),
+                        color = primaryResultColor,
+                        textAlign = TextAlign.End,
+                        maxLines = 1,
+                        modifier = Modifier
+                            .graphicsLayer {
+                                translationX = with(density) { shakeOffsetDp.value.dp.toPx() }
+                                translationY = liveMainTranslationY
+                                scaleX = liveMainScale
+                                scaleY = liveMainScale
+                                alpha = liveMainAlpha
+                                transformOrigin = TransformOrigin(1f, 0.5f)
+                            }
+                            .then(errorLiveRegionModifier)
+                            .testTag("display_main_text")
+                    )
+                }
 
-        // Optional supporting clarification for error / Undefined states only
-        if (isErrorState && supportingErrorText != null) {
-            Spacer(modifier = Modifier.height(2.dp))
-            Text(
-                text = supportingErrorText,
-                style = MaterialTheme.typography.bodySmall,
-                color = colors.error.copy(alpha = 0.85f),
-                textAlign = TextAlign.End,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.testTag("display_error_detail_text")
-            )
+                // Optional supporting clarification for error / Undefined states only
+                if (isErrorState && supportingErrorText != null) {
+                    Spacer(modifier = Modifier.height(2.dp))
+                    Text(
+                        text = supportingErrorText,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = colors.error.copy(alpha = 0.85f),
+                        textAlign = TextAlign.End,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.testTag("display_error_detail_text")
+                    )
+                }
+            }
+
+            // Ephemeral GPU-composited vanish ghost when clearing an active calculation
+            if (activeGhost != null) {
+                val tExpr = vanishExprProgress.value.coerceIn(0f, 1f)
+                val exprMotionT = NumeralVanishMotionEasing.transform(tExpr)
+                val exprAlphaT = NumeralVanishAlphaEasing.transform(tExpr)
+                val exprAlpha = (1f - exprAlphaT).coerceIn(0f, 1f)
+                val exprScale = 1f - (1f - CalqMotion.clearExpressionVanishScale) * exprMotionT
+                val exprLiftPx = with(density) { (CalqMotion.clearExpressionLiftDp * exprMotionT).dp.toPx() }
+
+                val tMain = vanishMainProgress.value.coerceIn(0f, 1f)
+                val mainMotionT = NumeralVanishMotionEasing.transform(tMain)
+                val mainAlphaT = NumeralVanishAlphaEasing.transform(tMain)
+                val mainAlpha = (1f - mainAlphaT).coerceIn(0f, 1f)
+                val mainScale = 1f - (1f - CalqMotion.clearVanishScale) * mainMotionT
+                val mainLiftPx = with(density) { (CalqMotion.clearVanishLiftDp * mainMotionT).dp.toPx() }
+                val mainBlurPx = with(density) { (CalqMotion.clearVanishBlurDp * mainAlphaT).dp.toPx() }
+
+                Column(
+                    modifier = Modifier
+                        .matchParentSize()
+                        .wrapContentHeight(align = Alignment.Bottom, unbounded = true)
+                        .clearAndSetSemantics {},
+                    horizontalAlignment = Alignment.End
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .graphicsLayer {
+                                translationY = -exprLiftPx
+                                scaleX = exprScale
+                                scaleY = exprScale
+                                alpha = exprAlpha
+                                transformOrigin = TransformOrigin(1f, 0.5f)
+                            }
+                            .clipToBounds(),
+                        contentAlignment = Alignment.CenterEnd
+                    ) {
+                        Text(
+                            text = activeGhost.expression.ifEmpty { " " },
+                            style = MaterialTheme.typography.headlineMedium.copy(
+                                fontWeight = FontWeight.Normal,
+                                fontSize = activeGhost.expressionFontSize,
+                                fontFeatureSettings = "tnum"
+                            ),
+                            color = colors.onSurfaceVariant,
+                            textAlign = TextAlign.End,
+                            maxLines = 1,
+                            softWrap = false,
+                            modifier = Modifier.wrapContentWidth(align = Alignment.End, unbounded = true)
+                        )
+                    }
+
+                    Spacer(modifier = Modifier.height(activeGhost.lineSpacing))
+
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .graphicsLayer {
+                                translationY = -mainLiftPx
+                                scaleX = mainScale
+                                scaleY = mainScale
+                                alpha = mainAlpha
+                                transformOrigin = TransformOrigin(1f, 0.5f)
+                                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && mainBlurPx >= 0.5f) {
+                                    renderEffect = BlurEffect(mainBlurPx, mainBlurPx, TileMode.Decal)
+                                }
+                            }
+                            .clipToBounds(),
+                        contentAlignment = Alignment.CenterEnd
+                    ) {
+                        Text(
+                            text = activeGhost.primaryResult.ifEmpty { " " },
+                            fontFamily = MulishFontFamily,
+                            fontWeight = FontWeight.Medium,
+                            fontSize = activeGhost.resultFontSize,
+                            lineHeight = (activeGhost.resultFontSize.value + 6f).sp,
+                            letterSpacing = (-0.75).sp,
+                            style = MaterialTheme.typography.displayLarge.copy(
+                                fontSize = activeGhost.resultFontSize,
+                                lineHeight = (activeGhost.resultFontSize.value + 6f).sp,
+                                fontFeatureSettings = "tnum"
+                            ),
+                            color = activeGhost.primaryResultColor,
+                            textAlign = TextAlign.End,
+                            maxLines = 1,
+                            softWrap = false,
+                            modifier = Modifier.wrapContentWidth(align = Alignment.End, unbounded = true)
+                        )
+                    }
+
+                    if (activeGhost.isErrorState && activeGhost.supportingErrorText != null) {
+                        Spacer(modifier = Modifier.height(2.dp))
+                        Text(
+                            text = activeGhost.supportingErrorText,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = colors.error.copy(alpha = 0.85f),
+                            textAlign = TextAlign.End,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.graphicsLayer {
+                                translationY = -exprLiftPx
+                                scaleX = exprScale
+                                scaleY = exprScale
+                                alpha = exprAlpha
+                                transformOrigin = TransformOrigin(1f, 0.5f)
+                            }
+                        )
+                    }
+                }
+            }
         }
     }
 }
@@ -1346,6 +1696,8 @@ private fun LandscapeCalculatorLayout(
                 supportingErrorText = uiState.primaryResultSupportingText,
                 evaluationEventId = uiState.evaluationEventId,
                 errorEventId = uiState.errorEventId,
+                clearEventId = uiState.clearEventId,
+                lastClearHadContent = uiState.lastClearHadContent,
                 compact = true,
                 isLandscape = true,
                 reducedMotion = reducedMotion,

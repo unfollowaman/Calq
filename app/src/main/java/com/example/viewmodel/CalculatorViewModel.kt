@@ -42,6 +42,8 @@ data class CalculatorUiState(
     val errorMessage: String? = null,
     val evaluationEventId: Long = 0L,
     val errorEventId: Long = 0L,
+    val clearEventId: Long = 0L,
+    val lastClearHadContent: Boolean = false,
     val persistedHistory: List<CalculationEntity> = emptyList()
 ) {
     /** Presentation-only formatted display text; internal state always stays raw/unformatted. */
@@ -455,7 +457,9 @@ class CalculatorViewModel(
     }
 
     fun onEquals() {
+        var pendingSave: Pair<String, String>? = null
         _uiState.update { state ->
+            pendingSave = null
             val exprToEval = if (state.expression.isEmpty()) state.displayValue else state.expression
             if (exprToEval.isEmpty() || exprToEval == "0") return@update state
 
@@ -471,12 +475,7 @@ class CalculatorViewModel(
                     errorEventId = state.errorEventId + 1L
                 )
             } else {
-                repository?.let { repo ->
-                    viewModelScope.launch {
-                        repo.saveCalculation(exprToEval, result.formatted)
-                    }
-                }
-
+                pendingSave = exprToEval to result.formatted
                 state.copy(
                     expression = exprToEval,
                     displayValue = result.formatted,
@@ -490,10 +489,21 @@ class CalculatorViewModel(
                 )
             }
         }
+        pendingSave?.let { (expr, formatted) ->
+            repository?.let { repo ->
+                viewModelScope.launch {
+                    repo.saveCalculation(expr, formatted)
+                }
+            }
+        }
     }
 
     fun onClear() {
         _uiState.update { state ->
+            val hadContent = state.expression.isNotEmpty() ||
+                state.displayValue != "0" ||
+                state.hasError ||
+                state.livePreviewError != null
             state.copy(
                 displayValue = "0",
                 expression = "",
@@ -502,7 +512,9 @@ class CalculatorViewModel(
                 livePreviewErrorDetail = null,
                 isNewCalculation = true,
                 hasError = false,
-                errorMessage = null
+                errorMessage = null,
+                clearEventId = state.clearEventId + 1L,
+                lastClearHadContent = hadContent
             )
         }
     }
