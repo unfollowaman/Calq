@@ -258,9 +258,17 @@ class UxRefinementRobolectricTest {
             composeTestRule.waitForIdle()
 
             composeTestRule.onNodeWithTag("calculator_portrait_layout").assertIsDisplayed()
-            composeTestRule.onNodeWithTag("calculator_brand_logo").assertIsDisplayed()
-            composeTestRule.onNodeWithTag("save_calculation_button").assertIsDisplayed()
-            composeTestRule.onNodeWithTag("hamburger_menu_button").assertIsDisplayed()
+            composeTestRule.onNodeWithTag("calculator_brand_logo").assertDoesNotExist()
+            val portraitMenuBounds = composeTestRule.onNodeWithTag("hamburger_menu_button")
+                .assertIsDisplayed()
+                .getUnclippedBoundsInRoot()
+            val portraitBookmarkBounds = composeTestRule.onNodeWithTag("save_calculation_button")
+                .assertIsDisplayed()
+                .getUnclippedBoundsInRoot()
+            assertTrue(
+                "Portrait hamburger menu should sit on top-left before bookmark",
+                portraitMenuBounds.left < portraitBookmarkBounds.left
+            )
             composeTestRule.onNodeWithTag("toggle_angle_button").assertIsDisplayed()
             composeTestRule.onNodeWithTag("toggle_mode_button").assertIsDisplayed()
 

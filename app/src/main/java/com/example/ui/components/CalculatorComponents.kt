@@ -15,7 +15,11 @@ import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
+import androidx.compose.animation.core.CubicBezierEasing
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.LinearEasing
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -38,7 +42,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.HorizontalDivider
@@ -50,12 +53,16 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalView
@@ -82,6 +89,119 @@ import com.example.ui.theme.LocalCalqColors
 import com.example.ui.theme.rememberReducedMotion
 
 /**
+ * Tracks whether the top-level navigation drawer is currently open/opening so every
+ * hamburger trigger smoothly squishes and rotates into a close "X" in sync with drawer motion.
+ */
+val LocalIsDrawerOpen = compositionLocalOf { false }
+
+internal data class HamburgerMorphGeometry(
+    val topOffsetFactor: Float,
+    val bottomOffsetFactor: Float,
+    val middleAlpha: Float,
+    val middleScaleX: Float,
+    val topRotationDeg: Float,
+    val bottomRotationDeg: Float
+)
+
+private val HamburgerRotateEasing = CubicBezierEasing(0.22f, 1f, 0.36f, 1f)
+
+internal fun computeHamburgerMorphGeometry(progress: Float): HamburgerMorphGeometry {
+    val t = progress.coerceIn(0f, 1f)
+    // Phase 1 (0.00 -> 0.45): pull top and bottom bars toward center and fade middle bar out
+    val squishT = FastOutSlowInEasing.transform((t / 0.45f).coerceIn(0f, 1f))
+    // Phase 2 (0.40 -> 1.00): rotate outer bars into a centered close "X"
+    val rotateT = HamburgerRotateEasing.transform(((t - 0.40f) / 0.60f).coerceIn(0f, 1f))
+
+    return HamburgerMorphGeometry(
+        topOffsetFactor = -(1f - squishT),
+        bottomOffsetFactor = (1f - squishT),
+        middleAlpha = (1f - squishT).coerceIn(0f, 1f),
+        middleScaleX = 1f - 0.55f * squishT,
+        topRotationDeg = 45f * rotateT,
+        bottomRotationDeg = -45f * rotateT
+    )
+}
+
+/**
+ * Animated 3-bar hamburger menu icon that pulls top & bottom bars toward the center,
+ * fades the middle bar out, and rotates the outer bars into a crisp "X" close icon.
+ */
+@Composable
+fun CalqHamburgerCloseIcon(
+    isOpen: Boolean,
+    tint: Color,
+    contentDescription: String?,
+    iconSize: Dp = 22.dp,
+    modifier: Modifier = Modifier
+) {
+    val reducedMotion = rememberReducedMotion()
+    val morphProgress by animateFloatAsState(
+        targetValue = if (isOpen) 1f else 0f,
+        animationSpec = if (reducedMotion) {
+            snap()
+        } else {
+            tween(
+                durationMillis = CalqMotion.hamburgerMorphDurationMs,
+                easing = LinearEasing
+            )
+        },
+        label = "hamburgerMorphProgress"
+    )
+    val geom = computeHamburgerMorphGeometry(morphProgress)
+
+    val semanticsModifier = if (contentDescription != null) {
+        Modifier.semantics { this.contentDescription = contentDescription }
+    } else {
+        Modifier
+    }
+
+    Canvas(
+        modifier = modifier
+            .size(iconSize)
+            .then(semanticsModifier)
+    ) {
+        val barHalfLen = size.width * (8.5f / 24f)
+        val barSpacing = size.height * (5.2f / 24f)
+        val strokeWidth = size.minDimension * (2.0f / 24f)
+        val cx = size.width * 0.5f
+        val cy = size.height * 0.5f
+
+        if (geom.middleAlpha > 0.005f) {
+            val midHalf = barHalfLen * geom.middleScaleX
+            drawLine(
+                color = tint.copy(alpha = tint.alpha * geom.middleAlpha),
+                start = Offset(cx - midHalf, cy),
+                end = Offset(cx + midHalf, cy),
+                strokeWidth = strokeWidth,
+                cap = StrokeCap.Round
+            )
+        }
+
+        val topY = cy + geom.topOffsetFactor * barSpacing
+        rotate(degrees = geom.topRotationDeg, pivot = Offset(cx, topY)) {
+            drawLine(
+                color = tint,
+                start = Offset(cx - barHalfLen, topY),
+                end = Offset(cx + barHalfLen, topY),
+                strokeWidth = strokeWidth,
+                cap = StrokeCap.Round
+            )
+        }
+
+        val bottomY = cy + geom.bottomOffsetFactor * barSpacing
+        rotate(degrees = geom.bottomRotationDeg, pivot = Offset(cx, bottomY)) {
+            drawLine(
+                color = tint,
+                start = Offset(cx - barHalfLen, bottomY),
+                end = Offset(cx + barHalfLen, bottomY),
+                strokeWidth = strokeWidth,
+                cap = StrokeCap.Round
+            )
+        }
+    }
+}
+
+/**
  * Stitch architectural top bar used across all secondary CALQ screens.
  * Supports leading Back or Menu button, Mulish title-lg heading, trailing actions,
  * and a crisp 1dp bottom border.
@@ -97,6 +217,7 @@ fun CalqSectionTopBar(
     modifier: Modifier = Modifier
 ) {
     val colors = LocalCalqColors.current
+    val isDrawerOpen = LocalIsDrawerOpen.current
     val dividerColor = if (strongDivider) colors.gridBorder else colors.outlineVariant
 
     Column(modifier = modifier.fillMaxWidth()) {
@@ -128,11 +249,10 @@ fun CalqSectionTopBar(
                         .size(CalqSpacing.touchTarget)
                         .testTag("hamburger_menu_button")
                 ) {
-                    Icon(
-                        imageVector = Icons.Default.Menu,
-                        contentDescription = "Open Navigation Menu",
+                    CalqHamburgerCloseIcon(
+                        isOpen = isDrawerOpen,
                         tint = colors.onSurface,
-                        modifier = Modifier.size(22.dp)
+                        contentDescription = if (isDrawerOpen) "Close Navigation Menu" else "Open Navigation Menu"
                     )
                 }
             } else {
@@ -174,11 +294,10 @@ fun CalqSectionTopBar(
                             .size(CalqSpacing.touchTarget)
                             .testTag("hamburger_menu_button")
                     ) {
-                        Icon(
-                            imageVector = Icons.Default.Menu,
-                            contentDescription = "Open Navigation Menu",
+                        CalqHamburgerCloseIcon(
+                            isOpen = isDrawerOpen,
                             tint = colors.onSurface,
-                            modifier = Modifier.size(22.dp)
+                            contentDescription = if (isDrawerOpen) "Close Navigation Menu" else "Open Navigation Menu"
                         )
                     }
                 }

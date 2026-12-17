@@ -27,8 +27,6 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Close
 import androidx.compose.material3.DrawerValue
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -71,8 +69,10 @@ import com.example.data.CalculationEntity
 import com.example.data.SavedCalculationEntity
 import com.example.navigation.CalqRoutes
 import com.example.navigation.DrawerDestination
+import com.example.ui.components.CalqHamburgerCloseIcon
 import com.example.ui.components.CalqLogo
 import com.example.ui.components.CalqLogoSizes
+import com.example.ui.components.LocalIsDrawerOpen
 import com.example.ui.theme.CalqMonoTypography
 import com.example.ui.theme.CalqMotion
 import com.example.ui.theme.CalqShapes
@@ -231,13 +231,19 @@ fun CalqAppShell(
         scope.launch { drawerState.close() }
     }
 
-    CompositionLocalProvider(LocalTactileFeedback provides soundManager) {
+    val isDrawerOpen = drawerState.targetValue == DrawerValue.Open
+
+    CompositionLocalProvider(
+        LocalTactileFeedback provides soundManager,
+        LocalIsDrawerOpen provides isDrawerOpen
+    ) {
         ModalNavigationDrawer(
             drawerState = drawerState,
             gesturesEnabled = currentRoute != CalqRoutes.GRAPHING,
             drawerContent = {
                 CalqNavigationDrawerSheet(
                     activeDestination = activeDestination,
+                    isDrawerOpen = isDrawerOpen,
                     onSelectDestination = { dest -> navigateToTopLevel(dest.route) },
                     onClose = closeDrawer
                 )
@@ -430,6 +436,7 @@ fun CalqAppShell(
 @Composable
 private fun CalqNavigationDrawerSheet(
     activeDestination: DrawerDestination,
+    isDrawerOpen: Boolean,
     onSelectDestination: (DrawerDestination) -> Unit,
     onClose: () -> Unit
 ) {
@@ -473,11 +480,11 @@ private fun CalqNavigationDrawerSheet(
                         .testTag("drawer_close_button")
                 ) {
                     Box(contentAlignment = Alignment.Center) {
-                        Icon(
-                            imageVector = Icons.Default.Close,
-                            contentDescription = "Close Navigation Menu",
+                        CalqHamburgerCloseIcon(
+                            isOpen = isDrawerOpen,
                             tint = colors.inverseOnSurface,
-                            modifier = Modifier.size(20.dp)
+                            iconSize = 20.dp,
+                            contentDescription = "Close Navigation Menu"
                         )
                     }
                 }

@@ -123,6 +123,7 @@ object CalqMotion {
     const val exitDurationMs = 150
     const val dropdownChevronDurationMs = 180
     const val enterDurationMs = 220
+    const val hamburgerMorphDurationMs = 280
 
     // Home display numeral vanish (C / AC)
     const val clearVanishDurationMs = 185

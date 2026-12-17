@@ -231,14 +231,16 @@ class CalqBrandingRobolectricTest {
             }
             composeTestRule.waitForIdle()
 
-            val logo = composeTestRule.onNodeWithTag("calculator_brand_logo")
-            logo.assertIsDisplayed()
-            logo.assertContentDescriptionEquals("CALQ")
-            logo.assertWidthIsEqualTo(CalqLogoSizes.Header)
-            logo.assertHeightIsEqualTo(CalqLogoSizes.Header)
+            composeTestRule.onNodeWithTag("calculator_brand_logo").assertDoesNotExist()
 
-            composeTestRule.onNodeWithTag("save_calculation_button").assertIsDisplayed()
-            composeTestRule.onNodeWithTag("hamburger_menu_button").assertIsDisplayed()
+            val menuNode = composeTestRule.onNodeWithTag("hamburger_menu_button")
+            val saveNode = composeTestRule.onNodeWithTag("save_calculation_button")
+            menuNode.assertIsDisplayed()
+            saveNode.assertIsDisplayed()
+            assertTrue(
+                "Hamburger menu must sit on the left of the save bookmark button",
+                menuNode.getUnclippedBoundsInRoot().left < saveNode.getUnclippedBoundsInRoot().left
+            )
         } finally {
             tactile.release()
             db.close()
@@ -296,8 +298,8 @@ class CalqBrandingRobolectricTest {
             }
             composeTestRule.waitForIdle()
 
-            // Main calculator header shows official logo
-            composeTestRule.onNodeWithTag("calculator_brand_logo").assertIsDisplayed()
+            // Portrait home header omits brand logo and places hamburger menu at top-left
+            composeTestRule.onNodeWithTag("calculator_brand_logo").assertDoesNotExist()
 
             // Open navigation drawer and verify drawer brand logo
             composeTestRule.onNodeWithTag("hamburger_menu_button").performClick()

@@ -50,7 +50,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.Backspace
 import androidx.compose.material.icons.filled.KeyboardArrowDown
-import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.outlined.BookmarkBorder
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -104,12 +103,13 @@ import com.example.audio.TactileFeedbackManager
 import com.example.math.AngleUnit
 import com.example.math.SaveValidationResult
 import com.example.ui.components.CalqDialog
+import com.example.ui.components.CalqHamburgerCloseIcon
 import com.example.ui.components.CalqKeypadCell
 import com.example.ui.components.CalqLogo
-import com.example.ui.components.CalqLogoSizes
 import com.example.ui.components.CalqOutlinedButton
 import com.example.ui.components.CalqPrimaryButton
 import com.example.ui.components.CalqScientificKey
+import com.example.ui.components.LocalIsDrawerOpen
 import com.example.ui.theme.CalqMonoTypography
 import com.example.ui.theme.CalqMotion
 import com.example.ui.theme.CalqShapes
@@ -195,52 +195,45 @@ fun CalculatorScreen(
                     .fillMaxSize()
                     .testTag("calculator_portrait_layout")
             ) {
-            // 1. Stitch Top Brand Header: Official CALQ logo + Bookmark + Menu + 1dp structural divider
+            // 1. Stitch Top Header: Navigation Menu (Left) + Save Bookmark (Right) + 1dp structural divider
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(64.dp)
-                    .padding(start = CalqSpacing.pageMargin, end = 8.dp),
+                    .padding(horizontal = 8.dp),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                CalqLogo(
-                    size = CalqLogoSizes.Header,
-                    contentDescription = "CALQ",
-                    modifier = Modifier.testTag("calculator_brand_logo")
-                )
+                val isDrawerOpen = LocalIsDrawerOpen.current
+                IconButton(
+                    onClick = onOpenMenu,
+                    modifier = Modifier
+                        .size(CalqSpacing.touchTarget)
+                        .testTag("hamburger_menu_button")
+                ) {
+                    CalqHamburgerCloseIcon(
+                        isOpen = isDrawerOpen,
+                        tint = colors.onSurface,
+                        contentDescription = if (isDrawerOpen) "Close Navigation Menu" else "Open Navigation Menu"
+                    )
+                }
 
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    IconButton(
-                        onClick = {
-                            saveTitle = ""
-                            showSaveDialog = true
-                        },
-                        enabled = canSave,
-                        modifier = Modifier
-                            .size(CalqSpacing.touchTarget)
-                            .testTag("save_calculation_button")
-                    ) {
-                        Icon(
-                            imageVector = Icons.Outlined.BookmarkBorder,
-                            contentDescription = "Save Calculation",
-                            tint = if (canSave) colors.onSurface else colors.onSurfaceVariant.copy(alpha = 0.38f),
-                            modifier = Modifier.size(22.dp)
-                        )
-                    }
-                    IconButton(
-                        onClick = onOpenMenu,
-                        modifier = Modifier
-                            .size(CalqSpacing.touchTarget)
-                            .testTag("hamburger_menu_button")
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.Menu,
-                            contentDescription = "Open Navigation Menu",
-                            tint = colors.onSurface,
-                            modifier = Modifier.size(22.dp)
-                        )
-                    }
+                IconButton(
+                    onClick = {
+                        saveTitle = ""
+                        showSaveDialog = true
+                    },
+                    enabled = canSave,
+                    modifier = Modifier
+                        .size(CalqSpacing.touchTarget)
+                        .testTag("save_calculation_button")
+                ) {
+                    Icon(
+                        imageVector = Icons.Outlined.BookmarkBorder,
+                        contentDescription = "Save Calculation",
+                        tint = if (canSave) colors.onSurface else colors.onSurfaceVariant.copy(alpha = 0.38f),
+                        modifier = Modifier.size(22.dp)
+                    )
                 }
             }
             HorizontalDivider(thickness = CalqSpacing.divider, color = colors.gridBorder)
