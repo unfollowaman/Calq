@@ -22,6 +22,7 @@ import com.example.data.SavedCalculationRepository
 import com.example.data.preferences.DataStorePreferencesRepository
 import com.example.ui.CalqAppShell
 import com.example.ui.theme.CalqTheme
+import com.example.ui.theme.ThemeWipeHost
 import com.example.viewmodel.CalculatorViewModel
 import com.example.viewmodel.FormulaLibraryViewModel
 import com.example.viewmodel.GraphingViewModel
@@ -78,32 +79,38 @@ class MainActivity : ComponentActivity() {
             val systemInDarkTheme = isSystemInDarkTheme()
             val effectiveDarkTheme = prefs.themeMode.resolveDarkTheme(systemInDarkTheme)
 
-            LaunchedEffect(effectiveDarkTheme) {
-                val barStyle = if (effectiveDarkTheme) {
-                    SystemBarStyle.dark(AndroidColor.TRANSPARENT)
-                } else {
-                    SystemBarStyle.light(AndroidColor.TRANSPARENT, AndroidColor.TRANSPARENT)
+            ThemeWipeHost(
+                targetDarkTheme = effectiveDarkTheme,
+                accentPreset = prefs.accentColor,
+                modifier = Modifier.fillMaxSize()
+            ) { displayedDarkTheme ->
+                LaunchedEffect(displayedDarkTheme) {
+                    val barStyle = if (displayedDarkTheme) {
+                        SystemBarStyle.dark(AndroidColor.TRANSPARENT)
+                    } else {
+                        SystemBarStyle.light(AndroidColor.TRANSPARENT, AndroidColor.TRANSPARENT)
+                    }
+                    enableEdgeToEdge(
+                        statusBarStyle = barStyle,
+                        navigationBarStyle = barStyle
+                    )
                 }
-                enableEdgeToEdge(
-                    statusBarStyle = barStyle,
-                    navigationBarStyle = barStyle
-                )
-            }
 
-            CalqTheme(
-                darkTheme = effectiveDarkTheme,
-                accentPreset = prefs.accentColor
-            ) {
-                CalqAppShell(
-                    calculatorViewModel = calculatorViewModel,
-                    settingsViewModel = settingsViewModel,
-                    savedCalculationsViewModel = savedCalculationsViewModel,
-                    unitConverterViewModel = unitConverterViewModel,
-                    formulaLibraryViewModel = formulaLibraryViewModel,
-                    graphingViewModel = graphingViewModel,
-                    matrixViewModel = matrixViewModel,
-                    modifier = Modifier.fillMaxSize()
-                )
+                CalqTheme(
+                    darkTheme = displayedDarkTheme,
+                    accentPreset = prefs.accentColor
+                ) {
+                    CalqAppShell(
+                        calculatorViewModel = calculatorViewModel,
+                        settingsViewModel = settingsViewModel,
+                        savedCalculationsViewModel = savedCalculationsViewModel,
+                        unitConverterViewModel = unitConverterViewModel,
+                        formulaLibraryViewModel = formulaLibraryViewModel,
+                        graphingViewModel = graphingViewModel,
+                        matrixViewModel = matrixViewModel,
+                        modifier = Modifier.fillMaxSize()
+                    )
+                }
             }
         }
     }

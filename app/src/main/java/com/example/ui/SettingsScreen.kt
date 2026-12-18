@@ -42,8 +42,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
@@ -65,6 +68,7 @@ import com.example.ui.theme.CalqMotion
 import com.example.ui.theme.CalqShapes
 import com.example.ui.theme.CalqSpacing
 import com.example.ui.theme.LocalCalqColors
+import com.example.ui.theme.LocalThemeWipeController
 import com.example.ui.theme.rememberReducedMotion
 import com.example.viewmodel.SettingsViewModel
 
@@ -78,6 +82,7 @@ fun SettingsScreen(
     val prefs by viewModel.preferences.collectAsStateWithLifecycle()
     val colors = LocalCalqColors.current
     val tactile = LocalTactileFeedback.current
+    val themeWipeController = LocalThemeWipeController.current
     val view = LocalView.current
 
     Column(
@@ -266,6 +271,11 @@ fun SettingsScreen(
                     options = AppThemeMode.entries,
                     optionLabel = { mode -> mode.displayName },
                     isOptionSelected = { it == prefs.themeMode },
+                    onBeforeSelect = { toggleOrigin ->
+                        if (toggleOrigin != null) {
+                            themeWipeController?.prepareWipeFrom(toggleOrigin)
+                        }
+                    },
                     onSelect = { viewModel.setThemeMode(it) },
                     testTag = "settings_dark_theme_switch",
                     optionTestTag = { mode ->
@@ -354,6 +364,7 @@ private fun <T> SettingsDropdownRow(
     options: List<T>,
     optionLabel: (T) -> String,
     isOptionSelected: (T) -> Boolean,
+    onBeforeSelect: ((Offset?) -> Unit)? = null,
     onSelect: (T) -> Unit,
     testTag: String,
     optionTestTag: (T) -> String
@@ -361,6 +372,7 @@ private fun <T> SettingsDropdownRow(
     val colors = LocalCalqColors.current
     val reducedMotion = rememberReducedMotion()
     var expanded by remember { mutableStateOf(false) }
+    var anchorCenterInRoot by remember { mutableStateOf<Offset?>(null) }
     val chevronRotation by animateFloatAsState(
         targetValue = if (expanded) 180f else 0f,
         animationSpec = if (reducedMotion) {
@@ -408,7 +420,11 @@ private fun <T> SettingsDropdownRow(
                 shape = CalqShapes.default,
                 color = colors.surfaceContainerLow,
                 border = BorderStroke(CalqSpacing.divider, colors.outlineVariant),
-                modifier = Modifier.defaultMinSize(minHeight = CalqSpacing.touchTarget)
+                modifier = Modifier
+                    .defaultMinSize(minHeight = CalqSpacing.touchTarget)
+                    .onGloballyPositioned { coords ->
+                        anchorCenterInRoot = coords.boundsInRoot().center
+                    }
             ) {
                 Row(
                     modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
@@ -450,6 +466,7 @@ private fun <T> SettingsDropdownRow(
                             )
                         },
                         onClick = {
+                            onBeforeSelect?.invoke(anchorCenterInRoot)
                             onSelect(option)
                             expanded = false
                         },
