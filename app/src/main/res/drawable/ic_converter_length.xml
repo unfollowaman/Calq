@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <!-- Solid rounded horizontal bar -->
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M4.8,6.0 L19.2,6.0 C20.2,6.0 21.0,6.8 21.0,7.8 L21.0,10.7 C21.0,11.7 20.2,12.5 19.2,12.5 L4.8,12.5 C3.8,12.5 3.0,11.7 3.0,10.7 L3.0,7.8 C3.0,6.8 3.8,6.0 4.8,6.0 Z" />
+    <!-- Horizontal double-headed arrow shaft -->
+    <path
+        android:strokeColor="#FFFFFFFF"
+        android:strokeWidth="1.6"
+        android:strokeLineCap="round"
+        android:pathData="M5.2,16.5 L18.8,16.5" />
+    <!-- Left arrowhead -->
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M2.6,16.5 L6.2,14.3 L6.2,18.7 Z" />
+    <!-- Right arrowhead -->
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M21.4,16.5 L17.8,14.3 L17.8,18.7 Z" />
+</vector>

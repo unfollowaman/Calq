@@ -11,17 +11,23 @@ import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.SwapHoriz
 import androidx.compose.ui.graphics.vector.ImageVector
 
+import com.example.math.ConversionCategory
+
 object CalqRoutes {
     const val CALCULATOR = "calculator"
     const val MODES = "modes"
     const val HISTORY = "history"
     const val CONVERSIONS = "conversions"
+    const val CONVERSION_CATEGORY_ARG = "category"
+    const val CONVERSION_DETAIL = "conversions/{$CONVERSION_CATEGORY_ARG}"
     const val SAVED = "saved"
     const val FORMULA_LIBRARY = "formula_library"
     const val SETTINGS = "settings"
     const val ABOUT = "about"
     const val GRAPHING = "graphing"
     const val MATRIX = "matrix"
+
+    fun conversionDetailRoute(category: ConversionCategory): String = "$CONVERSIONS/${category.name}"
 }
 
 enum class DrawerDestination(
@@ -40,8 +46,9 @@ enum class DrawerDestination(
 
     companion object {
         fun fromRoute(route: String?): DrawerDestination {
-            return when (route) {
-                CalqRoutes.GRAPHING, CalqRoutes.MATRIX -> MODES
+            return when {
+                route == CalqRoutes.GRAPHING || route == CalqRoutes.MATRIX -> MODES
+                route?.startsWith("${CalqRoutes.CONVERSIONS}/") == true -> CONVERSIONS
                 else -> entries.firstOrNull { it.route == route } ?: CALCULATOR
             }
         }

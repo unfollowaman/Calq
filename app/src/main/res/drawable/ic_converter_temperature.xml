@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <!-- Outer thermometer outline -->
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#FFFFFFFF"
+        android:strokeWidth="1.7"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:pathData="M9.6,13.1 L9.6,5.4 C9.6,4.07 10.67,3.0 12.0,3.0 C13.33,3.0 14.4,4.07 14.4,5.4 L14.4,13.1 A4.2,4.2 0 1,1 9.6,13.1 Z" />
+    <!-- Inner mercury column -->
+    <path
+        android:strokeColor="#FFFFFFFF"
+        android:strokeWidth="1.7"
+        android:strokeLineCap="round"
+        android:pathData="M12.0,8.8 L12.0,16.5" />
+    <!-- Filled mercury bulb -->
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M12.0,14.3 A2.3,2.3 0 1,0 12.0,18.9 A2.3,2.3 0 1,0 12.0,14.3 Z" />
+</vector>

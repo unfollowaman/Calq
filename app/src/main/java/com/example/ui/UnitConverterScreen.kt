@@ -15,7 +15,6 @@ import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -34,7 +33,6 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.KeyboardArrowDown
@@ -42,7 +40,6 @@ import androidx.compose.material.icons.filled.SwapVert
 import androidx.compose.material.icons.outlined.ErrorOutline
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -83,7 +80,6 @@ import com.example.math.ConversionUnit
 import com.example.math.NumberFormatStyle
 import com.example.math.NumberFormatter
 import com.example.math.UnitConverterEngine
-import com.example.ui.components.CalqChip
 import com.example.ui.components.CalqSectionTopBar
 import com.example.ui.theme.CalqMonoTypography
 import com.example.ui.theme.CalqMotion
@@ -190,31 +186,12 @@ fun UnitConverterScreen(
             .testTag("unit_converter_screen")
     ) {
         CalqSectionTopBar(
-            title = "Conversions",
+            title = uiState.selectedCategory.displayName,
+            subtitle = "Unit Converter",
             onOpenMenu = onOpenMenu,
             onNavigateBack = onNavigateBack,
             strongDivider = true
         )
-
-        // Category selector chips (all 7 categories, horizontal scroll, >= 48dp touch targets)
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .horizontalScroll(rememberScrollState())
-                .padding(horizontal = CalqSpacing.pageMargin, vertical = 10.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            ConversionCategory.entries.forEach { category ->
-                CalqChip(
-                    label = category.displayName,
-                    selected = uiState.selectedCategory == category,
-                    onClick = { viewModel.selectCategory(category) },
-                    testTag = "converter_category_${category.name}"
-                )
-            }
-        }
-
-        HorizontalDivider(thickness = CalqSpacing.divider, color = colors.outlineVariant)
 
         LazyColumn(
             modifier = Modifier

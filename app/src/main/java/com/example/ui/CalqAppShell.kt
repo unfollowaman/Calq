@@ -57,16 +57,19 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
+import androidx.navigation.navArgument
 import com.example.BuildConfig
 import com.example.audio.HapticType
 import com.example.audio.LocalTactileFeedback
 import com.example.audio.TactileFeedbackManager
 import com.example.data.CalculationEntity
 import com.example.data.SavedCalculationEntity
+import com.example.math.ConversionCategory
 import com.example.navigation.CalqRoutes
 import com.example.navigation.DrawerDestination
 import com.example.ui.components.CalqHamburgerCloseIcon
@@ -354,6 +357,33 @@ fun CalqAppShell(
                     }
 
                     composable(CalqRoutes.CONVERSIONS) {
+                        UnitConverterCategoryScreen(
+                            onSelectCategory = { category ->
+                                unitConverterViewModel.selectCategory(category)
+                                navController.navigate(CalqRoutes.conversionDetailRoute(category)) {
+                                    launchSingleTop = true
+                                }
+                            },
+                            onOpenMenu = openDrawer,
+                            onNavigateBack = navigateBackToPrevious
+                        )
+                    }
+
+                    composable(
+                        route = CalqRoutes.CONVERSION_DETAIL,
+                        arguments = listOf(
+                            navArgument(CalqRoutes.CONVERSION_CATEGORY_ARG) {
+                                type = NavType.StringType
+                            }
+                        )
+                    ) { backStackEntry ->
+                        val categoryArg = backStackEntry.arguments?.getString(CalqRoutes.CONVERSION_CATEGORY_ARG)
+                        val selectedCategory = categoryArg?.let { name ->
+                            ConversionCategory.entries.firstOrNull { it.name == name }
+                        } ?: ConversionCategory.LENGTH
+                        LaunchedEffect(selectedCategory) {
+                            unitConverterViewModel.selectCategory(selectedCategory)
+                        }
                         UnitConverterScreen(
                             viewModel = unitConverterViewModel,
                             numberFormat = prefs.numberFormat,

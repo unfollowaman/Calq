@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <!-- Top isometric cube face -->
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M12.0,2.9 L19.45,7.2 L12.0,11.45 L4.55,7.2 Z" />
+    <!-- Left isometric cube face -->
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M4.0,8.05 L11.42,12.35 L11.42,20.95 L4.0,16.65 Z" />
+    <!-- Right isometric cube face -->
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M20.0,8.05 L20.0,16.65 L12.58,20.95 L12.58,12.35 Z" />
+</vector>

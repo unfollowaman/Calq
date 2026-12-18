@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <!-- Top ring handle of calibration weight -->
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#FFFFFFFF"
+        android:strokeWidth="1.9"
+        android:pathData="M9.6,8.3 C9.6,5.0 10.4,3.8 12.0,3.8 C13.6,3.8 14.4,5.0 14.4,8.3" />
+    <!-- Trapezoid weight body with crisp K cutout -->
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:fillType="evenOdd"
+        android:pathData="M8.1,8.1 L15.9,8.1 C16.6,8.1 17.2,8.6 17.4,9.3 L19.4,18.2 C19.6,19.2 18.8,20.2 17.8,20.2 L6.2,20.2 C5.2,20.2 4.4,19.2 4.6,18.2 L6.6,9.3 C6.8,8.6 7.4,8.1 8.1,8.1 Z M9.9,11.4 L11.1,11.4 L11.1,13.9 L13.4,11.4 L14.9,11.4 L12.5,14.0 L15.0,17.2 L13.5,17.2 L11.6,14.7 L11.1,15.2 L11.1,17.2 L9.9,17.2 Z" />
+</vector>

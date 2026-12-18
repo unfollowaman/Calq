@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <!-- Filled rounded area square -->
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M10.3,3.5 L18.7,3.5 C19.7,3.5 20.5,4.3 20.5,5.3 L20.5,13.7 C20.5,14.7 19.7,15.5 18.7,15.5 L10.3,15.5 C9.3,15.5 8.5,14.7 8.5,13.7 L8.5,5.3 C8.5,4.3 9.3,3.5 10.3,3.5 Z" />
+    <!-- Vertical dimension arrow on left -->
+    <path
+        android:strokeColor="#FFFFFFFF"
+        android:strokeWidth="1.5"
+        android:strokeLineCap="round"
+        android:pathData="M4.7,4.9 L4.7,14.1" />
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M4.7,2.8 L2.7,5.7 L6.7,5.7 Z" />
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M4.7,16.2 L2.7,13.3 L6.7,13.3 Z" />
+    <!-- Horizontal dimension arrow underneath -->
+    <path
+        android:strokeColor="#FFFFFFFF"
+        android:strokeWidth="1.5"
+        android:strokeLineCap="round"
+        android:pathData="M9.9,19.3 L19.1,19.3" />
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M7.8,19.3 L10.7,17.3 L10.7,21.3 Z" />
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M21.2,19.3 L18.3,17.3 L18.3,21.3 Z" />
+</vector>
