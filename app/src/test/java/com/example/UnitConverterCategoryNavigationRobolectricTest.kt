@@ -13,7 +13,6 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
-import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.width
 import androidx.room.Room
@@ -217,7 +216,8 @@ class UnitConverterCategoryNavigationRobolectricTest {
             composeTestRule.onNodeWithTag("converter_category_LENGTH").performClick()
             composeTestRule.waitForIdle()
 
-            composeTestRule.onNodeWithTag("converter_input_field").performTextReplacement("2")
+            composeTestRule.onNodeWithTag("converter_clear_button").performClick()
+            composeTestRule.onNodeWithTag("converter_key_2").performClick()
             composeTestRule.waitForIdle()
             assertEquals("m", converterVm.uiState.value.sourceUnit.id)
             assertEquals("ft", converterVm.uiState.value.targetUnit.id)
