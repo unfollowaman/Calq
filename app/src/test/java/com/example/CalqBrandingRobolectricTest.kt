@@ -231,15 +231,28 @@ class CalqBrandingRobolectricTest {
             }
             composeTestRule.waitForIdle()
 
-            composeTestRule.onNodeWithTag("calculator_brand_logo").assertDoesNotExist()
-
-            val menuNode = composeTestRule.onNodeWithTag("hamburger_menu_button")
+            val logoNode = composeTestRule.onNodeWithTag("calculator_brand_logo")
+            val shareNode = composeTestRule.onNodeWithTag("share_calculation_button")
             val saveNode = composeTestRule.onNodeWithTag("save_calculation_button")
-            menuNode.assertIsDisplayed()
+            val sciNode = composeTestRule.onNodeWithTag("toggle_mode_button")
+            val menuNode = composeTestRule.onNodeWithTag("hamburger_menu_button")
+
+            logoNode.assertIsDisplayed()
+            logoNode.assertContentDescriptionEquals("CALQ")
+            shareNode.assertIsDisplayed()
             saveNode.assertIsDisplayed()
+            sciNode.assertIsDisplayed()
+            menuNode.assertIsDisplayed()
+
+            val logoLeft = logoNode.getUnclippedBoundsInRoot().left
+            val shareLeft = shareNode.getUnclippedBoundsInRoot().left
+            val saveLeft = saveNode.getUnclippedBoundsInRoot().left
+            val sciLeft = sciNode.getUnclippedBoundsInRoot().left
+            val menuLeft = menuNode.getUnclippedBoundsInRoot().left
+
             assertTrue(
-                "Hamburger menu must sit beside the save bookmark button on the right",
-                saveNode.getUnclippedBoundsInRoot().left < menuNode.getUnclippedBoundsInRoot().left
+                "Header order must be Logo < Share < Save < Scientific < Hamburger",
+                logoLeft < shareLeft && shareLeft < saveLeft && saveLeft < sciLeft && sciLeft < menuLeft
             )
         } finally {
             tactile.release()
@@ -298,8 +311,8 @@ class CalqBrandingRobolectricTest {
             }
             composeTestRule.waitForIdle()
 
-            // Portrait home header omits brand logo and places hamburger menu at top-left
-            composeTestRule.onNodeWithTag("calculator_brand_logo").assertDoesNotExist()
+            // Portrait home header displays official CALQ logo at top-left
+            composeTestRule.onNodeWithTag("calculator_brand_logo").assertIsDisplayed()
 
             // Open navigation drawer and verify drawer brand logo
             composeTestRule.onNodeWithTag("hamburger_menu_button").performClick()

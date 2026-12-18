@@ -258,19 +258,30 @@ class UxRefinementRobolectricTest {
             composeTestRule.waitForIdle()
 
             composeTestRule.onNodeWithTag("calculator_portrait_layout").assertIsDisplayed()
-            composeTestRule.onNodeWithTag("calculator_brand_logo").assertDoesNotExist()
-            val portraitMenuBounds = composeTestRule.onNodeWithTag("hamburger_menu_button")
+            val portraitLogoBounds = composeTestRule.onNodeWithTag("calculator_brand_logo")
+                .assertIsDisplayed()
+                .getUnclippedBoundsInRoot()
+            val portraitShareBounds = composeTestRule.onNodeWithTag("share_calculation_button")
                 .assertIsDisplayed()
                 .getUnclippedBoundsInRoot()
             val portraitBookmarkBounds = composeTestRule.onNodeWithTag("save_calculation_button")
                 .assertIsDisplayed()
                 .getUnclippedBoundsInRoot()
+            val portraitSciBounds = composeTestRule.onNodeWithTag("toggle_mode_button")
+                .assertIsDisplayed()
+                .getUnclippedBoundsInRoot()
+            val portraitMenuBounds = composeTestRule.onNodeWithTag("hamburger_menu_button")
+                .assertIsDisplayed()
+                .getUnclippedBoundsInRoot()
             assertTrue(
-                "Portrait bookmark should sit beside the hamburger menu on the right",
-                portraitBookmarkBounds.left < portraitMenuBounds.left
+                "Portrait header order must be Logo < Share < Save < Scientific < Hamburger",
+                portraitLogoBounds.left < portraitShareBounds.left &&
+                    portraitShareBounds.left < portraitBookmarkBounds.left &&
+                    portraitBookmarkBounds.left < portraitSciBounds.left &&
+                    portraitSciBounds.left < portraitMenuBounds.left
             )
             composeTestRule.onNodeWithTag("toggle_angle_button").assertDoesNotExist()
-            composeTestRule.onNodeWithTag("toggle_mode_button").assertIsDisplayed()
+            composeTestRule.onNodeWithTag("mode_menu_standard").assertDoesNotExist()
 
             // Persisted mode and active calculation state must remain intact
             assertEquals(CalculatorMode.STANDARD, calcVm.uiState.value.mode)

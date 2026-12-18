@@ -1,5 +1,6 @@
 package com.example.ui
 
+import android.content.Intent
 import android.os.Build
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.EnterTransition
@@ -12,7 +13,6 @@ import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.LinearOutSlowInEasing
 import androidx.compose.animation.core.animateDpAsState
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
@@ -47,10 +47,8 @@ import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.Backspace
-import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.outlined.BookmarkBorder
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -78,6 +76,7 @@ import androidx.compose.ui.graphics.TileMode
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
@@ -87,6 +86,7 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -103,10 +103,13 @@ import com.example.ui.components.CalqDialog
 import com.example.ui.components.CalqHamburgerCloseIcon
 import com.example.ui.components.CalqKeypadCell
 import com.example.ui.components.CalqLogo
+import com.example.ui.components.CalqLogoSizes
 import com.example.ui.components.CalqOutlinedButton
 import com.example.ui.components.CalqPrimaryButton
 import com.example.ui.components.CalqScientificKey
+import com.example.ui.components.CalqScientificModeIcon
 import com.example.ui.components.LocalIsDrawerOpen
+import com.example.ui.components.calqDottedSurface
 import com.example.ui.theme.CalqMonoTypography
 import com.example.ui.theme.CalqMotion
 import com.example.ui.theme.CalqShapes
@@ -124,6 +127,26 @@ import kotlinx.coroutines.launch
 import kotlin.math.PI
 import kotlin.math.sin
 
+internal fun buildShareCalculationText(uiState: CalculatorUiState): String {
+    if (uiState.isResultErrorState) return ""
+    val expr = uiState.expression.trim()
+    val result = uiState.primaryResultText.trim()
+    return when {
+        expr.isNotEmpty() && result.isNotEmpty() && expr != result -> "$expr = $result"
+        result.isNotEmpty() && result != "0" -> result
+        expr.isNotEmpty() -> expr
+        else -> ""
+    }
+}
+
+internal fun createShareCalculationIntent(shareText: String): Intent {
+    val sendIntent = Intent(Intent.ACTION_SEND).apply {
+        type = "text/plain"
+        putExtra(Intent.EXTRA_TEXT, shareText)
+    }
+    return Intent.createChooser(sendIntent, "Share calculation")
+}
+
 @Composable
 fun CalculatorScreen(
     viewModel: CalculatorViewModel,
@@ -132,32 +155,34 @@ fun CalculatorScreen(
     onSaveCalculation: (expression: String, result: String, title: String) -> Unit,
     onNavigateToGraphing: () -> Unit = {},
     onNavigateToMatrix: () -> Unit = {},
+    onShareCalculation: ((String) -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val colors = LocalCalqColors.current
+    val context = LocalContext.current
     val view = LocalView.current
     val reducedMotion = rememberReducedMotion()
 
     var showSaveDialog by remember { mutableStateOf(false) }
     var saveTitle by remember { mutableStateOf("") }
-    var modeDropdownExpanded by remember { mutableStateOf(false) }
 
     val canSave = uiState.canSaveCalculation
+    val shareText = remember(uiState.expression, uiState.primaryResultText, uiState.isResultErrorState) {
+        buildShareCalculationText(uiState)
+    }
+    val canShare = shareText.isNotEmpty()
     val isScientific = uiState.mode == CalculatorMode.SCIENTIFIC
 
-    val modeChevronRotation by animateFloatAsState(
-        targetValue = if (!reducedMotion && modeDropdownExpanded) 180f else 0f,
-        animationSpec = tween(durationMillis = CalqMotion.exitDurationMs),
-        label = "modeChevronRotation"
+    val sciToggleBg by animateColorAsState(
+        targetValue = if (isScientific) colors.primaryContainer else Color.Transparent,
+        animationSpec = tween(durationMillis = if (reducedMotion) 0 else CalqMotion.exitDurationMs),
+        label = "sciToggleBg"
     )
-    val keypadRowHeight by animateDpAsState(
-        targetValue = if (isScientific) 56.dp else 68.dp,
-        animationSpec = tween(
-            durationMillis = if (reducedMotion) 0 else CalqMotion.enterDurationMs,
-            easing = FastOutSlowInEasing
-        ),
-        label = "keypadRowHeight"
+    val sciToggleTint by animateColorAsState(
+        targetValue = if (isScientific) colors.primary else colors.onSurface,
+        animationSpec = tween(durationMillis = if (reducedMotion) 0 else CalqMotion.exitDurationMs),
+        label = "sciToggleTint"
     )
 
     BoxWithConstraints(
@@ -186,269 +211,265 @@ fun CalculatorScreen(
                 modifier = Modifier.fillMaxSize()
             )
         } else {
+            val isCompactPortrait = maxHeight < 700.dp
+            val targetRowHeight = when {
+                isScientific && isCompactPortrait -> 48.dp
+                isScientific -> 54.dp
+                isCompactPortrait -> 60.dp
+                maxHeight >= 820.dp -> 74.dp
+                else -> 68.dp
+            }
+            val keypadRowHeight by animateDpAsState(
+                targetValue = targetRowHeight,
+                animationSpec = tween(
+                    durationMillis = if (reducedMotion) 0 else CalqMotion.enterDurationMs,
+                    easing = FastOutSlowInEasing
+                ),
+                label = "keypadRowHeight"
+            )
+            val keyGap = if (isScientific || isCompactPortrait) 6.dp else 8.dp
+            val sectionGap = if (isScientific || isCompactPortrait) 8.dp else 12.dp
+            val isDrawerOpen = LocalIsDrawerOpen.current
+
             Column(
                 modifier = Modifier
                     .widthIn(max = 560.dp)
                     .fillMaxSize()
                     .testTag("calculator_portrait_layout")
             ) {
-            // 1. Stitch Top Header: Save Bookmark + Navigation Menu (Right) + 1dp structural divider
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(64.dp)
-                    .padding(horizontal = 8.dp),
-                horizontalArrangement = Arrangement.spacedBy(2.dp, Alignment.End),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                IconButton(
-                    onClick = {
-                        saveTitle = ""
-                        showSaveDialog = true
-                    },
-                    enabled = canSave,
-                    modifier = Modifier
-                        .size(CalqSpacing.touchTarget)
-                        .testTag("save_calculation_button")
-                ) {
-                    Icon(
-                        imageVector = Icons.Outlined.BookmarkBorder,
-                        contentDescription = "Save Calculation",
-                        tint = if (canSave) colors.onSurface else colors.onSurfaceVariant.copy(alpha = 0.38f),
-                        modifier = Modifier.size(22.dp)
-                    )
-                }
-
-                val isDrawerOpen = LocalIsDrawerOpen.current
-                IconButton(
-                    onClick = onOpenMenu,
-                    modifier = Modifier
-                        .size(CalqSpacing.touchTarget)
-                        .testTag("hamburger_menu_button")
-                ) {
-                    CalqHamburgerCloseIcon(
-                        isOpen = isDrawerOpen,
-                        tint = colors.onSurface,
-                        contentDescription = if (isDrawerOpen) "Close Navigation Menu" else "Open Navigation Menu"
-                    )
-                }
-            }
-            HorizontalDivider(thickness = CalqSpacing.divider, color = colors.gridBorder)
-
-            // 2. Mode Sub-bar (Standard/Scientific ▾  |  2nd in Scientific)
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = CalqSpacing.pageMargin, vertical = 4.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
+                // 1. Refined Home Header: CALQ Logo (Left) | Share → Save → Scientific → Menu (Right)
                 Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(68.dp)
+                        .padding(start = 16.dp, end = 4.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    // Mode Selector Dropdown (Standard / Scientific / Graphing / Matrix)
-                    Box {
+                    CalqLogo(
+                        size = CalqLogoSizes.Header,
+                        contentDescription = "CALQ",
+                        modifier = Modifier.testTag("calculator_brand_logo")
+                    )
+
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(0.dp)
+                    ) {
+                        IconButton(
+                            onClick = {
+                                if (!canShare) return@IconButton
+                                soundManager.performHaptic(view, HapticType.TICK)
+                                if (onShareCalculation != null) {
+                                    onShareCalculation(shareText)
+                                } else {
+                                    runCatching {
+                                        context.startActivity(createShareCalculationIntent(shareText))
+                                    }
+                                }
+                            },
+                            enabled = canShare,
+                            modifier = Modifier
+                                .size(CalqSpacing.touchTarget)
+                                .testTag("share_calculation_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.Share,
+                                contentDescription = "Share Calculation",
+                                tint = if (canShare) colors.onSurface else colors.onSurfaceVariant.copy(alpha = 0.38f),
+                                modifier = Modifier.size(23.dp)
+                            )
+                        }
+
+                        IconButton(
+                            onClick = {
+                                saveTitle = ""
+                                showSaveDialog = true
+                            },
+                            enabled = canSave,
+                            modifier = Modifier
+                                .size(CalqSpacing.touchTarget)
+                                .testTag("save_calculation_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.BookmarkBorder,
+                                contentDescription = "Save Calculation",
+                                tint = if (canSave) colors.onSurface else colors.onSurfaceVariant.copy(alpha = 0.38f),
+                                modifier = Modifier.size(24.dp)
+                            )
+                        }
+
+                        IconButton(
+                            onClick = {
+                                soundManager.performHaptic(view, HapticType.TOGGLE)
+                                viewModel.toggleMode()
+                            },
+                            modifier = Modifier
+                                .size(CalqSpacing.touchTarget)
+                                .semantics {
+                                    contentDescription = if (isScientific) {
+                                        "Collapse Scientific Controls"
+                                    } else {
+                                        "Expand Scientific Controls"
+                                    }
+                                    stateDescription = if (isScientific) "Expanded" else "Collapsed"
+                                }
+                                .testTag("toggle_mode_button")
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(36.dp)
+                                    .clip(CalqShapes.default)
+                                    .background(sciToggleBg),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                CalqScientificModeIcon(
+                                    tint = sciToggleTint,
+                                    iconSize = 24.dp
+                                )
+                            }
+                        }
+
+                        IconButton(
+                            onClick = onOpenMenu,
+                            modifier = Modifier
+                                .size(CalqSpacing.touchTarget)
+                                .testTag("hamburger_menu_button")
+                        ) {
+                            CalqHamburgerCloseIcon(
+                                isOpen = isDrawerOpen,
+                                tint = colors.onSurface,
+                                iconSize = 25.dp,
+                                contentDescription = if (isDrawerOpen) "Close Navigation Menu" else "Open Navigation Menu"
+                            )
+                        }
+                    }
+                }
+                HorizontalDivider(thickness = CalqSpacing.divider, color = colors.gridBorder)
+
+                Spacer(modifier = Modifier.height(sectionGap))
+
+                // 2. Dotted Rounded Display Card (Expression upper-right, Result lower-right)
+                StitchCalculatorDisplay(
+                    expression = uiState.expression,
+                    primaryResult = uiState.primaryResultText,
+                    isErrorState = uiState.isResultErrorState,
+                    supportingErrorText = uiState.primaryResultSupportingText,
+                    evaluationEventId = uiState.evaluationEventId,
+                    errorEventId = uiState.errorEventId,
+                    clearEventId = uiState.clearEventId,
+                    lastClearHadContent = uiState.lastClearHadContent,
+                    compact = isScientific || isCompactPortrait,
+                    reducedMotion = reducedMotion,
+                    soundManager = soundManager,
+                    onBackspace = {
+                        val before = viewModel.uiState.value
+                        viewModel.onBackspace()
+                        val after = viewModel.uiState.value
+                        after.expression != before.expression ||
+                            after.displayValue != before.displayValue ||
+                            after.hasError != before.hasError
+                    },
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxWidth()
+                        .padding(horizontal = 12.dp)
+                )
+
+                Spacer(modifier = Modifier.height(if (isScientific) 6.dp else sectionGap))
+
+                // 3. Expandable Scientific Panel (2nd toggle + 3x5 Function Strip)
+                AnimatedVisibility(
+                    visible = isScientific,
+                    enter = if (reducedMotion) {
+                        EnterTransition.None
+                    } else {
+                        expandVertically(tween(CalqMotion.enterDurationMs)) + fadeIn(tween(CalqMotion.enterDurationMs))
+                    },
+                    exit = if (reducedMotion) {
+                        ExitTransition.None
+                    } else {
+                        shrinkVertically(tween(CalqMotion.exitDurationMs)) + fadeOut(tween(CalqMotion.exitDurationMs))
+                    }
+                ) {
+                    Column(modifier = Modifier.fillMaxWidth()) {
                         Row(
                             modifier = Modifier
-                                .defaultMinSize(minHeight = CalqSpacing.touchTarget)
-                                .clip(CalqShapes.default)
-                                .clickable(role = Role.DropdownList) { modeDropdownExpanded = true }
-                                .padding(horizontal = 8.dp)
-                                .testTag("toggle_mode_button"),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(2.dp)
+                                .fillMaxWidth()
+                                .padding(horizontal = 12.dp),
+                            horizontalArrangement = Arrangement.End,
+                            verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Text(
-                                text = if (isScientific) "Scientific" else "Standard",
-                                style = MaterialTheme.typography.labelLarge,
-                                fontWeight = FontWeight.Medium,
-                                color = colors.onSurface
+                            val invDuration = if (reducedMotion) 0 else CalqMotion.exitDurationMs
+                            val invBg by animateColorAsState(
+                                targetValue = if (uiState.isInverse) colors.primary else colors.surfaceContainerLow,
+                                animationSpec = tween(invDuration),
+                                label = "invBg"
                             )
-                            Icon(
-                                imageVector = Icons.Default.KeyboardArrowDown,
-                                contentDescription = "Switch Calculator Mode",
-                                tint = colors.onSurface,
+                            val invBorder by animateColorAsState(
+                                targetValue = if (uiState.isInverse) colors.primary else colors.outlineVariant,
+                                animationSpec = tween(invDuration),
+                                label = "invBorder"
+                            )
+                            val invFg by animateColorAsState(
+                                targetValue = if (uiState.isInverse) colors.onPrimary else colors.onSurface,
+                                animationSpec = tween(invDuration),
+                                label = "invFg"
+                            )
+                            Box(
                                 modifier = Modifier
-                                    .size(18.dp)
-                                    .graphicsLayer { rotationZ = modeChevronRotation }
-                            )
-                        }
-
-                        DropdownMenu(
-                            expanded = modeDropdownExpanded,
-                            onDismissRequest = { modeDropdownExpanded = false },
-                            modifier = Modifier
-                                .background(if (colors.isDark) colors.surfaceContainerLow else colors.surfaceContainerLowest)
-                                .border(CalqSpacing.divider, colors.outlineVariant, CalqShapes.default)
-                        ) {
-                            DropdownMenuItem(
-                                text = {
+                                    .defaultMinSize(minWidth = CalqSpacing.touchTarget, minHeight = CalqSpacing.touchTarget)
+                                    .clip(CalqShapes.default)
+                                    .clickable(role = Role.Button) {
+                                        soundManager.performHaptic(view, HapticType.TOGGLE)
+                                        viewModel.toggleInverse()
+                                    }
+                                    .testTag("key_inverse")
+                                    .semantics {
+                                        contentDescription = if (uiState.isInverse) "Inverse functions active" else "Enable inverse functions"
+                                    },
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Surface(
+                                    shape = CalqShapes.default,
+                                    color = invBg,
+                                    border = BorderStroke(CalqSpacing.divider, invBorder)
+                                ) {
                                     Text(
-                                        text = "Standard",
-                                        style = MaterialTheme.typography.bodyMedium,
-                                        fontWeight = if (!isScientific) FontWeight.SemiBold else FontWeight.Normal,
-                                        color = if (!isScientific) colors.primary else colors.onSurface
+                                        text = "2nd",
+                                        style = MaterialTheme.typography.labelMedium,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = invFg,
+                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp)
                                     )
-                                },
-                                onClick = {
-                                    modeDropdownExpanded = false
-                                    viewModel.setMode(CalculatorMode.STANDARD)
-                                },
-                                modifier = Modifier.testTag("mode_menu_standard")
-                            )
-                            DropdownMenuItem(
-                                text = {
-                                    Text(
-                                        text = "Scientific",
-                                        style = MaterialTheme.typography.bodyMedium,
-                                        fontWeight = if (isScientific) FontWeight.SemiBold else FontWeight.Normal,
-                                        color = if (isScientific) colors.primary else colors.onSurface
-                                    )
-                                },
-                                onClick = {
-                                    modeDropdownExpanded = false
-                                    viewModel.setMode(CalculatorMode.SCIENTIFIC)
-                                },
-                                modifier = Modifier.testTag("mode_menu_scientific")
-                            )
-                            HorizontalDivider(thickness = CalqSpacing.divider, color = colors.outlineVariant)
-                            DropdownMenuItem(
-                                text = {
-                                    Text(
-                                        text = "Graphing",
-                                        style = MaterialTheme.typography.bodyMedium,
-                                        color = colors.onSurface
-                                    )
-                                },
-                                onClick = {
-                                    modeDropdownExpanded = false
-                                    onNavigateToGraphing()
-                                },
-                                modifier = Modifier.testTag("mode_menu_graphing")
-                            )
-                            DropdownMenuItem(
-                                text = {
-                                    Text(
-                                        text = "Matrix",
-                                        style = MaterialTheme.typography.bodyMedium,
-                                        color = colors.onSurface
-                                    )
-                                },
-                                onClick = {
-                                    modeDropdownExpanded = false
-                                    onNavigateToMatrix()
-                                },
-                                modifier = Modifier.testTag("mode_menu_matrix")
-                            )
-                        }
-                    }
-                }
-
-                // Right side: 2nd inverse modifier in Scientific mode
-                if (isScientific) {
-                    val invDuration = if (reducedMotion) 0 else CalqMotion.exitDurationMs
-                    val invBg by animateColorAsState(
-                        targetValue = if (uiState.isInverse) colors.primary else colors.surfaceContainerLow,
-                        animationSpec = tween(invDuration),
-                        label = "invBg"
-                    )
-                    val invBorder by animateColorAsState(
-                        targetValue = if (uiState.isInverse) colors.primary else colors.outlineVariant,
-                        animationSpec = tween(invDuration),
-                        label = "invBorder"
-                    )
-                    val invFg by animateColorAsState(
-                        targetValue = if (uiState.isInverse) colors.onPrimary else colors.onSurface,
-                        animationSpec = tween(invDuration),
-                        label = "invFg"
-                    )
-                    Box(
-                        modifier = Modifier
-                            .defaultMinSize(minWidth = CalqSpacing.touchTarget, minHeight = CalqSpacing.touchTarget)
-                            .clip(CalqShapes.default)
-                            .clickable(role = Role.Button) {
-                                soundManager.performHaptic(view, HapticType.TOGGLE)
-                                viewModel.toggleInverse()
+                                }
                             }
-                            .testTag("key_inverse")
-                            .semantics {
-                                contentDescription = if (uiState.isInverse) "Inverse functions active" else "Enable inverse functions"
-                            },
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Surface(
-                            shape = CalqShapes.default,
-                            color = invBg,
-                            border = BorderStroke(CalqSpacing.divider, invBorder)
-                        ) {
-                            Text(
-                                text = "2nd",
-                                style = MaterialTheme.typography.labelMedium,
-                                fontWeight = FontWeight.SemiBold,
-                                color = invFg,
-                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
-                            )
                         }
+
+                        ScientificKeypad(
+                            uiState = uiState,
+                            soundManager = soundManager,
+                            viewModel = viewModel
+                        )
                     }
                 }
-            }
 
-            // 3. Stitch Minimal 2-Row Display Area (Expression + Live/Committed Result)
-            StitchCalculatorDisplay(
-                expression = uiState.expression,
-                primaryResult = uiState.primaryResultText,
-                isErrorState = uiState.isResultErrorState,
-                supportingErrorText = uiState.primaryResultSupportingText,
-                evaluationEventId = uiState.evaluationEventId,
-                errorEventId = uiState.errorEventId,
-                clearEventId = uiState.clearEventId,
-                lastClearHadContent = uiState.lastClearHadContent,
-                compact = isScientific,
-                reducedMotion = reducedMotion,
-                soundManager = soundManager,
-                onBackspace = {
-                    val before = viewModel.uiState.value
-                    viewModel.onBackspace()
-                    val after = viewModel.uiState.value
-                    after.expression != before.expression ||
-                        after.displayValue != before.displayValue ||
-                        after.hasError != before.hasError
-                },
-                modifier = Modifier
-                    .weight(1f)
-                    .fillMaxWidth()
-            )
-
-            // 4. Scientific 3x5 Function Strip (Animated unfold)
-            AnimatedVisibility(
-                visible = isScientific,
-                enter = if (reducedMotion) {
-                    EnterTransition.None
-                } else {
-                    expandVertically(tween(CalqMotion.enterDurationMs)) + fadeIn(tween(CalqMotion.enterDurationMs))
-                },
-                exit = if (reducedMotion) {
-                    ExitTransition.None
-                } else {
-                    shrinkVertically(tween(CalqMotion.exitDurationMs)) + fadeOut(tween(CalqMotion.exitDurationMs))
-                }
-            ) {
-                ScientificKeypad(
+                // 4. Rounded 4x5 Standard Keypad (preserving Backspace and all existing operations)
+                StandardKeypad(
                     uiState = uiState,
                     soundManager = soundManager,
-                    viewModel = viewModel
+                    viewModel = viewModel,
+                    rowHeight = keypadRowHeight,
+                    roundedStyle = true,
+                    keySpacing = keyGap,
+                    modifier = Modifier.padding(
+                        start = 12.dp,
+                        end = 12.dp,
+                        top = if (isScientific) 4.dp else 0.dp,
+                        bottom = if (isCompactPortrait) 8.dp else 12.dp
+                    )
                 )
             }
-
-            // 5. Stitch 4x5 Edge-to-Edge Architectural Keypad
-            StandardKeypad(
-                uiState = uiState,
-                soundManager = soundManager,
-                viewModel = viewModel,
-                rowHeight = keypadRowHeight
-            )
-        }
         }
     }
 
@@ -831,9 +852,42 @@ private fun StitchCalculatorDisplay(
         else -> with(density) { (incomingZeroOffsetDp.value - 2f * acDipT).dp.toPx() }
     }
 
+    val dotColor = if (colors.isDark) {
+        colors.onSurfaceVariant.copy(alpha = 0.14f)
+    } else {
+        colors.outline.copy(alpha = 0.22f)
+    }
+    val displaySurfaceColor = if (isLandscape) {
+        colors.surfaceContainerHigh.copy(alpha = doubleTapFlashAlpha.value)
+    } else {
+        if (colors.isDark) colors.surfaceContainerLow else colors.surfaceContainerLowest
+    }
+    val displayShapeModifier = if (isLandscape) {
+        Modifier
+            .background(displaySurfaceColor)
+            .calqDottedSurface(
+                dotColor = dotColor,
+                dotDiameter = 2.dp,
+                spacing = 24.dp,
+                edgePadding = 10.dp
+            )
+    } else {
+        Modifier
+            .clip(CalqShapes.lg)
+            .background(displaySurfaceColor)
+            .background(colors.surfaceContainerHigh.copy(alpha = doubleTapFlashAlpha.value))
+            .calqDottedSurface(
+                dotColor = dotColor,
+                dotDiameter = 2.dp,
+                spacing = 28.dp,
+                edgePadding = 16.dp
+            )
+            .border(CalqSpacing.divider, colors.outlineVariant, CalqShapes.lg)
+    }
+
     Column(
         modifier = modifier
-            .background(colors.surfaceContainerHigh.copy(alpha = doubleTapFlashAlpha.value))
+            .then(displayShapeModifier)
             .pointerInput(reducedMotion) {
                 detectTapGestures(
                     onDoubleTap = {
@@ -852,26 +906,27 @@ private fun StitchCalculatorDisplay(
                 )
             }
             .padding(
-                start = if (isLandscape) 14.dp else CalqSpacing.lg20,
-                end = if (isLandscape) 16.dp else CalqSpacing.lg20,
-                top = if (isLandscape) 4.dp else 8.dp,
+                start = if (isLandscape) 14.dp else 18.dp,
+                end = if (isLandscape) 16.dp else 18.dp,
+                top = if (isLandscape) 4.dp else if (compact) 12.dp else 18.dp,
                 bottom = when {
                     isLandscape -> 6.dp
-                    compact -> 10.dp
-                    else -> 18.dp
+                    compact -> 12.dp
+                    else -> 20.dp
                 }
             )
             .testTag("calculator_display"),
-        verticalArrangement = Arrangement.Bottom,
+        verticalArrangement = if (isLandscape) Arrangement.Bottom else Arrangement.SpaceBetween,
         horizontalAlignment = Alignment.End
     ) {
         Box(
-            modifier = Modifier.fillMaxWidth(),
-            contentAlignment = Alignment.BottomEnd
+            modifier = if (isLandscape) Modifier.fillMaxWidth() else Modifier.fillMaxSize(),
+            contentAlignment = if (isLandscape) Alignment.BottomEnd else Alignment.Center
         ) {
             // Live authoritative display column
             Column(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = if (isLandscape) Modifier.fillMaxWidth() else Modifier.fillMaxSize(),
+                verticalArrangement = if (isLandscape) Arrangement.Bottom else Arrangement.SpaceBetween,
                 horizontalAlignment = Alignment.End
             ) {
                 // Row 1: Complete Expression (smaller secondary typography, right-aligned, horizontally scrollable)
@@ -895,61 +950,66 @@ private fun StitchCalculatorDisplay(
                     )
                 }
 
-                Spacer(modifier = Modifier.height(lineSpacing))
+                Spacer(modifier = if (isLandscape) Modifier.height(lineSpacing) else Modifier.height(0.dp))
 
-                // Row 2: Live / Committed Result (primary visual focus, tabular Mulish, right-aligned)
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .horizontalScroll(resultScrollState),
-                    contentAlignment = Alignment.CenterEnd
+                // Row 2: Live / Committed Result + optional supporting error caption
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalAlignment = Alignment.End
                 ) {
-                    val errorLiveRegionModifier = if (isErrorState) {
-                        Modifier.semantics { liveRegion = LiveRegionMode.Polite }
-                    } else {
-                        Modifier
-                    }
-                    Text(
-                        text = primaryResult.ifEmpty { " " },
-                        fontFamily = MulishFontFamily,
-                        fontWeight = FontWeight.Medium,
-                        fontSize = resultFontSize,
-                        lineHeight = (resultFontSize.value + 6f).sp,
-                        letterSpacing = (-0.75).sp,
-                        style = MaterialTheme.typography.displayLarge.copy(
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(resultScrollState),
+                        contentAlignment = Alignment.CenterEnd
+                    ) {
+                        val errorLiveRegionModifier = if (isErrorState) {
+                            Modifier.semantics { liveRegion = LiveRegionMode.Polite }
+                        } else {
+                            Modifier
+                        }
+                        Text(
+                            text = primaryResult.ifEmpty { " " },
+                            fontFamily = MulishFontFamily,
+                            fontWeight = FontWeight.Medium,
                             fontSize = resultFontSize,
                             lineHeight = (resultFontSize.value + 6f).sp,
-                            fontFeatureSettings = "tnum"
-                        ),
-                        color = primaryResultColor,
-                        textAlign = TextAlign.End,
-                        maxLines = 1,
-                        modifier = Modifier
-                            .graphicsLayer {
-                                translationX = with(density) { shakeOffsetDp.value.dp.toPx() }
-                                translationY = liveMainTranslationY
-                                scaleX = liveMainScale
-                                scaleY = liveMainScale
-                                alpha = liveMainAlpha
-                                transformOrigin = TransformOrigin(1f, 0.5f)
-                            }
-                            .then(errorLiveRegionModifier)
-                            .testTag("display_main_text")
-                    )
-                }
+                            letterSpacing = (-0.75).sp,
+                            style = MaterialTheme.typography.displayLarge.copy(
+                                fontSize = resultFontSize,
+                                lineHeight = (resultFontSize.value + 6f).sp,
+                                fontFeatureSettings = "tnum"
+                            ),
+                            color = primaryResultColor,
+                            textAlign = TextAlign.End,
+                            maxLines = 1,
+                            modifier = Modifier
+                                .graphicsLayer {
+                                    translationX = with(density) { shakeOffsetDp.value.dp.toPx() }
+                                    translationY = liveMainTranslationY
+                                    scaleX = liveMainScale
+                                    scaleY = liveMainScale
+                                    alpha = liveMainAlpha
+                                    transformOrigin = TransformOrigin(1f, 0.5f)
+                                }
+                                .then(errorLiveRegionModifier)
+                                .testTag("display_main_text")
+                        )
+                    }
 
-                // Optional supporting clarification for error / Undefined states only
-                if (isErrorState && supportingErrorText != null) {
-                    Spacer(modifier = Modifier.height(2.dp))
-                    Text(
-                        text = supportingErrorText,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = colors.error.copy(alpha = 0.85f),
-                        textAlign = TextAlign.End,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.testTag("display_error_detail_text")
-                    )
+                    // Optional supporting clarification for error / Undefined states only
+                    if (isErrorState && supportingErrorText != null) {
+                        Spacer(modifier = Modifier.height(2.dp))
+                        Text(
+                            text = supportingErrorText,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = colors.error.copy(alpha = 0.85f),
+                            textAlign = TextAlign.End,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.testTag("display_error_detail_text")
+                        )
+                    }
                 }
             }
 
@@ -971,10 +1031,17 @@ private fun StitchCalculatorDisplay(
                 val mainBlurPx = with(density) { (CalqMotion.clearVanishBlurDp * mainAlphaT).dp.toPx() }
 
                 Column(
-                    modifier = Modifier
-                        .matchParentSize()
-                        .wrapContentHeight(align = Alignment.Bottom, unbounded = true)
-                        .clearAndSetSemantics {},
+                    modifier = if (isLandscape) {
+                        Modifier
+                            .matchParentSize()
+                            .wrapContentHeight(align = Alignment.Bottom, unbounded = true)
+                            .clearAndSetSemantics {}
+                    } else {
+                        Modifier
+                            .matchParentSize()
+                            .clearAndSetSemantics {}
+                    },
+                    verticalArrangement = if (isLandscape) Arrangement.Bottom else Arrangement.SpaceBetween,
                     horizontalAlignment = Alignment.End
                 ) {
                     Box(
@@ -1005,61 +1072,66 @@ private fun StitchCalculatorDisplay(
                         )
                     }
 
-                    Spacer(modifier = Modifier.height(activeGhost.lineSpacing))
+                    Spacer(modifier = if (isLandscape) Modifier.height(activeGhost.lineSpacing) else Modifier.height(0.dp))
 
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .graphicsLayer {
-                                translationY = -mainLiftPx
-                                scaleX = mainScale
-                                scaleY = mainScale
-                                alpha = mainAlpha
-                                transformOrigin = TransformOrigin(1f, 0.5f)
-                                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && mainBlurPx >= 0.5f) {
-                                    renderEffect = BlurEffect(mainBlurPx, mainBlurPx, TileMode.Decal)
-                                }
-                            }
-                            .clipToBounds(),
-                        contentAlignment = Alignment.CenterEnd
+                    Column(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalAlignment = Alignment.End
                     ) {
-                        Text(
-                            text = activeGhost.primaryResult.ifEmpty { " " },
-                            fontFamily = MulishFontFamily,
-                            fontWeight = FontWeight.Medium,
-                            fontSize = activeGhost.resultFontSize,
-                            lineHeight = (activeGhost.resultFontSize.value + 6f).sp,
-                            letterSpacing = (-0.75).sp,
-                            style = MaterialTheme.typography.displayLarge.copy(
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .graphicsLayer {
+                                    translationY = -mainLiftPx
+                                    scaleX = mainScale
+                                    scaleY = mainScale
+                                    alpha = mainAlpha
+                                    transformOrigin = TransformOrigin(1f, 0.5f)
+                                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && mainBlurPx >= 0.5f) {
+                                        renderEffect = BlurEffect(mainBlurPx, mainBlurPx, TileMode.Decal)
+                                    }
+                                }
+                                .clipToBounds(),
+                            contentAlignment = Alignment.CenterEnd
+                        ) {
+                            Text(
+                                text = activeGhost.primaryResult.ifEmpty { " " },
+                                fontFamily = MulishFontFamily,
+                                fontWeight = FontWeight.Medium,
                                 fontSize = activeGhost.resultFontSize,
                                 lineHeight = (activeGhost.resultFontSize.value + 6f).sp,
-                                fontFeatureSettings = "tnum"
-                            ),
-                            color = activeGhost.primaryResultColor,
-                            textAlign = TextAlign.End,
-                            maxLines = 1,
-                            softWrap = false,
-                            modifier = Modifier.wrapContentWidth(align = Alignment.End, unbounded = true)
-                        )
-                    }
+                                letterSpacing = (-0.75).sp,
+                                style = MaterialTheme.typography.displayLarge.copy(
+                                    fontSize = activeGhost.resultFontSize,
+                                    lineHeight = (activeGhost.resultFontSize.value + 6f).sp,
+                                    fontFeatureSettings = "tnum"
+                                ),
+                                color = activeGhost.primaryResultColor,
+                                textAlign = TextAlign.End,
+                                maxLines = 1,
+                                softWrap = false,
+                                modifier = Modifier.wrapContentWidth(align = Alignment.End, unbounded = true)
+                            )
+                        }
 
-                    if (activeGhost.isErrorState && activeGhost.supportingErrorText != null) {
-                        Spacer(modifier = Modifier.height(2.dp))
-                        Text(
-                            text = activeGhost.supportingErrorText,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = colors.error.copy(alpha = 0.85f),
-                            textAlign = TextAlign.End,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.graphicsLayer {
-                                translationY = -exprLiftPx
-                                scaleX = exprScale
-                                scaleY = exprScale
-                                alpha = exprAlpha
-                                transformOrigin = TransformOrigin(1f, 0.5f)
-                            }
-                        )
+                        if (activeGhost.isErrorState && activeGhost.supportingErrorText != null) {
+                            Spacer(modifier = Modifier.height(2.dp))
+                            Text(
+                                text = activeGhost.supportingErrorText,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = colors.error.copy(alpha = 0.85f),
+                                textAlign = TextAlign.End,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.graphicsLayer {
+                                    translationY = -exprLiftPx
+                                    scaleX = exprScale
+                                    scaleY = exprScale
+                                    alpha = exprAlpha
+                                    transformOrigin = TransformOrigin(1f, 0.5f)
+                                }
+                            )
+                        }
                     }
                 }
             }
@@ -1081,218 +1153,270 @@ fun StandardKeypad(
     soundManager: TactileFeedbackManager,
     viewModel: CalculatorViewModel,
     rowHeight: Dp = 68.dp,
+    roundedStyle: Boolean = true,
+    keySpacing: Dp = 8.dp,
     modifier: Modifier = Modifier
 ) {
     val colors = LocalCalqColors.current
     val clearLabel = if (uiState.expression.isEmpty() && uiState.displayValue == "0") "AC" else "C"
 
-    Column(
-        modifier = modifier
+    val cellShape = if (roundedStyle) CalqShapes.md else CalqShapes.none
+    val spacing = if (roundedStyle) keySpacing else CalqSpacing.divider
+
+    val numBg = if (colors.isDark) colors.surfaceContainerLow else colors.surfaceContainerLowest
+    val numPressedBg = if (colors.isDark) colors.surfaceContainerHigh else colors.surfaceContainerLow
+    val numBorder = if (roundedStyle) BorderStroke(CalqSpacing.divider, colors.outlineVariant) else null
+
+    val opBg = if (roundedStyle) colors.primaryContainer else colors.keypadOperatorBg
+    val opPressedBg = if (roundedStyle) colors.errorContainer else colors.keypadOperatorPressedBg
+    val opContent = if (roundedStyle) colors.primary else colors.keypadOperatorContent
+    val opBorder = if (roundedStyle) BorderStroke(CalqSpacing.divider, colors.primaryContainer) else null
+
+    val eqBg = colors.primary
+    val eqPressedBg = colors.primary.copy(alpha = 0.85f)
+    val eqContent = colors.onPrimary
+
+    val containerModifier = if (roundedStyle) {
+        modifier.fillMaxWidth()
+    } else {
+        modifier
             .fillMaxWidth()
             .background(colors.gridBorder)
-            .padding(top = CalqSpacing.divider),
-        verticalArrangement = Arrangement.spacedBy(CalqSpacing.divider)
+            .padding(top = CalqSpacing.divider)
+    }
+
+    Column(
+        modifier = containerModifier,
+        verticalArrangement = Arrangement.spacedBy(spacing)
     ) {
         // Row 1: AC/C, +/−, %, ÷
-        KeypadRow(height = rowHeight) {
+        KeypadRow(height = rowHeight, spacing = spacing) {
             CalqKeypadCell(
                 label = clearLabel,
-                backgroundColor = colors.keypadCellBg,
-                pressedBackgroundColor = colors.keypadCellPressedBg,
+                backgroundColor = numBg,
+                pressedBackgroundColor = numPressedBg,
                 contentColor = colors.primary,
                 textStyle = CalqMonoTypography.keypadUtility,
                 contentDescriptionText = if (clearLabel == "AC") "All Clear" else "Clear",
                 keyType = SoundKeyType.UTILITY,
                 soundManager = soundManager,
                 testTag = "key_clear",
+                shape = cellShape,
+                border = numBorder,
                 modifier = Modifier.weight(1f).fillMaxHeight(),
                 onClick = { viewModel.onClear() }
             )
             CalqKeypadCell(
                 label = "+/−",
-                backgroundColor = colors.keypadCellBg,
-                pressedBackgroundColor = colors.keypadCellPressedBg,
+                backgroundColor = numBg,
+                pressedBackgroundColor = numPressedBg,
                 contentColor = colors.onSurface,
                 textStyle = CalqMonoTypography.keypadUtility,
                 contentDescriptionText = "Toggle Sign",
                 keyType = SoundKeyType.UTILITY,
                 soundManager = soundManager,
                 testTag = "key_negate",
+                shape = cellShape,
+                border = numBorder,
                 modifier = Modifier.weight(1f).fillMaxHeight(),
                 onClick = { viewModel.onNegate() }
             )
             CalqKeypadCell(
                 label = "%",
-                backgroundColor = colors.keypadCellBg,
-                pressedBackgroundColor = colors.keypadCellPressedBg,
+                backgroundColor = numBg,
+                pressedBackgroundColor = numPressedBg,
                 contentColor = colors.onSurface,
                 textStyle = CalqMonoTypography.keypadUtility,
                 contentDescriptionText = "Percent",
                 keyType = SoundKeyType.UTILITY,
                 soundManager = soundManager,
                 testTag = "key_percent",
+                shape = cellShape,
+                border = numBorder,
                 modifier = Modifier.weight(1f).fillMaxHeight(),
                 onClick = { viewModel.onPercentage() }
             )
             CalqKeypadCell(
                 label = "÷",
-                backgroundColor = colors.keypadOperatorBg,
-                pressedBackgroundColor = colors.keypadOperatorPressedBg,
-                contentColor = colors.keypadOperatorContent,
+                backgroundColor = opBg,
+                pressedBackgroundColor = opPressedBg,
+                contentColor = opContent,
                 textStyle = CalqMonoTypography.keypadOperator,
                 contentDescriptionText = "Divide",
                 keyType = SoundKeyType.OPERATOR,
                 soundManager = soundManager,
                 testTag = "key_divide",
+                shape = cellShape,
+                border = opBorder,
                 modifier = Modifier.weight(1f).fillMaxHeight(),
                 onClick = { viewModel.onOperator("÷") }
             )
         }
 
         // Row 2: 7, 8, 9, ×
-        KeypadRow(height = rowHeight) {
+        KeypadRow(height = rowHeight, spacing = spacing) {
             listOf("7", "8", "9").forEach { digit ->
                 CalqKeypadCell(
                     label = digit,
-                    backgroundColor = colors.keypadCellBg,
-                    pressedBackgroundColor = colors.keypadCellPressedBg,
+                    backgroundColor = numBg,
+                    pressedBackgroundColor = numPressedBg,
                     contentColor = colors.onSurface,
                     textStyle = CalqMonoTypography.keypadDigit,
                     keyType = SoundKeyType.NUMBER,
                     soundManager = soundManager,
                     testTag = "key_$digit",
+                    shape = cellShape,
+                    border = numBorder,
                     modifier = Modifier.weight(1f).fillMaxHeight(),
                     onClick = { viewModel.onDigit(digit) }
                 )
             }
             CalqKeypadCell(
                 label = "×",
-                backgroundColor = colors.keypadOperatorBg,
-                pressedBackgroundColor = colors.keypadOperatorPressedBg,
-                contentColor = colors.keypadOperatorContent,
+                backgroundColor = opBg,
+                pressedBackgroundColor = opPressedBg,
+                contentColor = opContent,
                 textStyle = CalqMonoTypography.keypadOperator,
                 contentDescriptionText = "Multiply",
                 keyType = SoundKeyType.OPERATOR,
                 soundManager = soundManager,
                 testTag = "key_multiply",
+                shape = cellShape,
+                border = opBorder,
                 modifier = Modifier.weight(1f).fillMaxHeight(),
                 onClick = { viewModel.onOperator("×") }
             )
         }
 
         // Row 3: 4, 5, 6, −
-        KeypadRow(height = rowHeight) {
+        KeypadRow(height = rowHeight, spacing = spacing) {
             listOf("4", "5", "6").forEach { digit ->
                 CalqKeypadCell(
                     label = digit,
-                    backgroundColor = colors.keypadCellBg,
-                    pressedBackgroundColor = colors.keypadCellPressedBg,
+                    backgroundColor = numBg,
+                    pressedBackgroundColor = numPressedBg,
                     contentColor = colors.onSurface,
                     textStyle = CalqMonoTypography.keypadDigit,
                     keyType = SoundKeyType.NUMBER,
                     soundManager = soundManager,
                     testTag = "key_$digit",
+                    shape = cellShape,
+                    border = numBorder,
                     modifier = Modifier.weight(1f).fillMaxHeight(),
                     onClick = { viewModel.onDigit(digit) }
                 )
             }
             CalqKeypadCell(
                 label = "−",
-                backgroundColor = colors.keypadOperatorBg,
-                pressedBackgroundColor = colors.keypadOperatorPressedBg,
-                contentColor = colors.keypadOperatorContent,
+                backgroundColor = opBg,
+                pressedBackgroundColor = opPressedBg,
+                contentColor = opContent,
                 textStyle = CalqMonoTypography.keypadOperator,
                 contentDescriptionText = "Subtract",
                 keyType = SoundKeyType.OPERATOR,
                 soundManager = soundManager,
                 testTag = "key_subtract",
+                shape = cellShape,
+                border = opBorder,
                 modifier = Modifier.weight(1f).fillMaxHeight(),
                 onClick = { viewModel.onOperator("-") }
             )
         }
 
         // Row 4: 1, 2, 3, +
-        KeypadRow(height = rowHeight) {
+        KeypadRow(height = rowHeight, spacing = spacing) {
             listOf("1", "2", "3").forEach { digit ->
                 CalqKeypadCell(
                     label = digit,
-                    backgroundColor = colors.keypadCellBg,
-                    pressedBackgroundColor = colors.keypadCellPressedBg,
+                    backgroundColor = numBg,
+                    pressedBackgroundColor = numPressedBg,
                     contentColor = colors.onSurface,
                     textStyle = CalqMonoTypography.keypadDigit,
                     keyType = SoundKeyType.NUMBER,
                     soundManager = soundManager,
                     testTag = "key_$digit",
+                    shape = cellShape,
+                    border = numBorder,
                     modifier = Modifier.weight(1f).fillMaxHeight(),
                     onClick = { viewModel.onDigit(digit) }
                 )
             }
             CalqKeypadCell(
                 label = "+",
-                backgroundColor = colors.keypadOperatorBg,
-                pressedBackgroundColor = colors.keypadOperatorPressedBg,
-                contentColor = colors.keypadOperatorContent,
+                backgroundColor = opBg,
+                pressedBackgroundColor = opPressedBg,
+                contentColor = opContent,
                 textStyle = CalqMonoTypography.keypadOperator,
                 contentDescriptionText = "Add",
                 keyType = SoundKeyType.OPERATOR,
                 soundManager = soundManager,
                 testTag = "key_add",
+                shape = cellShape,
+                border = opBorder,
                 modifier = Modifier.weight(1f).fillMaxHeight(),
                 onClick = { viewModel.onOperator("+") }
             )
         }
 
         // Row 5: 0, ., Backspace, =
-        KeypadRow(height = rowHeight) {
+        KeypadRow(height = rowHeight, spacing = spacing) {
             CalqKeypadCell(
                 label = "0",
-                backgroundColor = colors.keypadCellBg,
-                pressedBackgroundColor = colors.keypadCellPressedBg,
+                backgroundColor = numBg,
+                pressedBackgroundColor = numPressedBg,
                 contentColor = colors.onSurface,
                 textStyle = CalqMonoTypography.keypadDigit,
                 keyType = SoundKeyType.NUMBER,
                 soundManager = soundManager,
                 testTag = "key_0",
+                shape = cellShape,
+                border = numBorder,
                 modifier = Modifier.weight(1f).fillMaxHeight(),
                 onClick = { viewModel.onDigit("0") }
             )
             CalqKeypadCell(
                 label = ".",
-                backgroundColor = colors.keypadCellBg,
-                pressedBackgroundColor = colors.keypadCellPressedBg,
+                backgroundColor = numBg,
+                pressedBackgroundColor = numPressedBg,
                 contentColor = colors.onSurface,
                 textStyle = CalqMonoTypography.keypadDigit,
                 contentDescriptionText = "Decimal Point",
                 keyType = SoundKeyType.NUMBER,
                 soundManager = soundManager,
                 testTag = "key_decimal",
+                shape = cellShape,
+                border = numBorder,
                 modifier = Modifier.weight(1f).fillMaxHeight(),
                 onClick = { viewModel.onDecimal() }
             )
             CalqKeypadCell(
                 label = "⌫",
                 icon = Icons.AutoMirrored.Outlined.Backspace,
-                backgroundColor = colors.keypadCellBg,
-                pressedBackgroundColor = colors.keypadCellPressedBg,
+                backgroundColor = numBg,
+                pressedBackgroundColor = numPressedBg,
                 contentColor = colors.onSurface,
                 contentDescriptionText = "Backspace",
                 keyType = SoundKeyType.UTILITY,
                 soundManager = soundManager,
                 testTag = "key_backspace",
+                shape = cellShape,
+                border = numBorder,
                 modifier = Modifier.weight(1f).fillMaxHeight(),
                 onClick = { viewModel.onBackspace() }
             )
             CalqKeypadCell(
                 label = "=",
-                backgroundColor = colors.keypadOperatorBg,
-                pressedBackgroundColor = colors.keypadOperatorPressedBg,
-                contentColor = colors.keypadOperatorContent,
+                backgroundColor = eqBg,
+                pressedBackgroundColor = eqPressedBg,
+                contentColor = eqContent,
                 textStyle = CalqMonoTypography.keypadOperator,
                 contentDescriptionText = "Equals",
                 keyType = SoundKeyType.EQUALS,
                 hapticType = null,
                 soundManager = soundManager,
                 testTag = "key_equals",
+                shape = cellShape,
+                border = null,
                 modifier = Modifier.weight(1f).fillMaxHeight(),
                 onClick = { viewModel.onEquals() }
             )
@@ -1303,13 +1427,14 @@ fun StandardKeypad(
 @Composable
 private fun KeypadRow(
     height: Dp,
+    spacing: Dp = CalqSpacing.divider,
     content: @Composable androidx.compose.foundation.layout.RowScope.() -> Unit
 ) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .height(height),
-        horizontalArrangement = Arrangement.spacedBy(CalqSpacing.divider),
+        horizontalArrangement = Arrangement.spacedBy(spacing),
         content = content
     )
 }
@@ -1330,7 +1455,7 @@ fun ScientificKeypad(
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .padding(horizontal = CalqSpacing.pageMargin, vertical = 8.dp),
+            .padding(horizontal = 12.dp, vertical = 4.dp),
         verticalArrangement = Arrangement.spacedBy(CalqSpacing.xs)
     ) {
         // Row 1: sin, cos, tan, log, ln

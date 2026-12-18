@@ -61,10 +61,15 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
@@ -324,6 +329,8 @@ fun CalqKeypadCell(
     hapticType: HapticType? = HapticType.KEY_PRESS,
     soundManager: TactileFeedbackManager? = null,
     testTag: String = "key_$label",
+    shape: Shape = CalqShapes.none,
+    border: BorderStroke? = null,
     modifier: Modifier = Modifier,
     onClick: () -> Unit
 ) {
@@ -358,9 +365,17 @@ fun CalqKeypadCell(
         label = "keypadGlyphScale"
     )
 
+    val borderModifier = if (border != null) {
+        Modifier.border(border, shape)
+    } else {
+        Modifier
+    }
+
     Box(
         modifier = modifier
+            .clip(shape)
             .background(animatedBg)
+            .then(borderModifier)
             .clickable(
                 interactionSource = interactionSource,
                 indication = ripple(color = contentColor.copy(alpha = 0.14f)),
@@ -842,6 +857,127 @@ fun CalqDialog(
                     confirmAction()
                 }
             }
+        }
+    }
+}
+
+/**
+ * Custom scientific mode toolbar icon reproducing the two-line "√π / e=" symbol.
+ * Drawn as resolution-independent Compose Canvas geometry so it stays sharp at every
+ * density and unaffected by system font scaling.
+ */
+@Composable
+fun CalqScientificModeIcon(
+    tint: Color,
+    iconSize: Dp = 24.dp,
+    modifier: Modifier = Modifier
+) {
+    Canvas(modifier = modifier.size(iconSize)) {
+        val w = size.width
+        val h = size.height
+        val strokeWidth = size.minDimension * (1.85f / 24f)
+        val stroke = Stroke(
+            width = strokeWidth,
+            cap = StrokeCap.Round,
+            join = StrokeJoin.Round
+        )
+
+        // Upper-left: radical symbol "√" with overbar extending across "π"
+        val radicalPath = Path().apply {
+            moveTo(w * 0.10f, h * 0.30f)
+            lineTo(w * 0.21f, h * 0.28f)
+            lineTo(w * 0.31f, h * 0.45f)
+            lineTo(w * 0.45f, h * 0.10f)
+            lineTo(w * 0.90f, h * 0.10f)
+        }
+        drawPath(path = radicalPath, color = tint, style = stroke)
+
+        // Upper-right: "π" tucked beneath the overbar
+        drawLine(
+            color = tint,
+            start = Offset(w * 0.50f, h * 0.24f),
+            end = Offset(w * 0.87f, h * 0.24f),
+            strokeWidth = strokeWidth * 0.95f,
+            cap = StrokeCap.Round
+        )
+        drawLine(
+            color = tint,
+            start = Offset(w * 0.60f, h * 0.24f),
+            end = Offset(w * 0.58f, h * 0.46f),
+            strokeWidth = strokeWidth * 0.92f,
+            cap = StrokeCap.Round
+        )
+        drawLine(
+            color = tint,
+            start = Offset(w * 0.77f, h * 0.24f),
+            end = Offset(w * 0.78f, h * 0.46f),
+            strokeWidth = strokeWidth * 0.92f,
+            cap = StrokeCap.Round
+        )
+
+        // Lower-left: lowercase "e"
+        val ePath = Path().apply {
+            moveTo(w * 0.17f, h * 0.74f)
+            lineTo(w * 0.46f, h * 0.74f)
+            cubicTo(w * 0.46f, h * 0.58f, w * 0.16f, h * 0.58f, w * 0.16f, h * 0.74f)
+            cubicTo(w * 0.16f, h * 0.90f, w * 0.37f, h * 0.92f, w * 0.44f, h * 0.84f)
+        }
+        drawPath(path = ePath, color = tint, style = stroke)
+
+        // Lower-right: equals sign "="
+        drawLine(
+            color = tint,
+            start = Offset(w * 0.58f, h * 0.67f),
+            end = Offset(w * 0.87f, h * 0.67f),
+            strokeWidth = strokeWidth * 0.95f,
+            cap = StrokeCap.Round
+        )
+        drawLine(
+            color = tint,
+            start = Offset(w * 0.58f, h * 0.82f),
+            end = Offset(w * 0.87f, h * 0.82f),
+            strokeWidth = strokeWidth * 0.95f,
+            cap = StrokeCap.Round
+        )
+    }
+}
+
+/**
+ * Draws an evenly spaced, low-contrast geometric dot grid behind a display surface.
+ * Uses pure Compose Canvas drawing with no bitmaps, textures, or continuous animations.
+ */
+fun Modifier.calqDottedSurface(
+    dotColor: Color,
+    dotDiameter: Dp = 2.dp,
+    spacing: Dp = 28.dp,
+    edgePadding: Dp = 14.dp
+): Modifier = drawBehind {
+    val radiusPx = (dotDiameter.toPx() * 0.5f).coerceAtLeast(0.5f)
+    val spacingPx = spacing.toPx().coerceAtLeast(radiusPx * 4f)
+    val edgePx = edgePadding.toPx()
+
+    val usableWidth = size.width - edgePx * 2f
+    val usableHeight = size.height - edgePx * 2f
+    if (usableWidth < 0f || usableHeight < 0f) return@drawBehind
+
+    val cols = (usableWidth / spacingPx).toInt() + 1
+    val rows = (usableHeight / spacingPx).toInt() + 1
+
+    val totalSpanX = (cols - 1).coerceAtLeast(0) * spacingPx
+    val totalSpanY = (rows - 1).coerceAtLeast(0) * spacingPx
+
+    val startX = (size.width - totalSpanX) * 0.5f
+    val startY = (size.height - totalSpanY) * 0.5f
+
+    for (r in 0 until rows) {
+        val cy = startY + r * spacingPx
+        for (c in 0 until cols) {
+            val cx = startX + c * spacingPx
+            drawCircle(
+                color = dotColor,
+                radius = radiusPx,
+                center = Offset(cx, cy)
+            )
         }
     }
 }
