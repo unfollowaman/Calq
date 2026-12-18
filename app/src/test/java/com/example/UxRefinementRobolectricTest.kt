@@ -266,10 +266,10 @@ class UxRefinementRobolectricTest {
                 .assertIsDisplayed()
                 .getUnclippedBoundsInRoot()
             assertTrue(
-                "Portrait hamburger menu should sit on top-left before bookmark",
-                portraitMenuBounds.left < portraitBookmarkBounds.left
+                "Portrait bookmark should sit beside the hamburger menu on the right",
+                portraitBookmarkBounds.left < portraitMenuBounds.left
             )
-            composeTestRule.onNodeWithTag("toggle_angle_button").assertIsDisplayed()
+            composeTestRule.onNodeWithTag("toggle_angle_button").assertDoesNotExist()
             composeTestRule.onNodeWithTag("toggle_mode_button").assertIsDisplayed()
 
             // Persisted mode and active calculation state must remain intact

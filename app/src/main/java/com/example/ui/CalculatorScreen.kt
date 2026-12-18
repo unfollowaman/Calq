@@ -1,7 +1,6 @@
 package com.example.ui
 
 import android.os.Build
-import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
@@ -19,7 +18,6 @@ import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
-import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -100,7 +98,6 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.audio.HapticType
 import com.example.audio.SoundKeyType
 import com.example.audio.TactileFeedbackManager
-import com.example.math.AngleUnit
 import com.example.math.SaveValidationResult
 import com.example.ui.components.CalqDialog
 import com.example.ui.components.CalqHamburgerCloseIcon
@@ -195,29 +192,15 @@ fun CalculatorScreen(
                     .fillMaxSize()
                     .testTag("calculator_portrait_layout")
             ) {
-            // 1. Stitch Top Header: Navigation Menu (Left) + Save Bookmark (Right) + 1dp structural divider
+            // 1. Stitch Top Header: Save Bookmark + Navigation Menu (Right) + 1dp structural divider
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(64.dp)
                     .padding(horizontal = 8.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
+                horizontalArrangement = Arrangement.spacedBy(2.dp, Alignment.End),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                val isDrawerOpen = LocalIsDrawerOpen.current
-                IconButton(
-                    onClick = onOpenMenu,
-                    modifier = Modifier
-                        .size(CalqSpacing.touchTarget)
-                        .testTag("hamburger_menu_button")
-                ) {
-                    CalqHamburgerCloseIcon(
-                        isOpen = isDrawerOpen,
-                        tint = colors.onSurface,
-                        contentDescription = if (isDrawerOpen) "Close Navigation Menu" else "Open Navigation Menu"
-                    )
-                }
-
                 IconButton(
                     onClick = {
                         saveTitle = ""
@@ -235,10 +218,24 @@ fun CalculatorScreen(
                         modifier = Modifier.size(22.dp)
                     )
                 }
+
+                val isDrawerOpen = LocalIsDrawerOpen.current
+                IconButton(
+                    onClick = onOpenMenu,
+                    modifier = Modifier
+                        .size(CalqSpacing.touchTarget)
+                        .testTag("hamburger_menu_button")
+                ) {
+                    CalqHamburgerCloseIcon(
+                        isOpen = isDrawerOpen,
+                        tint = colors.onSurface,
+                        contentDescription = if (isDrawerOpen) "Close Navigation Menu" else "Open Navigation Menu"
+                    )
+                }
             }
             HorizontalDivider(thickness = CalqSpacing.divider, color = colors.gridBorder)
 
-            // 2. Mode & Angle Sub-bar (DEG/RAD • Standard/Scientific ▾  |  2nd in Scientific)
+            // 2. Mode Sub-bar (Standard/Scientific ▾  |  2nd in Scientific)
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -250,110 +247,6 @@ fun CalculatorScreen(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
-                    // Angle Unit Toggle (DEG / RAD)
-                    val angleDuration = if (reducedMotion) 0 else CalqMotion.exitDurationMs
-                    val angleBg by animateColorAsState(
-                        targetValue = if (uiState.angleUnit == AngleUnit.RAD && isScientific) {
-                            colors.primaryContainer
-                        } else {
-                            colors.surfaceContainerLow
-                        },
-                        animationSpec = tween(angleDuration),
-                        label = "angleBg"
-                    )
-                    val angleBorder by animateColorAsState(
-                        targetValue = if (uiState.angleUnit == AngleUnit.RAD && isScientific) {
-                            colors.primary
-                        } else {
-                            colors.outlineVariant
-                        },
-                        animationSpec = tween(angleDuration),
-                        label = "angleBorder"
-                    )
-                    val angleTextColor by animateColorAsState(
-                        targetValue = when {
-                            isScientific && uiState.angleUnit == AngleUnit.RAD -> colors.onPrimaryContainer
-                            isScientific -> colors.onSurface
-                            uiState.angleUnit == AngleUnit.RAD -> colors.primary
-                            else -> colors.onSurfaceVariant
-                        },
-                        animationSpec = tween(angleDuration),
-                        label = "angleTextColor"
-                    )
-                    Box(
-                        modifier = Modifier
-                            .defaultMinSize(minWidth = CalqSpacing.touchTarget, minHeight = CalqSpacing.touchTarget)
-                            .clip(CalqShapes.default)
-                            .clickable(role = Role.Button) {
-                                soundManager.performHaptic(view, HapticType.TOGGLE)
-                                viewModel.toggleAngleUnit()
-                            }
-                            .testTag("toggle_angle_button")
-                            .semantics {
-                                contentDescription = if (uiState.angleUnit == AngleUnit.DEG) {
-                                    "Angle unit Degrees, tap to switch to Radians"
-                                } else {
-                                    "Angle unit Radians, tap to switch to Degrees"
-                                }
-                            },
-                        contentAlignment = Alignment.Center
-                    ) {
-                        val angleLabel = if (uiState.angleUnit == AngleUnit.DEG) "DEG" else "RAD"
-                        if (isScientific) {
-                            Surface(
-                                shape = CalqShapes.default,
-                                color = angleBg,
-                                border = BorderStroke(CalqSpacing.divider, angleBorder)
-                            ) {
-                                AnimatedContent(
-                                    targetState = angleLabel,
-                                    transitionSpec = {
-                                        if (reducedMotion) {
-                                            EnterTransition.None togetherWith ExitTransition.None
-                                        } else {
-                                            fadeIn(tween(110)) togetherWith fadeOut(tween(90))
-                                        }
-                                    },
-                                    label = "angleLabelSci"
-                                ) { label ->
-                                    Text(
-                                        text = label,
-                                        style = MaterialTheme.typography.labelMedium,
-                                        fontWeight = FontWeight.SemiBold,
-                                        color = angleTextColor,
-                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
-                                    )
-                                }
-                            }
-                        } else {
-                            AnimatedContent(
-                                targetState = angleLabel,
-                                transitionSpec = {
-                                    if (reducedMotion) {
-                                        EnterTransition.None togetherWith ExitTransition.None
-                                    } else {
-                                        fadeIn(tween(110)) togetherWith fadeOut(tween(90))
-                                    }
-                                },
-                                label = "angleLabelStd"
-                            ) { label ->
-                                Text(
-                                    text = label,
-                                    style = MaterialTheme.typography.labelLarge,
-                                    fontWeight = FontWeight.Medium,
-                                    color = angleTextColor,
-                                    modifier = Modifier.padding(horizontal = 6.dp)
-                                )
-                            }
-                        }
-                    }
-
-                    Text(
-                        text = "•",
-                        style = MaterialTheme.typography.labelLarge,
-                        color = colors.onSurfaceVariant
-                    )
-
                     // Mode Selector Dropdown (Standard / Scientific / Graphing / Matrix)
                     Box {
                         Row(

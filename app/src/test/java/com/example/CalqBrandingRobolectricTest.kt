@@ -238,8 +238,8 @@ class CalqBrandingRobolectricTest {
             menuNode.assertIsDisplayed()
             saveNode.assertIsDisplayed()
             assertTrue(
-                "Hamburger menu must sit on the left of the save bookmark button",
-                menuNode.getUnclippedBoundsInRoot().left < saveNode.getUnclippedBoundsInRoot().left
+                "Hamburger menu must sit beside the save bookmark button on the right",
+                saveNode.getUnclippedBoundsInRoot().left < menuNode.getUnclippedBoundsInRoot().left
             )
         } finally {
             tactile.release()
