@@ -3,4 +3,7 @@
     <cache-path
         name="shared_graphs"
         path="shared_graphs/" />
+    <cache-path
+        name="shared_formulas"
+        path="shared_formulas/" />
 </paths>

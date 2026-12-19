@@ -47,6 +47,7 @@ import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.outlined.BookmarkBorder
 import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.ContentCopy
+import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -98,6 +99,9 @@ import com.example.ui.theme.CalqShapes
 import com.example.ui.theme.CalqSpacing
 import com.example.formula.examples.FormulaWorkedExample
 import com.example.formula.examples.WorkedExampleCatalog
+import com.example.formula.share.FormulaShareCardData
+import com.example.formula.share.FormulaShareDataBuilder
+import com.example.ui.formula.FormulaSharePreviewDialog
 import com.example.ui.formula.WorkedExamplesSection
 import com.example.ui.theme.LocalCalqColors
 import com.example.ui.theme.calqChassisTextFieldColors
@@ -635,6 +639,7 @@ private fun FormulaDetailContent(
     val view = LocalView.current
     val scope = rememberCoroutineScope()
     var copied by remember(formula.id) { mutableStateOf(false) }
+    var shareCardData by remember(formula.id) { mutableStateOf<FormulaShareCardData?>(null) }
     val bookmarkScale = remember(formula.id) { Animatable(1f) }
     val duration = if (reducedMotion) 0 else CalqMotion.exitDurationMs
 
@@ -666,7 +671,28 @@ private fun FormulaDetailContent(
             title = "${formula.category.displayName} · Detail",
             onOpenMenu = null,
             onNavigateBack = onBack,
-            strongDivider = true
+            strongDivider = true,
+            actions = {
+                IconButton(
+                    onClick = {
+                        tactile?.performHaptic(view, HapticType.KEY_PRESS)
+                        shareCardData = FormulaShareDataBuilder.build(
+                            formula = formula,
+                            calculatorState = calculatorState
+                        )
+                    },
+                    modifier = Modifier
+                        .size(CalqSpacing.touchTarget)
+                        .testTag("formula_share_button")
+                ) {
+                    Icon(
+                        imageVector = Icons.Outlined.Share,
+                        contentDescription = "Share formula image",
+                        tint = colors.onSurface,
+                        modifier = Modifier.size(20.dp)
+                    )
+                }
+            }
         )
 
         LazyColumn(
@@ -971,6 +997,13 @@ private fun FormulaDetailContent(
                 }
             }
         }
+    }
+
+    shareCardData?.let { data ->
+        FormulaSharePreviewDialog(
+            cardData = data,
+            onDismiss = { shareCardData = null }
+        )
     }
 }
 
