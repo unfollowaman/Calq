@@ -46,33 +46,10 @@ object FormulaCatalog {
         category: FormulaCategory? = null,
         bookmarkedOnly: Boolean = false,
         bookmarkedIds: Set<String> = emptySet()
-    ): List<FormulaEntry> {
-        val trimmed = query.trim().lowercase()
-        val canonicalBookmarks = if (bookmarkedOnly) {
-            FormulaBookmarkCompat.migrateBookmarkIds(
-                storedIds = bookmarkedIds,
-                validCatalogIds = allFormulaIds
-            ).canonicalIds
-        } else {
-            emptySet()
-        }
-
-        return allFormulas.filter { entry ->
-            val matchesCategory = category == null || entry.category == category
-            val matchesBookmark = !bookmarkedOnly || entry.id in canonicalBookmarks
-            val matchesQuery = trimmed.isEmpty() ||
-                entry.name.lowercase().contains(trimmed) ||
-                entry.aliases.any { it.lowercase().contains(trimmed) } ||
-                entry.expression.lowercase().contains(trimmed) ||
-                entry.plainTextExpression.lowercase().contains(trimmed) ||
-                entry.category.displayName.lowercase().contains(trimmed) ||
-                entry.explanation.lowercase().contains(trimmed) ||
-                entry.units?.lowercase()?.contains(trimmed) == true ||
-                entry.variables.any { v ->
-                    v.symbol.lowercase().contains(trimmed) ||
-                        v.description.lowercase().contains(trimmed)
-                }
-            matchesCategory && matchesBookmark && matchesQuery
-        }
-    }
+    ): List<FormulaEntry> = com.example.formula.search.FormulaSearchEngine.filterEntries(
+        query = query,
+        category = category,
+        bookmarkedOnly = bookmarkedOnly,
+        bookmarkedIds = bookmarkedIds
+    )
 }

@@ -2,13 +2,16 @@ package com.example.ui
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
@@ -62,13 +65,19 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -207,6 +216,8 @@ fun FormulaLibraryScreen(
                         viewModel.toggleBookmarkedOnly()
                     },
                     onSearchQueryChanged = { viewModel.onSearchQueryChanged(it) },
+                    onApplySuggestion = { viewModel.applySearchSuggestion(it) },
+                    onClearSearch = { viewModel.clearSearch() },
                     onSelectCategory = { viewModel.selectCategory(it) },
                     onOpenDetail = { viewModel.openFormulaDetail(it) },
                     onToggleBookmark = { viewModel.toggleBookmark(it) }
@@ -225,11 +236,14 @@ private fun FormulaListContent(
     onNavigateBack: (() -> Unit)?,
     onToggleBookmarkedOnly: () -> Unit,
     onSearchQueryChanged: (String) -> Unit,
+    onApplySuggestion: (String) -> Unit,
+    onClearSearch: () -> Unit,
     onSelectCategory: (FormulaCategory?) -> Unit,
     onOpenDetail: (FormulaEntry) -> Unit,
     onToggleBookmark: (String) -> Unit
 ) {
     val colors = LocalCalqColors.current
+    val focusManager = LocalFocusManager.current
     val filterTint by animateColorAsState(
         targetValue = if (uiState.showBookmarkedOnly) colors.primary else colors.onSurface,
         animationSpec = tween(durationMillis = if (reducedMotion) 0 else CalqMotion.exitDurationMs),
@@ -265,8 +279,10 @@ private fun FormulaListContent(
             onValueChange = onSearchQueryChanged,
             placeholder = {
                 Text(
-                    text = "Search formulas by name or symbol...",
-                    style = MaterialTheme.typography.bodyMedium
+                    text = "Search name, symbol, unit, or concept...",
+                    style = MaterialTheme.typography.bodyMedium,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
                 )
             },
             leadingIcon = {
@@ -279,8 +295,10 @@ private fun FormulaListContent(
             trailingIcon = {
                 if (uiState.searchQuery.isNotEmpty()) {
                     IconButton(
-                        onClick = { onSearchQueryChanged("") },
-                        modifier = Modifier.size(CalqSpacing.touchTarget)
+                        onClick = onClearSearch,
+                        modifier = Modifier
+                            .size(CalqSpacing.touchTarget)
+                            .testTag("formula_search_clear_button")
                     ) {
                         Icon(
                             imageVector = Icons.Default.Clear,
@@ -290,14 +308,51 @@ private fun FormulaListContent(
                     }
                 }
             },
+            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+            keyboardActions = KeyboardActions(onSearch = { focusManager.clearFocus() }),
             singleLine = true,
             shape = CalqShapes.md,
             colors = calqChassisTextFieldColors(),
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = CalqSpacing.pageMargin, vertical = 12.dp)
+                .padding(horizontal = CalqSpacing.pageMargin, vertical = 10.dp)
                 .testTag("formula_search_input")
         )
+
+        // Calm, actionable "Did you mean...?" spelling suggestion (non-interruptive)
+        val correction = uiState.searchCorrection
+        AnimatedVisibility(
+            visible = correction != null && uiState.filteredFormulas.isNotEmpty() && uiState.searchQuery.isNotBlank(),
+            enter = if (reducedMotion) EnterTransition.None else expandVertically(tween(CalqMotion.microDurationMs)) + fadeIn(tween(CalqMotion.microDurationMs)),
+            exit = if (reducedMotion) ExitTransition.None else shrinkVertically(tween(CalqMotion.microDurationMs)) + fadeOut(tween(CalqMotion.microDurationMs))
+        ) {
+            if (correction != null) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = CalqSpacing.pageMargin)
+                        .defaultMinSize(minHeight = CalqSpacing.touchTarget)
+                        .clickable(role = Role.Button) { onApplySuggestion(correction.queryText) }
+                        .padding(vertical = 4.dp)
+                        .testTag("formula_search_did_you_mean"),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Text(
+                        text = "Did you mean",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = colors.onSurfaceVariant
+                    )
+                    Text(
+                        text = "${correction.displayLabel}?",
+                        style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold),
+                        color = colors.primary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+        }
 
         // Stitch Category Filter Chips (>= 48dp touch targets)
         Row(
@@ -330,19 +385,78 @@ private fun FormulaListContent(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .weight(1f),
+                    .weight(1f)
+                    .padding(horizontal = CalqSpacing.pageMargin)
+                    .testTag("formula_empty_state"),
                 verticalArrangement = Arrangement.Center,
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
                 CalqEmptyState(
                     icon = Icons.AutoMirrored.Outlined.MenuBook,
                     title = if (uiState.showBookmarkedOnly) "No bookmarked formulas" else "No matching formulas",
-                    subtitle = if (uiState.showBookmarkedOnly) {
-                        "Tap the bookmark icon on any formula to pin it for quick access."
-                    } else {
-                        "Try a different keyword or select another category."
+                    subtitle = when {
+                        uiState.showBookmarkedOnly -> "Tap the bookmark icon on any formula to pin it for quick access."
+                        uiState.hasMatchesOutsideCategory && uiState.selectedCategory != null ->
+                            "No matches in ${uiState.selectedCategory.displayName}, but matches exist in other categories."
+                        else -> "Try a formula name, symbol (like πr²), unit (like kg/m³), or clear your search."
                     }
                 )
+
+                if (!uiState.showBookmarkedOnly && uiState.searchQuery.isNotBlank()) {
+                    Spacer(modifier = Modifier.height(12.dp))
+                    if (correction != null) {
+                        OutlinedButton(
+                            onClick = { onApplySuggestion(correction.queryText) },
+                            shape = CalqShapes.default,
+                            border = BorderStroke(CalqSpacing.divider, colors.primary),
+                            colors = ButtonDefaults.outlinedButtonColors(contentColor = colors.primary),
+                            modifier = Modifier
+                                .defaultMinSize(minHeight = CalqSpacing.touchTarget)
+                                .testTag("formula_empty_suggestion_button")
+                        ) {
+                            Text(
+                                text = "Did you mean ${correction.displayLabel}?",
+                                style = MaterialTheme.typography.labelLarge
+                            )
+                        }
+                        Spacer(modifier = Modifier.height(8.dp))
+                    }
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        if (uiState.hasMatchesOutsideCategory && uiState.selectedCategory != null) {
+                            OutlinedButton(
+                                onClick = { onSelectCategory(null) },
+                                shape = CalqShapes.default,
+                                border = BorderStroke(CalqSpacing.divider, colors.gridBorder),
+                                colors = ButtonDefaults.outlinedButtonColors(contentColor = colors.onSurface),
+                                modifier = Modifier
+                                    .defaultMinSize(minHeight = CalqSpacing.touchTarget)
+                                    .testTag("formula_empty_search_all_button")
+                            ) {
+                                Text(
+                                    text = "Search all categories",
+                                    style = MaterialTheme.typography.labelLarge
+                                )
+                            }
+                        }
+                        OutlinedButton(
+                            onClick = onClearSearch,
+                            shape = CalqShapes.default,
+                            border = BorderStroke(CalqSpacing.divider, colors.gridBorder),
+                            colors = ButtonDefaults.outlinedButtonColors(contentColor = colors.onSurface),
+                            modifier = Modifier
+                                .defaultMinSize(minHeight = CalqSpacing.touchTarget)
+                                .testTag("formula_empty_clear_search_button")
+                        ) {
+                            Text(
+                                text = "Clear search",
+                                style = MaterialTheme.typography.labelLarge
+                            )
+                        }
+                    }
+                }
             }
         } else {
             LazyColumn(
@@ -357,10 +471,12 @@ private fun FormulaListContent(
             ) {
                 itemsIndexed(uiState.filteredFormulas, key = { _, entry -> entry.id }) { index, entry ->
                     val bookmarked = entry.id in uiState.bookmarkedIds
+                    val matchedTokens = uiState.matchedTokensByFormulaId[entry.id].orEmpty()
                     Column(modifier = Modifier.animateItem()) {
                         FormulaListRow(
                             entry = entry,
                             isBookmarked = bookmarked,
+                            matchedTokens = matchedTokens,
                             reducedMotion = reducedMotion,
                             onClick = { onOpenDetail(entry) },
                             onToggleBookmark = { onToggleBookmark(entry.id) }
@@ -385,6 +501,7 @@ private fun FormulaListContent(
 private fun FormulaListRow(
     entry: FormulaEntry,
     isBookmarked: Boolean,
+    matchedTokens: Set<String>,
     reducedMotion: Boolean,
     onClick: () -> Unit,
     onToggleBookmark: () -> Unit
@@ -399,6 +516,9 @@ private fun FormulaListRow(
         animationSpec = tween(durationMillis = if (reducedMotion) 0 else CalqMotion.exitDurationMs),
         label = "formulaRowBookmarkTint"
     )
+    val highlightedTitle = remember(entry.name, matchedTokens, colors.primary) {
+        buildHighlightedTitle(entry.name, matchedTokens, colors.primary)
+    }
 
     Row(
         modifier = Modifier
@@ -429,7 +549,7 @@ private fun FormulaListRow(
             }
             Spacer(modifier = Modifier.height(2.dp))
             Text(
-                text = entry.name,
+                text = highlightedTitle,
                 style = MaterialTheme.typography.titleMedium,
                 color = colors.onSurface,
                 maxLines = 2,
@@ -853,3 +973,40 @@ private fun FormulaDetailContent(
         }
     }
 }
+
+/**
+ * Restrained inline highlighting for exact or prefix-matched query tokens inside a formula title.
+ * Preserves CALQ's editorial look without heavy background pills or complex rich-text parsing.
+ */
+private fun buildHighlightedTitle(
+    title: String,
+    matchedTokens: Set<String>,
+    highlightColor: androidx.compose.ui.graphics.Color
+): AnnotatedString {
+    if (matchedTokens.isEmpty()) return AnnotatedString(title)
+    val meaningful = matchedTokens.filter { it.length >= 2 }
+    if (meaningful.isEmpty()) return AnnotatedString(title)
+
+    val lowerTitle = title.lowercase()
+    return buildAnnotatedString {
+        append(title)
+        for (token in meaningful) {
+            var searchFrom = 0
+            while (searchFrom < lowerTitle.length) {
+                val idx = lowerTitle.indexOf(token, startIndex = searchFrom)
+                if (idx < 0) break
+                val startOk = idx == 0 || !lowerTitle[idx - 1].isLetterOrDigit()
+                if (startOk) {
+                    val endIdx = (idx + token.length).coerceAtMost(title.length)
+                    addStyle(
+                        style = SpanStyle(color = highlightColor, fontWeight = FontWeight.Bold),
+                        start = idx,
+                        end = endIdx
+                    )
+                }
+                searchFrom = idx + token.length
+            }
+        }
+    }
+}
+

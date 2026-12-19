@@ -11,6 +11,8 @@ import com.example.formula.FormulaCalculationResult
 import com.example.formula.FormulaMathHelpers
 import com.example.formula.examples.FormulaWorkedExample
 import com.example.formula.examples.WorkedExampleCatalog
+import com.example.formula.search.FormulaSearchEngine
+import com.example.formula.search.SearchSuggestion
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -24,6 +26,10 @@ data class FormulaLibraryUiState(
     val bookmarkedIds: Set<String> = emptySet(),
     val categories: List<FormulaCategory> = FormulaCatalog.nonEmptyCategories,
     val filteredFormulas: List<FormulaEntry> = FormulaCatalog.allFormulas,
+    val searchCorrection: SearchSuggestion? = null,
+    val searchSuggestions: List<SearchSuggestion> = emptyList(),
+    val matchedTokensByFormulaId: Map<String, Set<String>> = emptyMap(),
+    val hasMatchesOutsideCategory: Boolean = false,
     val selectedFormula: FormulaEntry? = null,
     val calculatorState: FormulaCalculatorState = FormulaCalculatorState(),
     val isExamplesExpanded: Boolean = false,
@@ -43,60 +49,57 @@ class FormulaLibraryViewModel(
             viewModelScope.launch {
                 repo.bookmarkedFormulaIds.collect { ids ->
                     _uiState.update { state ->
-                        val next = state.copy(bookmarkedIds = ids)
-                        next.copy(
-                            filteredFormulas = FormulaCatalog.filter(
-                                query = next.searchQuery,
-                                category = next.selectedCategory,
-                                bookmarkedOnly = next.showBookmarkedOnly,
-                                bookmarkedIds = ids
-                            )
-                        )
+                        applySearch(state.copy(bookmarkedIds = ids))
                     }
                 }
             }
         }
     }
 
+    private fun applySearch(state: FormulaLibraryUiState): FormulaLibraryUiState {
+        val result = FormulaSearchEngine.search(
+            query = state.searchQuery,
+            category = state.selectedCategory,
+            bookmarkedOnly = state.showBookmarkedOnly,
+            bookmarkedIds = state.bookmarkedIds
+        )
+        val matchedMap = if (result.isEmptyQuery) {
+            emptyMap()
+        } else {
+            result.hits.associate { it.entry.id to it.matchedTokens }
+        }
+        return state.copy(
+            filteredFormulas = result.entries,
+            searchCorrection = result.correctionSuggestion,
+            searchSuggestions = result.suggestions,
+            matchedTokensByFormulaId = matchedMap,
+            hasMatchesOutsideCategory = result.hasMatchesOutsideCategory
+        )
+    }
+
     fun onSearchQueryChanged(query: String) {
         _uiState.update { state ->
-            val next = state.copy(searchQuery = query)
-            next.copy(
-                filteredFormulas = FormulaCatalog.filter(
-                    query = next.searchQuery,
-                    category = next.selectedCategory,
-                    bookmarkedOnly = next.showBookmarkedOnly,
-                    bookmarkedIds = next.bookmarkedIds
-                )
-            )
+            applySearch(state.copy(searchQuery = query))
         }
+    }
+
+    fun applySearchSuggestion(suggestionText: String) {
+        onSearchQueryChanged(suggestionText)
+    }
+
+    fun clearSearch() {
+        onSearchQueryChanged("")
     }
 
     fun selectCategory(category: FormulaCategory?) {
         _uiState.update { state ->
-            val next = state.copy(selectedCategory = category)
-            next.copy(
-                filteredFormulas = FormulaCatalog.filter(
-                    query = next.searchQuery,
-                    category = next.selectedCategory,
-                    bookmarkedOnly = next.showBookmarkedOnly,
-                    bookmarkedIds = next.bookmarkedIds
-                )
-            )
+            applySearch(state.copy(selectedCategory = category))
         }
     }
 
     fun toggleBookmarkedOnly() {
         _uiState.update { state ->
-            val next = state.copy(showBookmarkedOnly = !state.showBookmarkedOnly)
-            next.copy(
-                filteredFormulas = FormulaCatalog.filter(
-                    query = next.searchQuery,
-                    category = next.selectedCategory,
-                    bookmarkedOnly = next.showBookmarkedOnly,
-                    bookmarkedIds = next.bookmarkedIds
-                )
-            )
+            applySearch(state.copy(showBookmarkedOnly = !state.showBookmarkedOnly))
         }
     }
 
@@ -152,15 +155,7 @@ class FormulaLibraryViewModel(
                 } else {
                     state.bookmarkedIds + formulaId
                 }
-                state.copy(
-                    bookmarkedIds = updated,
-                    filteredFormulas = FormulaCatalog.filter(
-                        query = state.searchQuery,
-                        category = state.selectedCategory,
-                        bookmarkedOnly = state.showBookmarkedOnly,
-                        bookmarkedIds = updated
-                    )
-                )
+                applySearch(state.copy(bookmarkedIds = updated))
             }
         }
     }
