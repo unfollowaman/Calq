@@ -87,6 +87,9 @@ import com.example.ui.theme.CalqMonoTypography
 import com.example.ui.theme.CalqMotion
 import com.example.ui.theme.CalqShapes
 import com.example.ui.theme.CalqSpacing
+import com.example.formula.examples.FormulaWorkedExample
+import com.example.formula.examples.WorkedExampleCatalog
+import com.example.ui.formula.WorkedExamplesSection
 import com.example.ui.theme.LocalCalqColors
 import com.example.ui.theme.calqChassisTextFieldColors
 import com.example.ui.theme.rememberReducedMotion
@@ -180,6 +183,16 @@ fun FormulaLibraryScreen(
                     onClear = {
                         tactile?.performHaptic(view, HapticType.KEY_PRESS)
                         viewModel.clearCalculatorInputs()
+                    },
+                    examples = WorkedExampleCatalog.forFormula(activeFormula.id),
+                    isExamplesExpanded = uiState.isExamplesExpanded,
+                    selectedExampleId = uiState.selectedExampleId,
+                    lastLoadedExampleId = uiState.lastLoadedExampleId,
+                    onToggleExamplesExpanded = { viewModel.toggleExamplesExpanded() },
+                    onSelectExample = { viewModel.selectWorkedExample(it) },
+                    onTryExample = { ex ->
+                        tactile?.performHaptic(view, HapticType.CONFIRM)
+                        viewModel.applyWorkedExampleToCalculator(ex)
                     }
                 )
             } else {
@@ -488,6 +501,13 @@ private fun FormulaDetailContent(
     onPairedPasteBulk: (String, String) -> String?,
     onCalculate: () -> Unit,
     onClear: () -> Unit,
+    examples: List<FormulaWorkedExample>,
+    isExamplesExpanded: Boolean,
+    selectedExampleId: String?,
+    lastLoadedExampleId: String?,
+    onToggleExamplesExpanded: () -> Unit,
+    onSelectExample: (String) -> Unit,
+    onTryExample: (FormulaWorkedExample) -> Unit,
     modifier: Modifier = Modifier
 ) {
     val colors = LocalCalqColors.current
@@ -534,7 +554,8 @@ private fun FormulaDetailContent(
                 .fillMaxWidth()
                 .weight(1f)
                 .widthIn(max = 600.dp)
-                .align(Alignment.CenterHorizontally),
+                .align(Alignment.CenterHorizontally)
+                .testTag("formula_detail_list"),
             contentPadding = PaddingValues(CalqSpacing.pageMargin),
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
@@ -811,6 +832,22 @@ private fun FormulaDetailContent(
                             )
                         }
                     }
+                }
+            }
+
+            // Phase 3: Worked Examples Section (collapsible, preserves above-the-fold layout)
+            if (examples.isNotEmpty()) {
+                item {
+                    WorkedExamplesSection(
+                        examples = examples,
+                        isExpanded = isExamplesExpanded,
+                        selectedExampleId = selectedExampleId,
+                        lastLoadedExampleId = lastLoadedExampleId,
+                        reducedMotion = reducedMotion,
+                        onToggleExpanded = onToggleExamplesExpanded,
+                        onSelectExample = onSelectExample,
+                        onTryExample = onTryExample
+                    )
                 }
             }
         }

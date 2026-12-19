@@ -9,6 +9,8 @@ import com.example.data.FormulaCategory
 import com.example.data.FormulaEntry
 import com.example.formula.FormulaCalculationResult
 import com.example.formula.FormulaMathHelpers
+import com.example.formula.examples.FormulaWorkedExample
+import com.example.formula.examples.WorkedExampleCatalog
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -23,7 +25,10 @@ data class FormulaLibraryUiState(
     val categories: List<FormulaCategory> = FormulaCatalog.nonEmptyCategories,
     val filteredFormulas: List<FormulaEntry> = FormulaCatalog.allFormulas,
     val selectedFormula: FormulaEntry? = null,
-    val calculatorState: FormulaCalculatorState = FormulaCalculatorState()
+    val calculatorState: FormulaCalculatorState = FormulaCalculatorState(),
+    val isExamplesExpanded: Boolean = false,
+    val selectedExampleId: String? = null,
+    val lastLoadedExampleId: String? = null
 )
 
 class FormulaLibraryViewModel(
@@ -96,20 +101,28 @@ class FormulaLibraryViewModel(
     }
 
     fun openFormulaDetail(formula: FormulaEntry) {
+        val defaultExId = WorkedExampleCatalog.forFormula(formula.id).firstOrNull()?.id
         _uiState.update {
             it.copy(
                 selectedFormula = formula,
-                calculatorState = FormulaCalculatorState.forFormula(formula.id)
+                calculatorState = FormulaCalculatorState.forFormula(formula.id),
+                isExamplesExpanded = false,
+                selectedExampleId = defaultExId,
+                lastLoadedExampleId = null
             )
         }
     }
 
     fun openFormulaById(formulaId: String): Boolean {
         val entry = FormulaCatalog.findById(formulaId) ?: return false
+        val defaultExId = WorkedExampleCatalog.forFormula(entry.id).firstOrNull()?.id
         _uiState.update {
             it.copy(
                 selectedFormula = entry,
-                calculatorState = FormulaCalculatorState.forFormula(entry.id)
+                calculatorState = FormulaCalculatorState.forFormula(entry.id),
+                isExamplesExpanded = false,
+                selectedExampleId = defaultExId,
+                lastLoadedExampleId = null
             )
         }
         return true
@@ -119,7 +132,10 @@ class FormulaLibraryViewModel(
         _uiState.update {
             it.copy(
                 selectedFormula = null,
-                calculatorState = FormulaCalculatorState()
+                calculatorState = FormulaCalculatorState(),
+                isExamplesExpanded = false,
+                selectedExampleId = null,
+                lastLoadedExampleId = null
             )
         }
     }
@@ -370,7 +386,50 @@ class FormulaLibraryViewModel(
     fun clearCalculatorInputs() {
         _uiState.update { state ->
             val activeId = state.selectedFormula?.id ?: state.calculatorState.formulaId
-            state.copy(calculatorState = FormulaCalculatorState.forFormula(activeId))
+            state.copy(
+                calculatorState = FormulaCalculatorState.forFormula(activeId),
+                lastLoadedExampleId = null
+            )
+        }
+    }
+
+    // ---- Phase 3: Worked Examples Actions ----
+
+    /** Expands or collapses the Worked Examples section without modifying calculator inputs. */
+    fun toggleExamplesExpanded() {
+        _uiState.update { it.copy(isExamplesExpanded = !it.isExamplesExpanded) }
+    }
+
+    /** Selects which worked example is previewed without modifying calculator inputs. */
+    fun selectWorkedExample(exampleId: String) {
+        _uiState.update { state ->
+            val activeFormulaId = state.selectedFormula?.id ?: return@update state
+            val valid = WorkedExampleCatalog.forFormula(activeFormulaId).any { it.id == exampleId }
+            if (!valid) return@update state
+            state.copy(selectedExampleId = exampleId, isExamplesExpanded = true)
+        }
+    }
+
+    /**
+     * Explicitly loads an executable worked example into the formula calculator state.
+     * Never called automatically when browsing or expanding examples.
+     */
+    fun applyWorkedExampleToCalculator(
+        example: FormulaWorkedExample,
+        evaluateImmediately: Boolean = true
+    ) {
+        if (example.isConceptualOnly || example.modeId == null) return
+        _uiState.update { state ->
+            val activeFormulaId = state.selectedFormula?.id
+            if (activeFormulaId != null && activeFormulaId != example.formulaId) return@update state
+            state.copy(
+                calculatorState = WorkedExampleCatalog.applyToCalculator(
+                    example = example,
+                    evaluateImmediately = evaluateImmediately
+                ),
+                selectedExampleId = example.id,
+                lastLoadedExampleId = example.id
+            )
         }
     }
 }
