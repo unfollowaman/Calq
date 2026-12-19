@@ -5,14 +5,17 @@ import kotlinx.coroutines.flow.map
 
 class FormulaBookmarkRepository(private val dao: FormulaBookmarkDao) {
 
-    val bookmarkedFormulaIds: Flow<Set<String>> = dao.getAllBookmarkedIds().map { it.toSet() }
+    val bookmarkedFormulaIds: Flow<Set<String>> = dao.getAllBookmarkedIds().map { stored ->
+        FormulaBookmarkCompat.migrateBookmarkIds(stored.toSet()).canonicalIds
+    }
 
     suspend fun toggleBookmark(formulaId: String): Boolean {
-        val currentlyBookmarked = dao.isBookmarked(formulaId)
+        val canonicalId = FormulaBookmarkCompat.resolveCanonicalId(formulaId)
+        val currentlyBookmarked = dao.isBookmarked(canonicalId)
         if (currentlyBookmarked) {
-            dao.deleteBookmark(formulaId)
+            dao.deleteBookmark(canonicalId)
         } else {
-            dao.insertBookmark(FormulaBookmarkEntity(formulaId = formulaId))
+            dao.insertBookmark(FormulaBookmarkEntity(formulaId = canonicalId))
         }
         return !currentlyBookmarked
     }

@@ -17,6 +17,7 @@ data class FormulaLibraryUiState(
     val selectedCategory: FormulaCategory? = null,
     val showBookmarkedOnly: Boolean = false,
     val bookmarkedIds: Set<String> = emptySet(),
+    val categories: List<FormulaCategory> = FormulaCatalog.nonEmptyCategories,
     val filteredFormulas: List<FormulaEntry> = FormulaCatalog.allFormulas,
     val selectedFormula: FormulaEntry? = null
 )
@@ -92,6 +93,12 @@ class FormulaLibraryViewModel(
 
     fun openFormulaDetail(formula: FormulaEntry) {
         _uiState.update { it.copy(selectedFormula = formula) }
+    }
+
+    fun openFormulaById(formulaId: String): Boolean {
+        val entry = FormulaCatalog.findById(formulaId) ?: return false
+        _uiState.update { it.copy(selectedFormula = entry) }
+        return true
     }
 
     fun closeFormulaDetail() {

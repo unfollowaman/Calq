@@ -70,6 +70,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -274,7 +275,7 @@ private fun FormulaListContent(
                 testTag = "formula_category_ALL",
                 onClick = { onSelectCategory(null) }
             )
-            FormulaCategory.entries.forEach { category ->
+            uiState.categories.forEach { category ->
                 CalqChip(
                     label = category.displayName,
                     selected = uiState.selectedCategory == category,
@@ -381,7 +382,7 @@ private fun FormulaListRow(
                 text = entry.name,
                 style = MaterialTheme.typography.titleMedium,
                 color = colors.onSurface,
-                maxLines = 1,
+                maxLines = 2,
                 overflow = TextOverflow.Ellipsis
             )
             Spacer(modifier = Modifier.height(4.dp))
@@ -535,7 +536,9 @@ private fun FormulaDetailContent(
                                         text = v.symbol,
                                         style = CalqMonoTypography.monoMedium.copy(fontWeight = FontWeight.SemiBold),
                                         color = colors.primary,
-                                        modifier = Modifier.width(84.dp)
+                                        modifier = Modifier
+                                            .widthIn(min = 72.dp, max = 112.dp)
+                                            .padding(end = 12.dp)
                                     )
                                     Text(
                                         text = v.description,
@@ -579,8 +582,8 @@ private fun FormulaDetailContent(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .padding(horizontal = 14.dp, vertical = 10.dp),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
+                                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                verticalAlignment = Alignment.Top
                             ) {
                                 Text(
                                     text = "Typical units",
@@ -590,7 +593,9 @@ private fun FormulaDetailContent(
                                 Text(
                                     text = formula.units,
                                     style = CalqMonoTypography.monoSmall,
-                                    color = colors.onSurface
+                                    color = colors.onSurface,
+                                    textAlign = TextAlign.End,
+                                    modifier = Modifier.weight(1f)
                                 )
                             }
                         }
