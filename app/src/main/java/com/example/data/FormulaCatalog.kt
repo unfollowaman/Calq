@@ -66,7 +66,12 @@ object FormulaCatalog {
                 entry.expression.lowercase().contains(trimmed) ||
                 entry.plainTextExpression.lowercase().contains(trimmed) ||
                 entry.category.displayName.lowercase().contains(trimmed) ||
-                entry.explanation.lowercase().contains(trimmed)
+                entry.explanation.lowercase().contains(trimmed) ||
+                entry.units?.lowercase()?.contains(trimmed) == true ||
+                entry.variables.any { v ->
+                    v.symbol.lowercase().contains(trimmed) ||
+                        v.description.lowercase().contains(trimmed)
+                }
             matchesCategory && matchesBookmark && matchesQuery
         }
     }

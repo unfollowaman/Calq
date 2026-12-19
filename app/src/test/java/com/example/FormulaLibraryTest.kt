@@ -223,4 +223,89 @@ class FormulaLibraryTest {
         testScheduler.advanceUntilIdle()
         assertEquals(setOf("phys_ohm", "fin_emi"), restoredVm.uiState.value.bookmarkedIds)
     }
+
+    @Test
+    fun testPhase2bExactCountsTierBreakdownAndZeroVariableCollisions() {
+        val all = FormulaCatalog.allFormulas
+        assertEquals(139, all.size)
+        assertEquals(13, FormulaCatalog.categories.size)
+
+        val counts = all.groupingBy { it.readiness }.eachCount()
+        assertEquals(52, counts[com.example.data.CalculationReadiness.DIRECT_NUMERIC])
+        assertEquals(37, counts[com.example.data.CalculationReadiness.NUMERIC_SPECIAL])
+        assertEquals(14, counts[com.example.data.CalculationReadiness.STRUCTURED_INPUT])
+        assertEquals(36, counts[com.example.data.CalculationReadiness.REFERENCE_ONLY])
+
+        // Zero duplicate variable IDs across all 139 formulas
+        all.forEach { entry ->
+            val ids = entry.variables.map { it.id }
+            assertEquals(
+                "Duplicate variable IDs in ${entry.id}: $ids",
+                ids.size,
+                ids.toSet().size
+            )
+            // Every variable ID must match snake_case or safe identifier
+            ids.forEach { id ->
+                assertTrue("Blank/invalid variable id '$id' in ${entry.id}", id.isNotBlank() && !id.contains(" "))
+            }
+        }
+    }
+
+    @Test
+    fun testExtractFirstSentenceHandlesDecimalsAndAbbreviations() {
+        assertEquals(
+            "Gravitational constant is e.g. 6.67e-11 N m^2/kg^2.",
+            com.example.data.extractFirstSentence("Gravitational constant is e.g. 6.67e-11 N m^2/kg^2. Used in orbital mechanics.")
+        )
+        assertEquals(
+            "Value equals 3.14 approx. for quick estimates.",
+            com.example.data.extractFirstSentence("Value equals 3.14 approx. for quick estimates. More details follow.")
+        )
+        assertEquals(
+            "Simple one-sentence explanation.",
+            com.example.data.extractFirstSentence("Simple one-sentence explanation.")
+        )
+    }
+
+    @Test
+    fun testExtendedSearchMatchesUnitsAndVariables() {
+        // Units search (e.g. "Joules" or "kg")
+        val jouleResults = FormulaCatalog.filter(query = "Joules")
+        assertTrue("Expected energy formula when searching 'Joules', got ${jouleResults.map { it.id }}", jouleResults.isNotEmpty())
+
+        // Variable symbol / description search
+        val hypResults = FormulaCatalog.filter(query = "hypotenuse")
+        assertTrue(hypResults.any { it.id == "geo_pythagorean" })
+
+        val varLambda = FormulaCatalog.filter(query = "wavelength")
+        assertTrue(varLambda.any { it.id == "phys_wave" })
+    }
+
+    @Test
+    fun testViewModelCalculatorStateLifecycle() {
+        val vm = FormulaLibraryViewModel()
+        assertTrue(vm.openFormulaById("geo_pythagorean"))
+        assertEquals("geo_pythagorean", vm.uiState.value.calculatorState.formulaId)
+
+        vm.onScalarInputChanged("leg_a", "3")
+        vm.onScalarInputChanged("leg_b", "4")
+        vm.calculateFormula()
+        val res = vm.uiState.value.calculatorState.result
+        assertTrue("Expected Success, got $res", res is com.example.formula.FormulaCalculationResult.Success)
+        val out = (res as com.example.formula.FormulaCalculationResult.Success).outputs.first()
+        assertEquals(5.0, (out.value as com.example.formula.SolverValue.Scalar).value, 1e-9)
+
+        // Switching mode preserves matching values
+        vm.selectCalculatorMode("solve_leg_a")
+        assertEquals("4", vm.uiState.value.calculatorState.scalarInputs["leg_b"])
+        assertNull(vm.uiState.value.calculatorState.result)
+
+        // Opening T4 clears calculator spec
+        assertTrue(vm.openFormulaById("calc_ftc"))
+        assertNull(vm.uiState.value.calculatorState.spec)
+
+        // Closing resets calculator state
+        vm.closeFormulaDetail()
+        assertNull(vm.uiState.value.calculatorState.formulaId)
+    }
 }

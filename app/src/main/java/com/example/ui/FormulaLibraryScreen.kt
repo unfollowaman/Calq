@@ -44,7 +44,6 @@ import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.outlined.BookmarkBorder
 import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.ContentCopy
-import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -78,9 +77,12 @@ import com.example.audio.HapticType
 import com.example.audio.LocalTactileFeedback
 import com.example.data.FormulaCategory
 import com.example.data.FormulaEntry
+import com.example.formula.FormulaSolverRegistry
 import com.example.ui.components.CalqChip
 import com.example.ui.components.CalqEmptyState
 import com.example.ui.components.CalqSectionTopBar
+import com.example.ui.formula.FormulaCalculatorPanel
+import com.example.ui.formula.ReferenceOnlyFormulaBanner
 import com.example.ui.theme.CalqMonoTypography
 import com.example.ui.theme.CalqMotion
 import com.example.ui.theme.CalqShapes
@@ -88,6 +90,7 @@ import com.example.ui.theme.CalqSpacing
 import com.example.ui.theme.LocalCalqColors
 import com.example.ui.theme.calqChassisTextFieldColors
 import com.example.ui.theme.rememberReducedMotion
+import com.example.viewmodel.FormulaCalculatorState
 import com.example.viewmodel.FormulaLibraryViewModel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -148,6 +151,7 @@ fun FormulaLibraryScreen(
             if (activeFormula != null) {
                 FormulaDetailContent(
                     formula = activeFormula,
+                    calculatorState = uiState.calculatorState,
                     isBookmarked = activeFormula.id in uiState.bookmarkedIds,
                     reducedMotion = reducedMotion,
                     onBack = { viewModel.closeFormulaDetail() },
@@ -155,6 +159,27 @@ fun FormulaLibraryScreen(
                     onCopy = {
                         clipboardManager.setText(AnnotatedString(activeFormula.expression))
                         tactile?.performHaptic(view, HapticType.CONFIRM)
+                    },
+                    onSelectMode = { viewModel.selectCalculatorMode(it) },
+                    onSelectAngleUnit = { viewModel.selectAngleUnit(it) },
+                    onScalarChange = { id, value -> viewModel.onScalarInputChanged(id, value) },
+                    onInputUnitChange = { id, unit -> viewModel.onInputUnitChanged(id, unit) },
+                    onOutputUnitChange = { id, unit -> viewModel.onOutputUnitChanged(id, unit) },
+                    onListRowChange = { id, idx, value -> viewModel.onListRowChanged(id, idx, value) },
+                    onListAddRow = { id -> viewModel.addListRow(id) },
+                    onListRemoveRow = { id, idx -> viewModel.removeListRow(id, idx) },
+                    onListPasteBulk = { id, text -> viewModel.pasteListBulk(id, text) },
+                    onPairedRowChange = { id, idx, x, y -> viewModel.onPairedRowChanged(id, idx, x, y) },
+                    onPairedAddRow = { id -> viewModel.addPairedRow(id) },
+                    onPairedRemoveRow = { id, idx -> viewModel.removePairedRow(id, idx) },
+                    onPairedPasteBulk = { id, text -> viewModel.pastePairedBulk(id, text) },
+                    onCalculate = {
+                        tactile?.performHaptic(view, HapticType.CONFIRM)
+                        viewModel.calculateFormula()
+                    },
+                    onClear = {
+                        tactile?.performHaptic(view, HapticType.KEY_PRESS)
+                        viewModel.clearCalculatorInputs()
                     }
                 )
             } else {
@@ -372,11 +397,23 @@ private fun FormulaListRow(
         verticalAlignment = Alignment.CenterVertically
     ) {
         Column(modifier = Modifier.weight(1f)) {
-            Text(
-                text = entry.category.displayName.uppercase(),
-                style = MaterialTheme.typography.labelSmall,
-                color = colors.onSurfaceVariant
-            )
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Text(
+                    text = entry.category.displayName.uppercase(),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = colors.onSurfaceVariant
+                )
+                if (FormulaSolverRegistry.isExecutable(entry.id)) {
+                    Text(
+                        text = "· CALC",
+                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                        color = colors.primary
+                    )
+                }
+            }
             Spacer(modifier = Modifier.height(2.dp))
             Text(
                 text = entry.name,
@@ -430,11 +467,27 @@ private fun FormulaListRow(
 @Composable
 private fun FormulaDetailContent(
     formula: FormulaEntry,
+    calculatorState: FormulaCalculatorState,
     isBookmarked: Boolean,
     reducedMotion: Boolean,
     onBack: () -> Unit,
     onToggleBookmark: () -> Unit,
     onCopy: () -> Unit,
+    onSelectMode: (String) -> Unit,
+    onSelectAngleUnit: (com.example.data.AngleUnit) -> Unit,
+    onScalarChange: (String, String) -> Unit,
+    onInputUnitChange: (String, String) -> Unit,
+    onOutputUnitChange: (String, String) -> Unit,
+    onListRowChange: (String, Int, String) -> Unit,
+    onListAddRow: (String) -> Unit,
+    onListRemoveRow: (String, Int) -> Unit,
+    onListPasteBulk: (String, String) -> String?,
+    onPairedRowChange: (String, Int, String, String) -> Unit,
+    onPairedAddRow: (String) -> Unit,
+    onPairedRemoveRow: (String, Int) -> Unit,
+    onPairedPasteBulk: (String, String) -> String?,
+    onCalculate: () -> Unit,
+    onClear: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val colors = LocalCalqColors.current
@@ -507,6 +560,132 @@ private fun FormulaDetailContent(
                         color = colors.onSurface,
                         modifier = Modifier.padding(18.dp)
                     )
+                }
+            }
+
+            // Action Row: Copy Formula (inline Copy -> Copied confirmation) + Bookmark
+            item {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    OutlinedButton(
+                        onClick = {
+                            onCopy()
+                            copied = true
+                        },
+                        shape = CalqShapes.default,
+                        border = BorderStroke(CalqSpacing.divider, if (copied) colors.primary else colors.gridBorder),
+                        colors = ButtonDefaults.outlinedButtonColors(
+                            contentColor = if (copied) colors.primary else colors.onSurface
+                        ),
+                        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
+                        modifier = Modifier
+                            .weight(1f)
+                            .defaultMinSize(minHeight = CalqSpacing.touchTarget)
+                            .testTag("formula_copy_button")
+                    ) {
+                        AnimatedContent(
+                            targetState = copied,
+                            transitionSpec = {
+                                if (reducedMotion) {
+                                    EnterTransition.None togetherWith ExitTransition.None
+                                } else {
+                                    fadeIn(tween(CalqMotion.microDurationMs)) togetherWith
+                                        fadeOut(tween(CalqMotion.microDurationMs))
+                                }
+                            },
+                            label = "formulaCopyState"
+                        ) { isCopied ->
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Icon(
+                                    imageVector = if (isCopied) Icons.Outlined.Check else Icons.Outlined.ContentCopy,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text(
+                                    text = if (isCopied) "Copied" else "Copy formula",
+                                    style = MaterialTheme.typography.labelLarge,
+                                    fontWeight = FontWeight.SemiBold,
+                                    maxLines = 1
+                                )
+                            }
+                        }
+                    }
+
+                    OutlinedButton(
+                        onClick = {
+                            val willBookmark = !isBookmarked
+                            tactile?.performHaptic(view, HapticType.TOGGLE)
+                            onToggleBookmark()
+                            if (willBookmark && !reducedMotion) {
+                                scope.launch {
+                                    bookmarkScale.snapTo(1f)
+                                    bookmarkScale.animateTo(1.16f, tween(80))
+                                    bookmarkScale.animateTo(1f, tween(110))
+                                }
+                            }
+                        },
+                        shape = CalqShapes.default,
+                        border = BorderStroke(CalqSpacing.divider, bookmarkBorderColor),
+                        colors = ButtonDefaults.outlinedButtonColors(
+                            contentColor = bookmarkContentColor
+                        ),
+                        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
+                        modifier = Modifier
+                            .weight(1f)
+                            .defaultMinSize(minHeight = CalqSpacing.touchTarget)
+                            .testTag("formula_detail_bookmark_button")
+                    ) {
+                        Icon(
+                            imageVector = if (isBookmarked) Icons.Default.Bookmark else Icons.Outlined.BookmarkBorder,
+                            contentDescription = null,
+                            modifier = Modifier
+                                .size(18.dp)
+                                .graphicsLayer {
+                                    scaleX = bookmarkScale.value
+                                    scaleY = bookmarkScale.value
+                                }
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            text = if (isBookmarked) "Saved" else "Bookmark",
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1
+                        )
+                    }
+                }
+            }
+
+            // Interactive Calculator (T1/T2/T3) or Reference-Only Banner (T4)
+            item {
+                if (FormulaSolverRegistry.isExecutable(formula.id) &&
+                    calculatorState.formulaId == formula.id &&
+                    calculatorState.spec != null
+                ) {
+                    FormulaCalculatorPanel(
+                        formula = formula,
+                        state = calculatorState,
+                        onSelectMode = onSelectMode,
+                        onSelectAngleUnit = onSelectAngleUnit,
+                        onScalarChange = onScalarChange,
+                        onInputUnitChange = onInputUnitChange,
+                        onOutputUnitChange = onOutputUnitChange,
+                        onListRowChange = onListRowChange,
+                        onListAddRow = onListAddRow,
+                        onListRemoveRow = onListRemoveRow,
+                        onListPasteBulk = onListPasteBulk,
+                        onPairedRowChange = onPairedRowChange,
+                        onPairedAddRow = onPairedAddRow,
+                        onPairedRemoveRow = onPairedRemoveRow,
+                        onPairedPasteBulk = onPairedPasteBulk,
+                        onCalculate = onCalculate,
+                        onClear = onClear
+                    )
+                } else {
+                    ReferenceOnlyFormulaBanner()
                 }
             }
 
@@ -600,101 +779,37 @@ private fun FormulaDetailContent(
                             }
                         }
                     }
-                }
-            }
 
-            // Action Row: Copy Formula (inline Copy -> Copied confirmation) + Bookmark
-            item {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    Button(
-                        onClick = {
-                            onCopy()
-                            copied = true
-                        },
-                        shape = CalqShapes.default,
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = colors.primary,
-                            contentColor = colors.onPrimary
-                        ),
-                        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
-                        modifier = Modifier
-                            .weight(1f)
-                            .defaultMinSize(minHeight = CalqSpacing.touchTarget)
-                            .testTag("formula_copy_button")
-                    ) {
-                        AnimatedContent(
-                            targetState = copied,
-                            transitionSpec = {
-                                if (reducedMotion) {
-                                    EnterTransition.None togetherWith ExitTransition.None
-                                } else {
-                                    fadeIn(tween(CalqMotion.microDurationMs)) togetherWith
-                                        fadeOut(tween(CalqMotion.microDurationMs))
-                                }
-                            },
-                            label = "formulaCopyState"
-                        ) { isCopied ->
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Icon(
-                                    imageVector = if (isCopied) Icons.Outlined.Check else Icons.Outlined.ContentCopy,
-                                    contentDescription = null,
-                                    modifier = Modifier.size(18.dp)
-                                )
-                                Spacer(modifier = Modifier.width(8.dp))
-                                Text(
-                                    text = if (isCopied) "Copied" else "Copy formula",
-                                    style = MaterialTheme.typography.labelLarge,
-                                    fontWeight = FontWeight.SemiBold,
-                                    maxLines = 1
-                                )
-                            }
+                    if (formula.conditions.isNotEmpty()) {
+                        Spacer(modifier = Modifier.height(8.dp))
+                        Text(
+                            text = "CONDITIONS & DOMAIN",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = colors.onSurfaceVariant
+                        )
+                        formula.conditions.forEach { cond ->
+                            Text(
+                                text = "• $cond",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = colors.onSurfaceVariant
+                            )
                         }
                     }
 
-                    OutlinedButton(
-                        onClick = {
-                            val willBookmark = !isBookmarked
-                            tactile?.performHaptic(view, HapticType.TOGGLE)
-                            onToggleBookmark()
-                            if (willBookmark && !reducedMotion) {
-                                scope.launch {
-                                    bookmarkScale.snapTo(1f)
-                                    bookmarkScale.animateTo(1.16f, tween(80))
-                                    bookmarkScale.animateTo(1f, tween(110))
-                                }
-                            }
-                        },
-                        shape = CalqShapes.default,
-                        border = BorderStroke(CalqSpacing.divider, bookmarkBorderColor),
-                        colors = ButtonDefaults.outlinedButtonColors(
-                            contentColor = bookmarkContentColor
-                        ),
-                        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
-                        modifier = Modifier
-                            .weight(1f)
-                            .defaultMinSize(minHeight = CalqSpacing.touchTarget)
-                            .testTag("formula_detail_bookmark_button")
-                    ) {
-                        Icon(
-                            imageVector = if (isBookmarked) Icons.Default.Bookmark else Icons.Outlined.BookmarkBorder,
-                            contentDescription = null,
-                            modifier = Modifier
-                                .size(18.dp)
-                                .graphicsLayer {
-                                    scaleX = bookmarkScale.value
-                                    scaleY = bookmarkScale.value
-                                }
-                        )
-                        Spacer(modifier = Modifier.width(8.dp))
+                    if (formula.specialCases.isNotEmpty()) {
+                        Spacer(modifier = Modifier.height(8.dp))
                         Text(
-                            text = if (isBookmarked) "Saved" else "Bookmark",
-                            style = MaterialTheme.typography.labelLarge,
-                            fontWeight = FontWeight.SemiBold,
-                            maxLines = 1
+                            text = "SPECIAL CASES",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = colors.onSurfaceVariant
                         )
+                        formula.specialCases.forEach { sc ->
+                            Text(
+                                text = "• $sc",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = colors.onSurfaceVariant
+                            )
+                        }
                     }
                 }
             }
