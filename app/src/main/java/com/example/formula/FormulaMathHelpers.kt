@@ -124,28 +124,47 @@ object FormulaMathHelpers {
             if (m == 0) throw IllegalArgumentException("0⁰ is indeterminate.")
             return 0.0
         }
-        // Reduce m/n by gcd so e.g. (-8)^(2/6) = (-8)^(1/3) = -2 cleanly
-        val g = gcdExact(abs(m).toBigInteger(), n.toBigInteger()).toInt()
-        val rm = m / g
-        val rn = n / g
-        if (rm == 0) return 1.0
-        if (a < 0.0 && rn % 2 == 0) {
+        // Reduce m/n by gcd in Long so e.g. (-8)^(2/6) = (-8)^(1/3) = -2 and Int.MIN_VALUE never overflows
+        val mL = m.toLong()
+        val nL = n.toLong()
+        val g = gcdExact(abs(mL).toBigInteger(), nL.toBigInteger()).toLong()
+        val rm = mL / g
+        val rn = nL / g
+        if (rm == 0L) return 1.0
+        if (a < 0.0 && rn % 2L == 0L) {
             throw IllegalArgumentException("Even root of a negative base is not a real number.")
         }
         // Evaluate root first to reduce intermediate overflow: (sign * |a|^(1/rn))^rm
-        val absRoot = if (rn == 3) cbrt(abs(a)) else abs(a).pow(1.0 / rn.toDouble())
+        val absRoot = if (rn == 3L) cbrt(abs(a)) else abs(a).pow(1.0 / rn.toDouble())
         val signedRoot = if (a < 0.0) -absRoot else absRoot
-        val result = if (rm < 0) {
-            val posPow = absRoot.pow(-rm.toDouble())
+        val result = if (rm < 0L) {
+            val absRm = -rm
+            val posPow = absRoot.pow(absRm.toDouble())
             if (!posPow.isFinite() || posPow == 0.0) throw ArithmeticException("Result exceeds numeric range.")
-            val sign = if (signedRoot < 0.0 && (-rm) % 2 != 0) -1.0 else 1.0
+            val sign = if (signedRoot < 0.0 && absRm % 2L != 0L) -1.0 else 1.0
             sign / posPow
         } else {
             val posPow = absRoot.pow(rm.toDouble())
-            val sign = if (signedRoot < 0.0 && rm % 2 != 0) -1.0 else 1.0
+            val sign = if (signedRoot < 0.0 && rm % 2L != 0L) -1.0 else 1.0
             sign * posPow
         }
         return ensureFinite(result, "Power")
+    }
+
+    /**
+     * Overflow- and underflow-safe harmonic mean of two non-zero values: `2ab / (a + b)`.
+     * Scales by `max(|a|, |b|)` so inputs near `Double.MIN_VALUE` (e.g. `1e-308`) or
+     * `Double.MAX_VALUE` do not spuriously underflow to `0.0` or overflow to `Infinity`.
+     */
+    fun harmonicMean2(a: Double, b: Double): Double {
+        val scale = maxOf(abs(a), abs(b))
+        if (scale == 0.0) throw IllegalArgumentException("Harmonic mean is undefined when inputs are zero.")
+        val sa = a / scale
+        val sb = b / scale
+        val denom = sa + sb
+        if (denom == 0.0) throw IllegalArgumentException("Harmonic mean is undefined when a + b = 0.")
+        val scaledResult = (2.0 * sa * sb) / denom
+        return ensureFinite(scaledResult * scale, "Harmonic mean")
     }
 
     /**

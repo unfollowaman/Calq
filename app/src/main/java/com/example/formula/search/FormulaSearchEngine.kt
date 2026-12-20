@@ -213,34 +213,39 @@ object FormulaSearchEngine {
             matchedTokens.addAll(meaningfulTokens)
         }
 
+        // Prefix or full-phrase containment on title/alias
+        var hasStrongTextMatch = titleMatchesExact || bestType == FormulaMatchType.EXACT_ALIAS
+        if (!titleMatchesExact && normalizedQuery.length >= 3) {
+            if (doc.normalizedTitle.startsWith(normalizedQuery)) {
+                record(840, FormulaMatchType.PREFIX_TITLE)
+                matchedTokens.addAll(meaningfulTokens)
+                hasStrongTextMatch = true
+            } else if (doc.normalizedTitle.contains(normalizedQuery)) {
+                record(720, FormulaMatchType.PHRASE_TITLE)
+                matchedTokens.addAll(meaningfulTokens)
+                hasStrongTextMatch = true
+            }
+            if (doc.normalizedAliases.any { it.startsWith(normalizedQuery) }) {
+                record(660, FormulaMatchType.PHRASE_ALIAS)
+                matchedTokens.addAll(meaningfulTokens)
+                hasStrongTextMatch = true
+            } else if (doc.normalizedAliases.any { it.contains(normalizedQuery) }) {
+                record(560, FormulaMatchType.PHRASE_ALIAS)
+                matchedTokens.addAll(meaningfulTokens)
+                hasStrongTextMatch = true
+            }
+        }
+
         // Exact expression / normalized mathematical symbol match (e.g. πr², 2πr, F=ma, sqrt(s*(s-a))
         val exprSignal = scoreExpressionMatch(doc, rawTrimmed, compactQuery, powerQuery, isMathQuery)
         val isStructuredExprQuery = rawTrimmed.contains('(') || rawTrimmed.contains('=') ||
             powerQuery.contains('^') || (isMathQuery && rawTrimmed.contains('*'))
-        if (isStructuredExprQuery && exprSignal == null) {
+        if (isStructuredExprQuery && exprSignal == null && !hasStrongTextMatch) {
             return null
         }
         if (exprSignal != null) {
             record(exprSignal.score, exprSignal.matchType)
             matchedTokens.addAll(meaningfulTokens)
-        }
-
-        // Prefix or full-phrase containment on title/alias
-        if (!titleMatchesExact && normalizedQuery.length >= 3) {
-            if (doc.normalizedTitle.startsWith(normalizedQuery)) {
-                record(840, FormulaMatchType.PREFIX_TITLE)
-                matchedTokens.addAll(meaningfulTokens)
-            } else if (doc.normalizedTitle.contains(normalizedQuery)) {
-                record(720, FormulaMatchType.PHRASE_TITLE)
-                matchedTokens.addAll(meaningfulTokens)
-            }
-            if (doc.normalizedAliases.any { it.startsWith(normalizedQuery) }) {
-                record(660, FormulaMatchType.PHRASE_ALIAS)
-                matchedTokens.addAll(meaningfulTokens)
-            } else if (doc.normalizedAliases.any { it.contains(normalizedQuery) }) {
-                record(560, FormulaMatchType.PHRASE_ALIAS)
-                matchedTokens.addAll(meaningfulTokens)
-            }
         }
 
         // Exact category match

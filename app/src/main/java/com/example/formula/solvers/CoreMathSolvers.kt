@@ -256,8 +256,8 @@ internal object CoreMathSolvers {
         ) { req ->
             val v1 = reqPositive(req, "v1", "v₁", UnitDimension.SPEED)
             val v2 = reqPositive(req, "v2", "v₂", UnitDimension.SPEED)
-            // Overflow-safe harmonic mean: 2 / (1/v1 + 1/v2)
-            val avg = 2.0 / (1.0 / v1 + 1.0 / v2)
+            // Overflow- and underflow-safe harmonic mean for tiny and huge speeds
+            val avg = FormulaMathHelpers.harmonicMean2(v1, v2)
             success(scalarOutput(req, "v_avg", "Average Speed", "v_avg", avg, UnitDimension.SPEED))
         },
 
@@ -757,7 +757,7 @@ internal object CoreMathSolvers {
             val a = reqNonZero(req, "num_a", "a")
             val b = reqNonZero(req, "num_b", "b")
             if (a + b == 0.0) throw DomainFailureException("Harmonic mean is undefined when a + b = 0.")
-            val h = 2.0 / (1.0 / a + 1.0 / b)
+            val h = FormulaMathHelpers.harmonicMean2(a, b)
             success(scalarOutput(req, "harmonic_h", "Harmonic Mean", "H", h))
         },
 

@@ -121,6 +121,8 @@ class Phase1MicroInteractionRobolectricTest {
     fun keypadCellsAndScientificKeys_preserveOuterBoundsOnPressAndFireSingleHaptic() {
         val db = Room.inMemoryDatabaseBuilder(context, CalqDatabase::class.java)
             .allowMainThreadQueries()
+            .setQueryExecutor { it.run() }
+            .setTransactionExecutor { it.run() }
             .build()
         val calcVm = CalculatorViewModel(CalculationRepository(db.calculationDao()))
         val tactile = TactileFeedbackManager(context)
@@ -188,6 +190,8 @@ class Phase1MicroInteractionRobolectricTest {
         setAnimatorDurationScale(0f)
         val db = Room.inMemoryDatabaseBuilder(context, CalqDatabase::class.java)
             .allowMainThreadQueries()
+            .setQueryExecutor { it.run() }
+            .setTransactionExecutor { it.run() }
             .build()
         val calcVm = CalculatorViewModel(CalculationRepository(db.calculationDao()))
         val tactile = TactileFeedbackManager(context)
@@ -212,6 +216,7 @@ class Phase1MicroInteractionRobolectricTest {
             composeTestRule.waitForIdle()
 
             assertEquals("72", calcVm.uiState.value.displayValue)
+            composeTestRule.waitForIdle()
         } finally {
             tactile.release()
             db.close()
@@ -362,6 +367,8 @@ class Phase1MicroInteractionRobolectricTest {
     fun historyRecall_triggersExactlyOneTickOnSuccess_andZeroOnInvalidOrFailedRecall() {
         val db = Room.inMemoryDatabaseBuilder(context, CalqDatabase::class.java)
             .allowMainThreadQueries()
+            .setQueryExecutor { it.run() }
+            .setTransactionExecutor { it.run() }
             .build()
         val dao = db.calculationDao()
         val validEntry = CalculationEntity(id = 1L, expression = "12 × 5", result = "60", timestamp = 1_700_000_000_000L)

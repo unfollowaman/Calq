@@ -123,6 +123,7 @@ data class FormulaCalculatorState(
             val integers = linkedMapOf<String, Long>()
             val numberLists = linkedMapOf<String, List<Double>>()
             val pairedLists = linkedMapOf<String, Pair<List<Double>, List<Double>>>()
+            val effectiveInputUnits = state.inputUnits.toMutableMap()
 
             for (inp in mode.inputs) {
                 when (inp) {
@@ -131,6 +132,9 @@ data class FormulaCalculatorState(
                         if (raw.isEmpty()) {
                             if (inp.defaultConstant != null) {
                                 scalars[inp.variableId] = inp.defaultConstant
+                                // defaultConstant is always expressed in SI base units, so do not
+                                // apply a user-selected non-base unit override to it.
+                                effectiveInputUnits.remove(inp.variableId)
                                 continue
                             }
                             if (!inp.required) continue
@@ -240,7 +244,7 @@ data class FormulaCalculatorState(
                 numberLists = numberLists,
                 pairedLists = pairedLists,
                 angleUnit = state.angleUnit,
-                inputUnits = state.inputUnits,
+                inputUnits = effectiveInputUnits,
                 outputUnits = state.outputUnits
             )
             return FormulaSolverRegistry.solve(request)

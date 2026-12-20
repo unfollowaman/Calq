@@ -169,6 +169,29 @@ object FormulaImageExporter {
         }
     }
 
+    /**
+     * Writes [bitmap] as a PNG to a user-selected Storage Access Framework document [destinationUri].
+     * Used on API 26–28 (Android 8.0–9.0) where direct `MediaStore` writes require legacy
+     * `WRITE_EXTERNAL_STORAGE` permission.
+     */
+    suspend fun writePngToUri(
+        context: Context,
+        bitmap: Bitmap,
+        destinationUri: Uri
+    ): Result<Uri> = withContext(Dispatchers.IO) {
+        runCatching {
+            check(!bitmap.isRecycled) { "Formula image is no longer available." }
+            val out = context.contentResolver.openOutputStream(destinationUri)
+                ?: error("Unable to open selected file location.")
+            out.use { stream ->
+                val ok = bitmap.compress(Bitmap.CompressFormat.PNG, 100, stream)
+                check(ok) { "Failed to encode formula PNG." }
+                stream.flush()
+            }
+            destinationUri
+        }
+    }
+
     internal fun sanitizeFileName(raw: String): String {
         val cleaned = raw.lowercase()
             .replace(Regex("[^a-z0-9._-]+"), "_")

@@ -184,7 +184,13 @@ object FormulaShareDataBuilder {
                         input.defaultConstant != null -> FormulaMathHelpers.formatDouble(input.defaultConstant)
                         else -> continue
                     }
-                    val unit = resolveInputUnit(input, state, supportsUnits)
+                    val unit = if (raw.isEmpty() && input.defaultConstant != null && supportsUnits && input.dimension != UnitDimension.NONE) {
+                        FormulaUnitSupport.baseUnitId(input.dimension)
+                            ?.let { FormulaUnitSupport.symbolFor(input.dimension, it).takeIf(String::isNotBlank) }
+                            ?: input.unitLabel?.takeIf { it.isNotBlank() }
+                    } else {
+                        resolveInputUnit(input, state, supportsUnits)
+                    }
                     list += ExportInputItem(
                         symbol = input.symbol,
                         label = input.label,

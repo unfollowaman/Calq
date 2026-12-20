@@ -1,6 +1,9 @@
 package com.example.ui.formula
 
 import android.graphics.Bitmap
+import android.os.Build
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -94,6 +97,37 @@ fun FormulaSharePreviewDialog(
     var isSaving by remember { mutableStateOf(false) }
     var savedConfirmation by remember(cardData) { mutableStateOf<String?>(null) }
     var actionError by remember(cardData) { mutableStateOf<String?>(null) }
+
+    val createDocumentLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument("image/png")
+    ) { destinationUri ->
+        if (destinationUri == null) return@rememberLauncherForActivityResult
+        val bmp = previewBitmap ?: return@rememberLauncherForActivityResult
+        if (bmp.isRecycled) {
+            actionError = "Formula image is no longer available."
+            return@rememberLauncherForActivityResult
+        }
+        isSaving = true
+        actionError = null
+        savedConfirmation = null
+        scope.launch {
+            val saveResult = FormulaImageExporter.writePngToUri(
+                context = context,
+                bitmap = bmp,
+                destinationUri = destinationUri
+            )
+            isSaving = false
+            saveResult.fold(
+                onSuccess = {
+                    savedConfirmation = "Image saved"
+                },
+                onFailure = { err ->
+                    if (err is CancellationException) throw err
+                    actionError = err.message ?: "Unable to save image."
+                }
+            )
+        }
+    }
 
     LaunchedEffect(cardData, renderAttempt) {
         isRendering = true
@@ -353,25 +387,31 @@ fun FormulaSharePreviewDialog(
                             onClick = {
                                 val bmp = previewBitmap ?: return@OutlinedButton
                                 if (!canAct) return@OutlinedButton
-                                isSaving = true
-                                actionError = null
-                                savedConfirmation = null
-                                scope.launch {
-                                    val saveResult = FormulaImageExporter.saveImageToGallery(
-                                        context = context,
-                                        bitmap = bmp,
-                                        suggestedFileName = cardData.suggestedFileName
-                                    )
-                                    isSaving = false
-                                    saveResult.fold(
-                                        onSuccess = {
-                                            savedConfirmation = "Saved to Pictures/CALQ"
-                                        },
-                                        onFailure = { err ->
-                                            if (err is CancellationException) throw err
-                                            actionError = err.message ?: "Unable to save image."
-                                        }
-                                    )
+                                if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
+                                    actionError = null
+                                    savedConfirmation = null
+                                    createDocumentLauncher.launch(cardData.suggestedFileName)
+                                } else {
+                                    isSaving = true
+                                    actionError = null
+                                    savedConfirmation = null
+                                    scope.launch {
+                                        val saveResult = FormulaImageExporter.saveImageToGallery(
+                                            context = context,
+                                            bitmap = bmp,
+                                            suggestedFileName = cardData.suggestedFileName
+                                        )
+                                        isSaving = false
+                                        saveResult.fold(
+                                            onSuccess = {
+                                                savedConfirmation = "Saved to Pictures/CALQ"
+                                            },
+                                            onFailure = { err ->
+                                                if (err is CancellationException) throw err
+                                                actionError = err.message ?: "Unable to save image."
+                                            }
+                                        )
+                                    }
                                 }
                             },
                             enabled = canAct,
