@@ -275,11 +275,11 @@ class UxRefinementRobolectricTest {
                 .assertIsDisplayed()
                 .getUnclippedBoundsInRoot()
             assertTrue(
-                "Portrait header order must be Logo < Share < Save < Scientific < Hamburger",
-                portraitLogoBounds.left < portraitShareBounds.left &&
+                "Portrait header order must be Hamburger < Logo < Share < Save < Scientific",
+                portraitMenuBounds.left < portraitLogoBounds.left &&
+                    portraitLogoBounds.left < portraitShareBounds.left &&
                     portraitShareBounds.left < portraitBookmarkBounds.left &&
-                    portraitBookmarkBounds.left < portraitSciBounds.left &&
-                    portraitSciBounds.left < portraitMenuBounds.left
+                    portraitBookmarkBounds.left < portraitSciBounds.left
             )
             composeTestRule.onNodeWithTag("toggle_angle_button").assertIsDisplayed()
             composeTestRule.onNodeWithTag("mode_menu_standard").assertDoesNotExist()

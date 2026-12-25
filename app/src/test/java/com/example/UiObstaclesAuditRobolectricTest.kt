@@ -6,7 +6,11 @@ import android.view.inputmethod.EditorInfo
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.width
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertTextContains
@@ -28,10 +32,10 @@ import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeLeft
 import androidx.compose.ui.test.swipeRight
-import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.unit.dp
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
+import com.example.audio.TactileFeedbackManager
 import com.example.data.CalculationRepository
 import com.example.data.CalqDatabase
 import com.example.data.FormulaBookmarkRepository
@@ -41,6 +45,7 @@ import com.example.data.preferences.InMemoryPreferencesRepository
 import com.example.math.AngleUnit
 import com.example.math.MatrixResult
 import com.example.math.NumberFormatStyle
+import com.example.ui.CalculatorScreen
 import com.example.ui.CalqAppShell
 import com.example.ui.GraphingScreen
 import com.example.ui.MatrixScreen
@@ -64,7 +69,8 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
 /**
- * Source-grounded UI obstacle verification suite covering Obstacles #2, #3, #4, and #5:
+ * Source-grounded UI obstacle verification suite covering Obstacles #1, #2, #3, #4, and #5:
+ * - Obstacle #1: Home Calculator header aligns hamburger trigger to top-left matching left drawer.
  * - Obstacle #2: Formula Detail (<-) leaks top-level left-edge drawer swipe gesture.
  * - Obstacle #3: Graphing lacks tap-to-edit on plotted rows, cursor-aware helper chips, and keyboard Done submission.
  * - Obstacle #4: Graphing canvas lacks tap-to-trace / curve coordinate readout.
@@ -78,6 +84,91 @@ class UiObstaclesAuditRobolectricTest {
     val composeTestRule = createComposeRule()
 
     private val context: Context = ApplicationProvider.getApplicationContext()
+
+    // =========================================================================
+    // OBSTACLE 1: Top-Left Hamburger Menu Alignment (Portrait & Landscape)
+    // =========================================================================
+
+    @Test
+    fun obstacle1a_portraitCalculatorHeader_placesHamburgerTopLeft() {
+        val calcVm = CalculatorViewModel()
+        val tactile = TactileFeedbackManager(context)
+
+        try {
+            composeTestRule.setContent {
+                CalqTheme {
+                    Box(modifier = Modifier.width(412.dp).height(915.dp)) {
+                        CalculatorScreen(
+                            viewModel = calcVm,
+                            soundManager = tactile,
+                            onOpenMenu = {},
+                            onSaveCalculation = { _, _, _ -> }
+                        )
+                    }
+                }
+            }
+            composeTestRule.waitForIdle()
+
+            // Portrait: [Hamburger] [Logo] ... [Share] [Save] [Scientific]
+            composeTestRule.onNodeWithTag("calculator_portrait_layout").assertIsDisplayed()
+            val pMenu = composeTestRule.onNodeWithTag("hamburger_menu_button").getUnclippedBoundsInRoot()
+            val pLogo = composeTestRule.onNodeWithTag("calculator_brand_logo").getUnclippedBoundsInRoot()
+            val pShare = composeTestRule.onNodeWithTag("share_calculation_button").getUnclippedBoundsInRoot()
+            val pSave = composeTestRule.onNodeWithTag("save_calculation_button").getUnclippedBoundsInRoot()
+            val pSci = composeTestRule.onNodeWithTag("toggle_mode_button").getUnclippedBoundsInRoot()
+
+            assertTrue("Portrait hamburger must sit at top-left leading edge (left=${pMenu.left})", pMenu.left <= 24.dp)
+            assertTrue(
+                "Portrait header must be Hamburger < Logo < Share < Save < Scientific",
+                pMenu.right <= pLogo.left &&
+                    pLogo.right <= pShare.left &&
+                    pShare.left < pSave.left &&
+                    pSave.left < pSci.left
+            )
+        } finally {
+            tactile.release()
+        }
+    }
+
+    @Test
+    @Config(sdk = [36], qualifiers = "w915dp-h412dp")
+    fun obstacle1b_landscapeCalculatorHeader_placesHamburgerTopLeft() {
+        val calcVm = CalculatorViewModel()
+        val tactile = TactileFeedbackManager(context)
+
+        try {
+            composeTestRule.setContent {
+                CalqTheme {
+                    Box(modifier = Modifier.width(915.dp).height(412.dp)) {
+                        CalculatorScreen(
+                            viewModel = calcVm,
+                            soundManager = tactile,
+                            onOpenMenu = {},
+                            onSaveCalculation = { _, _, _ -> }
+                        )
+                    }
+                }
+            }
+            composeTestRule.waitForIdle()
+
+            // Landscape: [Hamburger] [Logo] [Save] [Share] | [Display]
+            composeTestRule.onNodeWithTag("calculator_landscape_layout").assertIsDisplayed()
+            val lMenu = composeTestRule.onNodeWithTag("hamburger_menu_button").getUnclippedBoundsInRoot()
+            val lLogo = composeTestRule.onNodeWithTag("calculator_brand_logo").getUnclippedBoundsInRoot()
+            val lSave = composeTestRule.onNodeWithTag("save_calculation_button").getUnclippedBoundsInRoot()
+            val lShare = composeTestRule.onNodeWithTag("share_calculation_button").getUnclippedBoundsInRoot()
+
+            assertTrue("Landscape hamburger must sit at top-left leading edge (left=${lMenu.left})", lMenu.left <= 24.dp)
+            assertTrue(
+                "Landscape header must be Hamburger < Logo < Save < Share",
+                lMenu.right <= lLogo.left &&
+                    lLogo.right <= lSave.left &&
+                    lSave.left < lShare.left
+            )
+        } finally {
+            tactile.release()
+        }
+    }
 
     // =========================================================================
     // OBSTACLE 2: Formula Detail Screen Must Lock Root Drawer Edge Swipe

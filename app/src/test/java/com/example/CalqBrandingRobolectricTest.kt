@@ -251,8 +251,8 @@ class CalqBrandingRobolectricTest {
             val menuLeft = menuNode.getUnclippedBoundsInRoot().left
 
             assertTrue(
-                "Header order must be Logo < Share < Save < Scientific < Hamburger",
-                logoLeft < shareLeft && shareLeft < saveLeft && saveLeft < sciLeft && sciLeft < menuLeft
+                "Header order must be Hamburger < Logo < Share < Save < Scientific",
+                menuLeft < logoLeft && logoLeft < shareLeft && shareLeft < saveLeft && saveLeft < sciLeft
             )
         } finally {
             tactile.release()

@@ -125,10 +125,10 @@ class HomeScreenRedesignRobolectricTest {
             val sci = composeTestRule.onNodeWithTag("toggle_mode_button").assertIsDisplayed().getUnclippedBoundsInRoot()
             val menu = composeTestRule.onNodeWithTag("hamburger_menu_button").assertIsDisplayed().getUnclippedBoundsInRoot()
 
+            assertTrue(menu.left < logo.left)
             assertTrue(logo.left < share.left)
             assertTrue(share.left < save.left)
             assertTrue(save.left < sci.left)
-            assertTrue(sci.left < menu.left)
 
             // Minimum 48dp touch targets
             assertTrue(share.width >= 48.dp)

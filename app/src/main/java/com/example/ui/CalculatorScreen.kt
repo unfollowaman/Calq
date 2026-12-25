@@ -260,20 +260,39 @@ fun CalculatorScreen(
                     .fillMaxSize()
                     .testTag("calculator_portrait_layout")
             ) {
-                // 1. Refined Home Header: CALQ Logo (Left) | Share → Save → Scientific → Menu (Right)
+                // 1. Refined Home Header: Menu → CALQ Logo (Left) | Share → Save → Scientific (Right)
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(68.dp)
-                        .padding(start = 16.dp, end = 4.dp),
+                        .padding(start = 6.dp, end = 6.dp),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    CalqLogo(
-                        size = CalqLogoSizes.Header,
-                        contentDescription = "CALQ",
-                        modifier = Modifier.testTag("calculator_brand_logo")
-                    )
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        IconButton(
+                            onClick = onOpenMenu,
+                            modifier = Modifier
+                                .size(CalqSpacing.touchTarget)
+                                .testTag("hamburger_menu_button")
+                        ) {
+                            CalqHamburgerCloseIcon(
+                                isOpen = isDrawerOpen,
+                                tint = colors.onSurface,
+                                iconSize = 25.dp,
+                                contentDescription = if (isDrawerOpen) "Close Navigation Menu" else "Open Navigation Menu"
+                            )
+                        }
+
+                        CalqLogo(
+                            size = CalqLogoSizes.Header,
+                            contentDescription = "CALQ",
+                            modifier = Modifier.testTag("calculator_brand_logo")
+                        )
+                    }
 
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
@@ -351,20 +370,6 @@ fun CalculatorScreen(
                                     iconSize = 24.dp
                                 )
                             }
-                        }
-
-                        IconButton(
-                            onClick = onOpenMenu,
-                            modifier = Modifier
-                                .size(CalqSpacing.touchTarget)
-                                .testTag("hamburger_menu_button")
-                        ) {
-                            CalqHamburgerCloseIcon(
-                                isOpen = isDrawerOpen,
-                                tint = colors.onSurface,
-                                iconSize = 25.dp,
-                                contentDescription = if (isDrawerOpen) "Close Navigation Menu" else "Open Navigation Menu"
-                            )
                         }
                     }
                 }
@@ -1892,7 +1897,7 @@ private fun LandscapeCalculatorLayout(
             .fillMaxSize()
             .testTag("calculator_landscape_layout")
     ) {
-        // 1. Landscape Top Band: Brand + Share/Save/Menu (Left) + Display (Right)
+        // 1. Landscape Top Band: Menu + Brand + Save/Share (Left) + Display (Right)
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -1903,10 +1908,23 @@ private fun LandscapeCalculatorLayout(
             Row(
                 modifier = Modifier
                     .fillMaxHeight()
-                    .padding(start = 12.dp, end = 4.dp),
+                    .padding(start = 4.dp, end = 4.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(2.dp)
             ) {
+                IconButton(
+                    onClick = onOpenMenu,
+                    modifier = Modifier
+                        .size(CalqSpacing.touchTarget)
+                        .testTag("hamburger_menu_button")
+                ) {
+                    CalqHamburgerCloseIcon(
+                        isOpen = isDrawerOpen,
+                        tint = colors.onSurface,
+                        iconSize = 23.dp,
+                        contentDescription = if (isDrawerOpen) "Close Navigation Menu" else "Open Navigation Menu"
+                    )
+                }
                 CalqLogo(
                     size = logoSize,
                     contentDescription = "CALQ",
@@ -1938,19 +1956,6 @@ private fun LandscapeCalculatorLayout(
                         contentDescription = "Share Calculation",
                         tint = if (canShare) colors.onSurface else colors.onSurfaceVariant.copy(alpha = 0.38f),
                         modifier = Modifier.size(20.dp)
-                    )
-                }
-                IconButton(
-                    onClick = onOpenMenu,
-                    modifier = Modifier
-                        .size(CalqSpacing.touchTarget)
-                        .testTag("hamburger_menu_button")
-                ) {
-                    CalqHamburgerCloseIcon(
-                        isOpen = isDrawerOpen,
-                        tint = colors.onSurface,
-                        iconSize = 23.dp,
-                        contentDescription = if (isDrawerOpen) "Close Navigation Menu" else "Open Navigation Menu"
                     )
                 }
             }
