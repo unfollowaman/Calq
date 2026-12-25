@@ -252,11 +252,12 @@ fun CalqAppShell(
             drawerState = drawerState,
             gesturesEnabled = !isChildSubScreen,
             reducedMotion = reducedMotion,
-            drawerContent = { isInteractive ->
+            drawerContent = { isInteractive, contentModifier ->
                 CalqNavigationDrawerSheet(
                     activeDestination = activeDestination,
                     isDrawerOpen = isDrawerOpen,
                     isInteractive = isInteractive,
+                    contentModifier = contentModifier,
                     onSelectDestination = { dest -> navigateToTopLevel(dest.route) },
                     onClose = closeDrawer
                 )
@@ -469,6 +470,7 @@ private fun CalqNavigationDrawerSheet(
     activeDestination: DrawerDestination,
     isDrawerOpen: Boolean,
     isInteractive: Boolean,
+    contentModifier: Modifier,
     onSelectDestination: (DrawerDestination) -> Unit,
     onClose: () -> Unit
 ) {
@@ -478,7 +480,7 @@ private fun CalqNavigationDrawerSheet(
         color = colors.background,
         contentColor = colors.onSurface,
         shape = CalqShapes.none,
-        shadowElevation = if (isInteractive) 8.dp else 0.dp,
+        shadowElevation = 0.dp,
         modifier = Modifier
             .widthIn(max = 320.dp)
             .fillMaxSize()
@@ -487,6 +489,7 @@ private fun CalqNavigationDrawerSheet(
         Column(
             modifier = Modifier
                 .fillMaxSize()
+                .then(contentModifier)
                 .then(
                     if (!isInteractive) {
                         Modifier.semantics { invisibleToUser() }

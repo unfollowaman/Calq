@@ -2,6 +2,7 @@ package com.example.ui.components
 
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.CubicBezierEasing
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -14,6 +15,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.runtime.Composable
@@ -39,10 +41,13 @@ import androidx.compose.ui.semantics.SemanticsPropertyKey
 import androidx.compose.ui.semantics.SemanticsPropertyReceiver
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import com.example.ui.theme.CalqMotion
 import kotlinx.coroutines.launch
 import kotlin.math.PI
+import kotlin.math.abs
+import kotlin.math.cos
 import kotlin.math.roundToInt
 import kotlin.math.sin
 
@@ -55,6 +60,8 @@ val PaperUnfoldScrimAlphaKey = SemanticsPropertyKey<Float>("PaperUnfoldScrimAlph
 val PaperUnfoldPivotXKey = SemanticsPropertyKey<Float>("PaperUnfoldPivotX")
 val PaperUnfoldPivotYKey = SemanticsPropertyKey<Float>("PaperUnfoldPivotY")
 val PaperUnfoldCameraDistanceKey = SemanticsPropertyKey<Float>("PaperUnfoldCameraDistance")
+val PaperUnfoldViewportScaleKey = SemanticsPropertyKey<Float>("PaperUnfoldViewportScale")
+val PaperUnfoldContentAlphaKey = SemanticsPropertyKey<Float>("PaperUnfoldContentAlpha")
 
 fun SemanticsPropertyReceiver.paperUnfoldSemantics(
     frame: PaperUnfoldFrame,
@@ -66,6 +73,7 @@ fun SemanticsPropertyReceiver.paperUnfoldSemantics(
     this[PaperUnfoldPivotXKey] = 0f
     this[PaperUnfoldPivotYKey] = 0.5f
     this[PaperUnfoldCameraDistanceKey] = cameraDistancePx
+    this[PaperUnfoldContentAlphaKey] = frame.contentAlpha
 }
 
 @Immutable
@@ -77,11 +85,19 @@ data class PaperUnfoldFrame(
     val surfaceShadeAlpha: Float,
     val scrimAlpha: Float,
     val outerEdgeShadowAlpha: Float,
+    val outerEdgeShadowWidthDp: Float,
+    val projectedWidthFraction: Float,
+    val viewportScale: Float,
+    val viewportOffsetXDp: Float,
+    val contentAlpha: Float,
+    val contentOffsetXDp: Float,
+    val edgeHighlightAlpha: Float,
     val cameraDistanceMultiplier: Float
 )
 
 fun computePaperUnfoldFrame(
     rotationYDeg: Float,
+    reducedMotion: Boolean = false,
     cameraDistanceMultiplier: Float = CalqMotion.drawerCameraDistanceMultiplier
 ): PaperUnfoldFrame {
     val foldedAngle = CalqMotion.drawerFoldedRotationYDeg
@@ -89,14 +105,43 @@ fun computePaperUnfoldFrame(
     val clampedAngle = rotationYDeg.coerceIn(foldedAngle, openAngle)
     val openProgress = ((clampedAngle - foldedAngle) / (openAngle - foldedAngle)).coerceIn(0f, 1f)
     val foldFraction = (1f - openProgress).coerceIn(0f, 1f)
-    // Hide the past-perpendicular (-95..-90deg) edge behind the left bezel cleanly
-    val visibilityAlpha = ((clampedAngle - foldedAngle) / 5f).coerceIn(0f, 1f)
+
+    // Smooth entry alpha across -92deg..-82deg so the edge softly catches light as it clears the bezel
+    val visibilityAlpha = ((clampedAngle - (-92f)) / 10f).coerceIn(0f, 1f)
 
     // Starts dark while folded (-95deg) and fades completely transparent as drawer reaches 0deg
     val creaseAlpha = CalqMotion.drawerMaxCreaseAlpha * foldFraction
-    val surfaceShadeAlpha = 0.10f * foldFraction
+    val surfaceShadeAlpha = 0.11f * foldFraction
     val scrimAlpha = CalqMotion.drawerMaxScrimAlpha * openProgress
-    val outerEdgeShadowAlpha = 0.12f * sin(openProgress * PI).toFloat().coerceIn(0f, 1f)
+
+    // Projected horizontal width fraction in viewport space: 0 when >= 90deg edge-on, 1 at 0deg flat
+    val angleRad = Math.toRadians(abs(clampedAngle).toDouble())
+    val projectedWidthFraction = cos(angleRad).toFloat().coerceIn(0f, 1f)
+
+    // Directional outer-edge drop shadow: broad & diffuse mid-swing, crisp & tight when landed flat
+    val midSwingCurve = sin(openProgress * PI).toFloat().coerceIn(0f, 1f)
+    val outerEdgeShadowAlpha = if (openProgress <= 0.04f) {
+        0f
+    } else {
+        (0.24f * midSwingCurve + 0.11f * openProgress).coerceIn(0f, 0.28f)
+    }
+    val outerEdgeShadowWidthDp = 12f + 22f * midSwingCurve
+
+    // Subtle viewport depth recess (disabled cleanly under reducedMotion)
+    val viewportScale = if (reducedMotion) 1f else 1f - 0.015f * openProgress
+    val viewportOffsetXDp = if (reducedMotion) 0f else 6f * openProgress
+
+    // Content micro-settle over the flattening tail (openProgress 0.55..1.0) so typography never squishes abruptly
+    val rawSettle = ((openProgress - 0.55f) / 0.45f).coerceIn(0f, 1f)
+    val easedSettle = 1f - (1f - rawSettle) * (1f - rawSettle)
+    val contentAlpha = if (reducedMotion) {
+        if (openProgress > 0.01f) 1f else 0f
+    } else {
+        if (openProgress <= 0.001f) 0f else 0.65f + 0.35f * easedSettle
+    }
+    val contentOffsetXDp = if (reducedMotion) 0f else -6f * (1f - easedSettle)
+
+    val edgeHighlightAlpha = (0.24f * openProgress).coerceIn(0f, 0.24f)
 
     return PaperUnfoldFrame(
         rotationYDeg = clampedAngle,
@@ -106,8 +151,23 @@ fun computePaperUnfoldFrame(
         surfaceShadeAlpha = surfaceShadeAlpha,
         scrimAlpha = scrimAlpha,
         outerEdgeShadowAlpha = outerEdgeShadowAlpha,
+        outerEdgeShadowWidthDp = outerEdgeShadowWidthDp,
+        projectedWidthFraction = projectedWidthFraction,
+        viewportScale = viewportScale,
+        viewportOffsetXDp = viewportOffsetXDp,
+        contentAlpha = contentAlpha,
+        contentOffsetXDp = contentOffsetXDp,
+        edgeHighlightAlpha = edgeHighlightAlpha,
         cameraDistanceMultiplier = cameraDistanceMultiplier
     )
+}
+
+fun computeAngularVelocityDegPerSec(
+    velocityPxPerSec: Float,
+    drawerWidthPx: Float
+): Float {
+    val span = CalqMotion.drawerOpenRotationYDeg - CalqMotion.drawerFoldedRotationYDeg
+    return ((velocityPxPerSec / drawerWidthPx.coerceAtLeast(1f)) * span).coerceIn(-1200f, 1200f)
 }
 
 @Stable
@@ -117,7 +177,12 @@ class PaperUnfoldDrawerState(initialOpen: Boolean = false) {
 
     internal val rotationAnimatable = Animatable(
         if (initialOpen) CalqMotion.drawerOpenRotationYDeg else CalqMotion.drawerFoldedRotationYDeg
-    )
+    ).apply {
+        updateBounds(
+            lowerBound = CalqMotion.drawerFoldedRotationYDeg,
+            upperBound = CalqMotion.drawerOpenRotationYDeg
+        )
+    }
 
     val rotationYDeg: Float
         get() = rotationAnimatable.value
@@ -177,17 +242,47 @@ class PaperUnfoldDrawerState(initialOpen: Boolean = false) {
         targetOpen = computePaperUnfoldFrame(clamped).openProgress >= 0.5f
     }
 
-    internal suspend fun settleAfterDrag(velocityPxPerSec: Float, reducedMotion: Boolean) {
+    internal suspend fun settleAfterDrag(
+        velocityPxPerSec: Float,
+        drawerWidthPx: Float,
+        reducedMotion: Boolean
+    ) {
         val shouldOpen = when {
             velocityPxPerSec > 380f -> true
             velocityPxPerSec < -380f -> false
             else -> openProgress >= 0.42f
         }
-        if (shouldOpen) {
-            open(reducedMotion = reducedMotion)
+        targetOpen = shouldOpen
+        val targetAngle = if (shouldOpen) {
+            CalqMotion.drawerOpenRotationYDeg
         } else {
-            close(reducedMotion = reducedMotion)
+            CalqMotion.drawerFoldedRotationYDeg
         }
+        if (reducedMotion) {
+            rotationAnimatable.snapTo(targetAngle)
+            return
+        }
+
+        // Preserve continuous finger angular velocity using a crisp damped spring on gesture handoff
+        val angularVelocity = computeAngularVelocityDegPerSec(velocityPxPerSec, drawerWidthPx)
+        val settleSpec = if (shouldOpen) {
+            spring<Float>(
+                dampingRatio = 0.90f,
+                stiffness = 420f,
+                visibilityThreshold = 0.05f
+            )
+        } else {
+            spring<Float>(
+                dampingRatio = 0.94f,
+                stiffness = 620f,
+                visibilityThreshold = 0.05f
+            )
+        }
+        rotationAnimatable.animateTo(
+            targetValue = targetAngle,
+            animationSpec = settleSpec,
+            initialVelocity = angularVelocity
+        )
     }
 }
 
@@ -204,7 +299,7 @@ fun PaperUnfoldDrawerLayout(
     modifier: Modifier = Modifier,
     drawerMaxWidth: Dp = 320.dp,
     scrimColor: Color = Color.Black,
-    drawerContent: @Composable BoxScope.(isInteractive: Boolean) -> Unit,
+    drawerContent: @Composable BoxScope.(isInteractive: Boolean, contentModifier: Modifier) -> Unit,
     content: @Composable () -> Unit
 ) {
     val scope = rememberCoroutineScope()
@@ -212,15 +307,27 @@ fun PaperUnfoldDrawerLayout(
     val edgeTriggerWidthPx = with(density) { 28.dp.toPx() }
     val drawerWidthPx = with(density) { drawerMaxWidth.toPx().coerceAtLeast(1f) }
     val cameraDistanceValue = CalqMotion.drawerCameraDistanceMultiplier * density.density
-    val frame = computePaperUnfoldFrame(drawerState.rotationYDeg)
+    val frame = computePaperUnfoldFrame(
+        rotationYDeg = drawerState.rotationYDeg,
+        reducedMotion = reducedMotion
+    )
     val isInteractive = drawerState.targetOpen || frame.openProgress > 0.04f
 
     val angleSpan = CalqMotion.drawerOpenRotationYDeg - CalqMotion.drawerFoldedRotationYDeg
 
+    val contentSettleModifier = if (reducedMotion) {
+        Modifier
+    } else {
+        Modifier.graphicsLayer {
+            alpha = frame.contentAlpha
+            translationX = frame.contentOffsetXDp.dp.toPx()
+        }
+    }
+
     Box(
         modifier = modifier
             .fillMaxSize()
-            .pointerInput(gesturesEnabled, reducedMotion, drawerState) {
+            .pointerInput(gesturesEnabled, reducedMotion, drawerState, drawerWidthPx) {
                 if (!gesturesEnabled) return@pointerInput
                 awaitEachGesture {
                     val down = awaitFirstDown(requireUnconsumed = false)
@@ -254,6 +361,7 @@ fun PaperUnfoldDrawerLayout(
                         scope.launch {
                             drawerState.settleAfterDrag(
                                 velocityPxPerSec = velocityX,
+                                drawerWidthPx = drawerWidthPx,
                                 reducedMotion = reducedMotion
                             )
                         }
@@ -261,8 +369,29 @@ fun PaperUnfoldDrawerLayout(
                 }
             }
     ) {
-        // Primary viewport content
-        content()
+        // Primary viewport content with synchronized depth recess
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .then(
+                    if (!reducedMotion && frame.openProgress > 0.001f) {
+                        Modifier.graphicsLayer {
+                            scaleX = frame.viewportScale
+                            scaleY = frame.viewportScale
+                            translationX = frame.viewportOffsetXDp.dp.toPx()
+                            transformOrigin = TransformOrigin(0.5f, 0.5f)
+                        }
+                    } else {
+                        Modifier
+                    }
+                )
+                .semantics {
+                    this[PaperUnfoldViewportScaleKey] = frame.viewportScale
+                }
+                .testTag("paper_unfold_viewport_container")
+        ) {
+            content()
+        }
 
         // Synchronized backdrop scrim over main viewport
         if (frame.openProgress > 0.001f || drawerState.targetOpen) {
@@ -288,7 +417,27 @@ fun PaperUnfoldDrawerLayout(
             )
         }
 
-        // 3D perspective container anchored cleanly at left-center hinge
+        // Directional outer-edge drop shadow projected onto the viewport ahead of the swinging right edge
+        if (frame.outerEdgeShadowAlpha > 0.001f && frame.projectedWidthFraction > 0.01f) {
+            val shadowXOffsetPx = (drawerWidthPx * frame.projectedWidthFraction).roundToInt()
+            Box(
+                modifier = Modifier
+                    .align(Alignment.CenterStart)
+                    .fillMaxHeight()
+                    .offset { IntOffset(x = shadowXOffsetPx, y = 0) }
+                    .width(frame.outerEdgeShadowWidthDp.dp)
+                    .background(
+                        Brush.horizontalGradient(
+                            0.0f to Color.Black.copy(alpha = frame.outerEdgeShadowAlpha),
+                            0.45f to Color.Black.copy(alpha = frame.outerEdgeShadowAlpha * 0.35f),
+                            1.0f to Color.Transparent
+                        )
+                    )
+                    .testTag("paper_unfold_edge_shadow")
+            )
+        }
+
+        // 3D perspective container anchored strictly at left-center hinge
         Box(
             modifier = Modifier
                 .align(Alignment.CenterStart)
@@ -308,30 +457,48 @@ fun PaperUnfoldDrawerLayout(
                 }
                 .testTag("paper_unfold_perspective_container")
         ) {
-            drawerContent(isInteractive)
+            drawerContent(isInteractive, contentSettleModifier)
 
-            // Inner left hinge crease shadow + angled paper shading overlay
-            if (frame.creaseAlpha > 0.001f) {
-                Box(
-                    modifier = Modifier
-                        .matchParentSize()
-                        .background(Color.Black.copy(alpha = frame.surfaceShadeAlpha))
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .align(Alignment.CenterStart)
-                            .fillMaxHeight()
-                            .width(64.dp)
-                            .background(
-                                Brush.horizontalGradient(
-                                    0.0f to Color.Black.copy(alpha = frame.creaseAlpha),
-                                    0.35f to Color.Black.copy(alpha = frame.creaseAlpha * 0.45f),
-                                    0.72f to Color.Black.copy(alpha = frame.creaseAlpha * 0.12f),
-                                    1.0f to Color.Transparent
+            // Directional paper sheen + inner left hinge crease shadow + 1dp outer bezel highlight
+            if (frame.creaseAlpha > 0.001f || frame.edgeHighlightAlpha > 0.001f) {
+                Box(modifier = Modifier.matchParentSize()) {
+                    if (frame.creaseAlpha > 0.001f) {
+                        Box(
+                            modifier = Modifier
+                                .matchParentSize()
+                                .background(
+                                    Brush.horizontalGradient(
+                                        0.0f to Color.Black.copy(alpha = frame.surfaceShadeAlpha),
+                                        0.65f to Color.Black.copy(alpha = frame.surfaceShadeAlpha * 0.35f),
+                                        1.0f to Color.White.copy(alpha = frame.surfaceShadeAlpha * 0.18f)
+                                    )
                                 )
-                            )
-                            .testTag("paper_unfold_crease_shadow")
-                    )
+                        )
+                        Box(
+                            modifier = Modifier
+                                .align(Alignment.CenterStart)
+                                .fillMaxHeight()
+                                .width(64.dp)
+                                .background(
+                                    Brush.horizontalGradient(
+                                        0.0f to Color.Black.copy(alpha = frame.creaseAlpha),
+                                        0.35f to Color.Black.copy(alpha = frame.creaseAlpha * 0.45f),
+                                        0.72f to Color.Black.copy(alpha = frame.creaseAlpha * 0.12f),
+                                        1.0f to Color.Transparent
+                                    )
+                                )
+                                .testTag("paper_unfold_crease_shadow")
+                        )
+                    }
+                    if (frame.edgeHighlightAlpha > 0.001f) {
+                        Box(
+                            modifier = Modifier
+                                .align(Alignment.CenterEnd)
+                                .fillMaxHeight()
+                                .width(1.dp)
+                                .background(Color.White.copy(alpha = frame.edgeHighlightAlpha))
+                        )
+                    }
                 }
             }
         }
