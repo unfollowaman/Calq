@@ -50,6 +50,7 @@ import com.example.ui.CalqAppShell
 import com.example.ui.GraphingScreen
 import com.example.ui.MatrixScreen
 import com.example.ui.SavedCalculationsScreen
+import com.example.ui.components.PaperUnfoldRotationYKey
 import com.example.ui.theme.CalqTheme
 import com.example.viewmodel.CalculatorViewModel
 import com.example.viewmodel.FormulaLibraryViewModel
@@ -216,9 +217,12 @@ class UiObstaclesAuditRobolectricTest {
             composeTestRule.waitForIdle()
             composeTestRule.onNodeWithTag("formula_library_screen").assertIsDisplayed()
 
-            // Drawer must still be closed before opening detail
-            val closedBounds = composeTestRule.onNodeWithTag("navigation_drawer_sheet").getUnclippedBoundsInRoot()
-            assertTrue("Drawer should start closed (right=${closedBounds.right})", closedBounds.right <= 1.dp)
+            // Drawer must still be folded shut before opening detail (-95deg)
+            val closedAngle = composeTestRule
+                .onNodeWithTag("paper_unfold_perspective_container")
+                .fetchSemanticsNode()
+                .config[PaperUnfoldRotationYKey]
+            assertTrue("Drawer should start folded closed (rotationY=$closedAngle)", closedAngle <= -94.9f)
 
             // Open a formula detail sub-screen (`<-` Back header)
             composeTestRule.onNodeWithTag("formula_card_${firstFormula.id}").performClick()
@@ -231,10 +235,13 @@ class UiObstaclesAuditRobolectricTest {
             }
             composeTestRule.waitForIdle()
 
-            val afterSwipeBounds = composeTestRule.onNodeWithTag("navigation_drawer_sheet").getUnclippedBoundsInRoot()
+            val afterSwipeAngle = composeTestRule
+                .onNodeWithTag("paper_unfold_perspective_container")
+                .fetchSemanticsNode()
+                .config[PaperUnfoldRotationYKey]
             assertTrue(
-                "Root drawer should remain closed on Formula Detail left-edge swipe (right=${afterSwipeBounds.right})",
-                afterSwipeBounds.right <= 1.dp
+                "Root drawer should remain folded closed on Formula Detail left-edge swipe (rotationY=$afterSwipeAngle)",
+                afterSwipeAngle <= -94.9f
             )
         } finally {
             db.close()

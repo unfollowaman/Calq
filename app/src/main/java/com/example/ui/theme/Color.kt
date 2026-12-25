@@ -136,6 +136,15 @@ object CalqMotion {
     const val clearVanishLiftDp = 8f
     const val clearExpressionLiftDp = 5f
     const val clearVanishBlurDp = 2.0f
+
+    // 3D paper-unfold navigation drawer
+    const val drawerFoldedRotationYDeg = -95f
+    const val drawerOpenRotationYDeg = 0f
+    const val drawerUnfoldDurationMs = 420
+    const val drawerFoldDurationMs = 300
+    const val drawerCameraDistanceMultiplier = 16f
+    const val drawerMaxScrimAlpha = 0.44f
+    const val drawerMaxCreaseAlpha = 0.42f
 }
 
 /**
