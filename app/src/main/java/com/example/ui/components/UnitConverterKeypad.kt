@@ -76,10 +76,49 @@ internal fun appendConverterDecimal(current: String): String = when {
 internal fun dropLastConverterChar(current: String): String =
     if (current.isEmpty()) "" else current.dropLast(1)
 
+internal fun insertConverterDigitAt(current: String, cursor: Int, digit: String): Pair<String, Int> {
+    if (current == "0") return digit to 1
+    if (current == "-0") return "-$digit" to 2
+    val rawPos = cursor.coerceIn(0, current.length)
+    val safePos = if (current.startsWith("-") && rawPos == 0) 1 else rawPos
+    val next = current.substring(0, safePos) + digit + current.substring(safePos)
+    return next to (safePos + digit.length)
+}
+
+internal fun insertConverterDoubleZeroAt(current: String, cursor: Int): Pair<String, Int> = when (current) {
+    "", "0" -> "0" to 1
+    "-", "-0" -> "-0" to 2
+    else -> {
+        val rawPos = cursor.coerceIn(0, current.length)
+        val safePos = if (current.startsWith("-") && rawPos == 0) 1 else rawPos
+        val next = current.substring(0, safePos) + "00" + current.substring(safePos)
+        next to (safePos + 2)
+    }
+}
+
+internal fun insertConverterDecimalAt(current: String, cursor: Int): Pair<String, Int> {
+    val rawPos = cursor.coerceIn(0, current.length)
+    if (current.contains(".")) return current to rawPos
+    if (current.isEmpty()) return "0." to 2
+    if (current == "-") return "-0." to 3
+    if (!current.startsWith("-") && rawPos == 0) return "0.$current" to 2
+    if (current.startsWith("-") && rawPos <= 1) return "-0.${current.drop(1)}" to 3
+    val next = current.substring(0, rawPos) + "." + current.substring(rawPos)
+    return next to (rawPos + 1)
+}
+
+internal fun deleteConverterCharBefore(current: String, cursor: Int): Pair<String, Int> {
+    if (current.isEmpty()) return "" to 0
+    val safePos = cursor.coerceIn(0, current.length)
+    if (safePos == 0) return current to 0
+    val next = current.removeRange(safePos - 1, safePos)
+    return next to (safePos - 1)
+}
+
 /**
  * Dedicated numeric keypad for the CALQ Unit Converter.
- * Columns 1–3 hold 0–9, 00, and decimal point; column 4 holds two-row-tall Backspace and AC keys.
- * Uses existing CALQ design tokens, press animations, haptic/sound preferences, and reduced-motion rules.
+ * Columns 1–3 hold 0–9, 00, and decimal point; column 4 holds AC (top) and Backspace (bottom).
+ * Placing AC at top-right avoids accidental clears from bottom-right `=` muscle memory.
  */
 @Composable
 fun UnitConverterKeypad(
@@ -100,12 +139,13 @@ fun UnitConverterKeypad(
     val digitPressedBg = if (colors.isDark) colors.surfaceContainerHigh else colors.surfaceContainerLow
     val digitBorder = colors.outlineVariant
 
+    val clearBg = colors.surfaceContainerHigh
+    val clearPressedBg = colors.errorContainer
+    val clearBorder = colors.outlineVariant
+
     val backspaceBg = colors.primaryContainer
     val backspacePressedBg = colors.errorContainer
     val backspaceBorder = colors.primaryContainer
-
-    val clearBg = colors.primary
-    val clearPressedBg = colors.primary.copy(alpha = 0.85f)
 
     val isCompact = rowHeight < 56.dp
     val digitTextStyle = if (isCompact) {
@@ -231,13 +271,29 @@ fun UnitConverterKeypad(
             }
         }
 
-        // Right column: Backspace (spans 2 rows) and AC (spans 2 rows)
+        // Right column: AC (top, 2 rows) and Backspace (bottom, 2 rows)
         Column(
             modifier = Modifier
                 .weight(1f)
                 .fillMaxHeight(),
             verticalArrangement = Arrangement.spacedBy(keySpacing)
         ) {
+            ConverterKeyTile(
+                label = "AC",
+                backgroundColor = clearBg,
+                pressedBackgroundColor = clearPressedBg,
+                borderColor = clearBorder,
+                contentColor = colors.primary,
+                textStyle = clearTextStyle,
+                keyType = SoundKeyType.UTILITY,
+                reducedMotion = reducedMotion,
+                contentDescriptionText = "All Clear",
+                testTag = "converter_clear_button",
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f),
+                onClick = onClear
+            )
             ConverterKeyTile(
                 label = "Backspace",
                 icon = Icons.AutoMirrored.Outlined.Backspace,
@@ -254,22 +310,6 @@ fun UnitConverterKeypad(
                     .fillMaxWidth()
                     .weight(1f),
                 onClick = onBackspace
-            )
-            ConverterKeyTile(
-                label = "AC",
-                backgroundColor = clearBg,
-                pressedBackgroundColor = clearPressedBg,
-                borderColor = clearBg,
-                contentColor = colors.onPrimary,
-                textStyle = clearTextStyle,
-                keyType = SoundKeyType.UTILITY,
-                reducedMotion = reducedMotion,
-                contentDescriptionText = "All Clear",
-                testTag = "converter_clear_button",
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .weight(1f),
-                onClick = onClear
             )
         }
     }

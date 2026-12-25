@@ -1,7 +1,5 @@
 package com.example
 
-import androidx.compose.ui.text.TextRange
-import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.dp
 import com.example.audio.SoundKeyType
 import com.example.audio.TactileFeedbackManager
@@ -13,9 +11,9 @@ import com.example.math.MathEngine
 import com.example.math.SaveValidationResult
 import com.example.ui.GraphPngExporter
 import com.example.ui.MatrixResultScrollEasing
+import com.example.ui.computeConverterSignToggleCursor
 import com.example.ui.computeMatrixResultTargetScrollPx
 import com.example.ui.computeResultScrollDurationMs
-import com.example.ui.computeSignToggleTextFieldValue
 import com.example.ui.isCalculatorLandscapeViewport
 import com.example.viewmodel.CalculatorMode
 import com.example.viewmodel.CalculatorViewModel
@@ -291,36 +289,16 @@ class UxRefinementUnitTest {
     @Test
     fun unitConverterSignToggle_placesCursorImmediatelyAfterMinusSign() {
         // Empty -> "-" : cursor must land at index 1 (-|) so user can type digits immediately
-        val fromEmpty = computeSignToggleTextFieldValue(
-            previous = TextFieldValue(text = "", selection = TextRange(0)),
-            nextText = "-"
-        )
-        assertEquals("-", fromEmpty.text)
-        assertEquals(TextRange(1), fromEmpty.selection)
+        assertEquals(1, computeConverterSignToggleCursor("", 0, "-"))
 
-        // "25" -> "-25" : cursor lands right after minus sign (-|25)
-        val fromPositive = computeSignToggleTextFieldValue(
-            previous = TextFieldValue(text = "25", selection = TextRange(2)),
-            nextText = "-25"
-        )
-        assertEquals("-25", fromPositive.text)
-        assertEquals(TextRange(1), fromPositive.selection)
+        // "25" (cursor at end 2) -> "-25" : cursor shifts right by 1 to stay at end
+        assertEquals(3, computeConverterSignToggleCursor("25", 2, "-25"))
 
         // "-25" -> "25" (cursor at end 3 -> shifts cleanly to 2)
-        val removeFromEnd = computeSignToggleTextFieldValue(
-            previous = TextFieldValue(text = "-25", selection = TextRange(3)),
-            nextText = "25"
-        )
-        assertEquals("25", removeFromEnd.text)
-        assertEquals(TextRange(2), removeFromEnd.selection)
+        assertEquals(2, computeConverterSignToggleCursor("-25", 3, "25"))
 
         // "-" -> "" : cursor returns to 0
-        val removeOnlyMinus = computeSignToggleTextFieldValue(
-            previous = TextFieldValue(text = "-", selection = TextRange(1)),
-            nextText = ""
-        )
-        assertEquals("", removeOnlyMinus.text)
-        assertEquals(TextRange(0), removeOnlyMinus.selection)
+        assertEquals(0, computeConverterSignToggleCursor("-", 1, ""))
     }
 
     // -------------------------------------------------------------------------

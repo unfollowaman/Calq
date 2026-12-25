@@ -351,11 +351,22 @@ private fun ScalarInputRow(
         input.dimension != UnitDimension.NONE &&
         FormulaUnitSupport.unitsFor(input.dimension).size > 1
 
-    val keyboardType = if (
-        input.type == VariableDataType.POSITIVE_INTEGER ||
-        input.type == VariableDataType.NON_NEGATIVE_INTEGER ||
-        input.type == VariableDataType.INTEGER
-    ) KeyboardType.Number else KeyboardType.Decimal
+    val keyboardType = when (input.type) {
+        VariableDataType.POSITIVE_INTEGER,
+        VariableDataType.NON_NEGATIVE_INTEGER -> KeyboardType.Number
+        VariableDataType.POSITIVE_REAL,
+        VariableDataType.NON_NEGATIVE_REAL,
+        VariableDataType.PROBABILITY -> KeyboardType.Decimal
+        VariableDataType.INTEGER,
+        VariableDataType.REAL,
+        VariableDataType.ANGLE,
+        VariableDataType.FUNCTION,
+        VariableDataType.COORDINATE_POINT,
+        VariableDataType.EXPRESSION,
+        VariableDataType.NUMBER_LIST,
+        VariableDataType.PAIRED_NUMBER_LIST,
+        VariableDataType.COMPLEX -> KeyboardType.Text
+    }
 
     Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
         Row(

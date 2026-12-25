@@ -229,10 +229,11 @@ class UxRefinementRobolectricTest {
                 (bookmarkBounds.left - logoBounds.right) <= 16.dp
             )
 
-            // Verify removed controls do NOT exist in Landscape
-            composeTestRule.onNodeWithTag("hamburger_menu_button").assertDoesNotExist()
-            composeTestRule.onNodeWithTag("toggle_angle_button").assertDoesNotExist()
-            composeTestRule.onNodeWithTag("key_inverse").assertDoesNotExist()
+            // Verify full Landscape parity controls are present and mode dropdown/expand button stays hidden
+            composeTestRule.onNodeWithTag("share_calculation_button").assertIsDisplayed()
+            composeTestRule.onNodeWithTag("hamburger_menu_button").assertIsDisplayed()
+            composeTestRule.onNodeWithTag("toggle_angle_button").assertIsDisplayed()
+            composeTestRule.onNodeWithTag("key_inverse").assertIsDisplayed()
             composeTestRule.onNodeWithTag("toggle_mode_button").assertDoesNotExist()
 
             // Verify Scientific + Standard keypads are both automatically visible in Landscape
@@ -280,7 +281,7 @@ class UxRefinementRobolectricTest {
                     portraitBookmarkBounds.left < portraitSciBounds.left &&
                     portraitSciBounds.left < portraitMenuBounds.left
             )
-            composeTestRule.onNodeWithTag("toggle_angle_button").assertDoesNotExist()
+            composeTestRule.onNodeWithTag("toggle_angle_button").assertIsDisplayed()
             composeTestRule.onNodeWithTag("mode_menu_standard").assertDoesNotExist()
 
             // Persisted mode and active calculation state must remain intact

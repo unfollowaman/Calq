@@ -48,6 +48,8 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.Backspace
 import androidx.compose.material.icons.outlined.BookmarkBorder
+import androidx.compose.material.icons.outlined.Check
+import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -57,6 +59,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.VerticalDivider
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -76,6 +79,7 @@ import androidx.compose.ui.graphics.TileMode
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
@@ -87,6 +91,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -98,6 +103,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.audio.HapticType
 import com.example.audio.SoundKeyType
 import com.example.audio.TactileFeedbackManager
+import com.example.math.AngleUnit
 import com.example.math.SaveValidationResult
 import com.example.ui.components.CalqDialog
 import com.example.ui.components.CalqHamburgerCloseIcon
@@ -153,8 +159,6 @@ fun CalculatorScreen(
     soundManager: TactileFeedbackManager,
     onOpenMenu: () -> Unit,
     onSaveCalculation: (expression: String, result: String, title: String) -> Unit,
-    onNavigateToGraphing: () -> Unit = {},
-    onNavigateToMatrix: () -> Unit = {},
     onShareCalculation: ((String) -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
@@ -185,6 +189,19 @@ fun CalculatorScreen(
         label = "sciToggleTint"
     )
 
+    val triggerShare: () -> Unit = {
+        if (canShare) {
+            soundManager.performHaptic(view, HapticType.TICK)
+            if (onShareCalculation != null) {
+                onShareCalculation(shareText)
+            } else {
+                runCatching {
+                    context.startActivity(createShareCalculationIntent(shareText))
+                }
+            }
+        }
+    }
+
     BoxWithConstraints(
         modifier = modifier
             .fillMaxSize()
@@ -202,7 +219,10 @@ fun CalculatorScreen(
                 viewModel = viewModel,
                 soundManager = soundManager,
                 canSave = canSave,
+                canShare = canShare,
                 reducedMotion = reducedMotion,
+                onOpenMenu = onOpenMenu,
+                onShare = triggerShare,
                 onOpenSaveDialog = {
                     saveTitle = ""
                     showSaveDialog = true
@@ -349,10 +369,11 @@ fun CalculatorScreen(
 
                 Spacer(modifier = Modifier.height(sectionGap))
 
-                // 2. Dotted Rounded Display Card (Expression upper-right, Result lower-right)
+                // 2. Dotted Rounded Display Card (Angle + Copy on Left, Expression/Result on Right)
                 StitchCalculatorDisplay(
                     expression = uiState.expression,
                     primaryResult = uiState.primaryResultText,
+                    angleUnit = uiState.angleUnit,
                     isErrorState = uiState.isResultErrorState,
                     supportingErrorText = uiState.primaryResultSupportingText,
                     evaluationEventId = uiState.evaluationEventId,
@@ -362,13 +383,9 @@ fun CalculatorScreen(
                     compact = isScientific || isCompactPortrait,
                     reducedMotion = reducedMotion,
                     soundManager = soundManager,
-                    onBackspace = {
-                        val before = viewModel.uiState.value
-                        viewModel.onBackspace()
-                        val after = viewModel.uiState.value
-                        after.expression != before.expression ||
-                            after.displayValue != before.displayValue ||
-                            after.hasError != before.hasError
+                    onToggleAngleUnit = {
+                        soundManager.performHaptic(view, HapticType.TOGGLE)
+                        viewModel.toggleAngleUnit()
                     },
                     modifier = Modifier
                         .weight(1f)
@@ -566,6 +583,7 @@ private class SnapshotHolder<T>(var value: T)
 private fun StitchCalculatorDisplay(
     expression: String,
     primaryResult: String,
+    angleUnit: AngleUnit,
     isErrorState: Boolean,
     supportingErrorText: String?,
     evaluationEventId: Long,
@@ -576,19 +594,21 @@ private fun StitchCalculatorDisplay(
     isLandscape: Boolean = false,
     reducedMotion: Boolean,
     soundManager: TactileFeedbackManager,
-    onBackspace: () -> Boolean,
+    onToggleAngleUnit: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val colors = LocalCalqColors.current
     val view = LocalView.current
     val density = LocalDensity.current
+    val clipboardManager = LocalClipboardManager.current
     val scope = rememberCoroutineScope()
     val exprScrollState = rememberScrollState()
     val resultScrollState = rememberScrollState()
 
     val shakeOffsetDp = remember { Animatable(0f) }
     val resultScale = remember { Animatable(1f) }
-    val doubleTapFlashAlpha = remember { Animatable(0f) }
+    val copyFlashAlpha = remember { Animatable(0f) }
+    var recentlyCopied by remember { mutableStateOf(false) }
 
     val vanishExprProgress = remember { Animatable(0f) }
     val vanishMainProgress = remember { Animatable(0f) }
@@ -602,6 +622,28 @@ private fun StitchCalculatorDisplay(
     var lastHandledClearEventId by rememberSaveable { mutableLongStateOf(clearEventId) }
 
     var vanishingSnapshot by remember { mutableStateOf<DisplayVanishSnapshot?>(null) }
+
+    LaunchedEffect(recentlyCopied) {
+        if (recentlyCopied) {
+            delay(1400L)
+            recentlyCopied = false
+        }
+    }
+
+    val canCopyResult = primaryResult.isNotBlank() && !isErrorState
+    val copyResult: () -> Unit = {
+        if (canCopyResult) {
+            clipboardManager.setText(AnnotatedString(primaryResult))
+            soundManager.performHaptic(view, HapticType.CONFIRM)
+            recentlyCopied = true
+            if (!reducedMotion) {
+                scope.launch {
+                    copyFlashAlpha.snapTo(0.28f)
+                    copyFlashAlpha.animateTo(0f, tween(160))
+                }
+            }
+        }
+    }
 
     val resultFontSize = when {
         isLandscape && isErrorState -> 24.sp
@@ -858,7 +900,7 @@ private fun StitchCalculatorDisplay(
         colors.outline.copy(alpha = 0.22f)
     }
     val displaySurfaceColor = if (isLandscape) {
-        colors.surfaceContainerHigh.copy(alpha = doubleTapFlashAlpha.value)
+        colors.surfaceContainerHigh.copy(alpha = copyFlashAlpha.value)
     } else {
         if (colors.isDark) colors.surfaceContainerLow else colors.surfaceContainerLowest
     }
@@ -875,7 +917,7 @@ private fun StitchCalculatorDisplay(
         Modifier
             .clip(CalqShapes.lg)
             .background(displaySurfaceColor)
-            .background(colors.surfaceContainerHigh.copy(alpha = doubleTapFlashAlpha.value))
+            .background(colors.surfaceContainerHigh.copy(alpha = copyFlashAlpha.value))
             .calqDottedSurface(
                 dotColor = dotColor,
                 dotDiameter = 2.dp,
@@ -888,31 +930,21 @@ private fun StitchCalculatorDisplay(
     Column(
         modifier = modifier
             .then(displayShapeModifier)
-            .pointerInput(reducedMotion) {
+            .pointerInput(canCopyResult, primaryResult, reducedMotion) {
                 detectTapGestures(
-                    onDoubleTap = {
-                        val didDelete = onBackspace()
-                        if (didDelete) {
-                            soundManager.playClickSound(SoundKeyType.UTILITY)
-                            soundManager.performHaptic(view, HapticType.KEY_PRESS)
-                            if (!reducedMotion) {
-                                scope.launch {
-                                    doubleTapFlashAlpha.snapTo(0.45f)
-                                    doubleTapFlashAlpha.animateTo(0f, tween(120))
-                                }
-                            }
-                        }
+                    onLongPress = {
+                        copyResult()
                     }
                 )
             }
             .padding(
-                start = if (isLandscape) 14.dp else 18.dp,
+                start = if (isLandscape) 8.dp else 14.dp,
                 end = if (isLandscape) 16.dp else 18.dp,
-                top = if (isLandscape) 4.dp else if (compact) 12.dp else 18.dp,
+                top = if (isLandscape) 4.dp else if (compact) 8.dp else 14.dp,
                 bottom = when {
                     isLandscape -> 6.dp
-                    compact -> 12.dp
-                    else -> 20.dp
+                    compact -> 8.dp
+                    else -> 16.dp
                 }
             )
             .testTag("calculator_display"),
@@ -923,92 +955,239 @@ private fun StitchCalculatorDisplay(
             modifier = if (isLandscape) Modifier.fillMaxWidth() else Modifier.fillMaxSize(),
             contentAlignment = if (isLandscape) Alignment.BottomEnd else Alignment.Center
         ) {
-            // Live authoritative display column
-            Column(
-                modifier = if (isLandscape) Modifier.fillMaxWidth() else Modifier.fillMaxSize(),
-                verticalArrangement = if (isLandscape) Arrangement.Bottom else Arrangement.SpaceBetween,
-                horizontalAlignment = Alignment.End
-            ) {
-                // Row 1: Complete Expression (smaller secondary typography, right-aligned, horizontally scrollable)
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .horizontalScroll(exprScrollState),
-                    contentAlignment = Alignment.CenterEnd
-                ) {
-                    Text(
-                        text = expression.ifEmpty { " " },
-                        style = MaterialTheme.typography.headlineMedium.copy(
-                            fontWeight = FontWeight.Normal,
-                            fontSize = expressionFontSize,
-                            fontFeatureSettings = "tnum"
-                        ),
-                        color = colors.onSurfaceVariant,
-                        textAlign = TextAlign.End,
-                        maxLines = 1,
-                        modifier = Modifier.testTag("display_expression_text")
-                    )
-                }
-
-                Spacer(modifier = if (isLandscape) Modifier.height(lineSpacing) else Modifier.height(0.dp))
-
-                // Row 2: Live / Committed Result + optional supporting error caption
-                Column(
+            if (isLandscape) {
+                Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalAlignment = Alignment.End
+                    verticalAlignment = Alignment.Bottom,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .horizontalScroll(resultScrollState),
-                        contentAlignment = Alignment.CenterEnd
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(0.dp)
                     ) {
-                        val errorLiveRegionModifier = if (isErrorState) {
-                            Modifier.semantics { liveRegion = LiveRegionMode.Polite }
-                        } else {
-                            Modifier
-                        }
-                        Text(
-                            text = primaryResult.ifEmpty { " " },
-                            fontFamily = MulishFontFamily,
-                            fontWeight = FontWeight.Medium,
-                            fontSize = resultFontSize,
-                            lineHeight = (resultFontSize.value + 6f).sp,
-                            letterSpacing = (-0.75).sp,
-                            style = MaterialTheme.typography.displayLarge.copy(
-                                fontSize = resultFontSize,
-                                lineHeight = (resultFontSize.value + 6f).sp,
-                                fontFeatureSettings = "tnum"
-                            ),
-                            color = primaryResultColor,
-                            textAlign = TextAlign.End,
-                            maxLines = 1,
-                            modifier = Modifier
-                                .graphicsLayer {
-                                    translationX = with(density) { shakeOffsetDp.value.dp.toPx() }
-                                    translationY = liveMainTranslationY
-                                    scaleX = liveMainScale
-                                    scaleY = liveMainScale
-                                    alpha = liveMainAlpha
-                                    transformOrigin = TransformOrigin(1f, 0.5f)
-                                }
-                                .then(errorLiveRegionModifier)
-                                .testTag("display_main_text")
+                        AngleUnitBadgePill(
+                            angleUnit = angleUnit,
+                            onClick = onToggleAngleUnit
                         )
+                        IconButton(
+                            onClick = copyResult,
+                            enabled = canCopyResult,
+                            modifier = Modifier
+                                .size(CalqSpacing.touchTarget)
+                                .testTag("copy_result_button")
+                        ) {
+                            Icon(
+                                imageVector = if (recentlyCopied) Icons.Outlined.Check else Icons.Outlined.ContentCopy,
+                                contentDescription = if (recentlyCopied) "Result copied" else "Copy Result",
+                                tint = if (recentlyCopied) colors.primary else if (canCopyResult) colors.onSurfaceVariant else colors.onSurfaceVariant.copy(alpha = 0.35f),
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
                     }
 
-                    // Optional supporting clarification for error / Undefined states only
-                    if (isErrorState && supportingErrorText != null) {
-                        Spacer(modifier = Modifier.height(2.dp))
-                        Text(
-                            text = supportingErrorText,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = colors.error.copy(alpha = 0.85f),
-                            textAlign = TextAlign.End,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.testTag("display_error_detail_text")
+                    Column(
+                        modifier = Modifier.weight(1f),
+                        verticalArrangement = Arrangement.Bottom,
+                        horizontalAlignment = Alignment.End
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .horizontalScroll(exprScrollState),
+                            contentAlignment = Alignment.CenterEnd
+                        ) {
+                            Text(
+                                text = expression.ifEmpty { " " },
+                                style = MaterialTheme.typography.headlineMedium.copy(
+                                    fontWeight = FontWeight.Normal,
+                                    fontSize = expressionFontSize,
+                                    fontFeatureSettings = "tnum"
+                                ),
+                                color = colors.onSurfaceVariant,
+                                textAlign = TextAlign.End,
+                                maxLines = 1,
+                                modifier = Modifier.testTag("display_expression_text")
+                            )
+                        }
+
+                        Spacer(modifier = Modifier.height(lineSpacing))
+
+                        Column(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalAlignment = Alignment.End
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .horizontalScroll(resultScrollState),
+                                contentAlignment = Alignment.CenterEnd
+                            ) {
+                                val errorLiveRegionModifier = if (isErrorState) {
+                                    Modifier.semantics { liveRegion = LiveRegionMode.Polite }
+                                } else {
+                                    Modifier
+                                }
+                                Text(
+                                    text = primaryResult.ifEmpty { " " },
+                                    fontFamily = MulishFontFamily,
+                                    fontWeight = FontWeight.Medium,
+                                    fontSize = resultFontSize,
+                                    lineHeight = (resultFontSize.value + 6f).sp,
+                                    letterSpacing = (-0.75).sp,
+                                    style = MaterialTheme.typography.displayLarge.copy(
+                                        fontSize = resultFontSize,
+                                        lineHeight = (resultFontSize.value + 6f).sp,
+                                        fontFeatureSettings = "tnum"
+                                    ),
+                                    color = primaryResultColor,
+                                    textAlign = TextAlign.End,
+                                    maxLines = 1,
+                                    modifier = Modifier
+                                        .graphicsLayer {
+                                            translationX = with(density) { shakeOffsetDp.value.dp.toPx() }
+                                            translationY = liveMainTranslationY
+                                            scaleX = liveMainScale
+                                            scaleY = liveMainScale
+                                            alpha = liveMainAlpha
+                                            transformOrigin = TransformOrigin(1f, 0.5f)
+                                        }
+                                        .then(errorLiveRegionModifier)
+                                        .testTag("display_main_text")
+                                )
+                            }
+
+                            if (isErrorState && supportingErrorText != null) {
+                                Spacer(modifier = Modifier.height(2.dp))
+                                Text(
+                                    text = supportingErrorText,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = colors.error.copy(alpha = 0.85f),
+                                    textAlign = TextAlign.End,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.testTag("display_error_detail_text")
+                                )
+                            }
+                        }
+                    }
+                }
+            } else {
+                // Live authoritative Portrait display column
+                Column(
+                    modifier = Modifier.fillMaxSize(),
+                    verticalArrangement = Arrangement.SpaceBetween,
+                    horizontalAlignment = Alignment.End
+                ) {
+                    // Row 1: Interactive DEG/RAD Pill (Top-Left) + Expression (Top-Right)
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        AngleUnitBadgePill(
+                            angleUnit = angleUnit,
+                            onClick = onToggleAngleUnit
                         )
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .horizontalScroll(exprScrollState),
+                            contentAlignment = Alignment.CenterEnd
+                        ) {
+                            Text(
+                                text = expression.ifEmpty { " " },
+                                style = MaterialTheme.typography.headlineMedium.copy(
+                                    fontWeight = FontWeight.Normal,
+                                    fontSize = expressionFontSize,
+                                    fontFeatureSettings = "tnum"
+                                ),
+                                color = colors.onSurfaceVariant,
+                                textAlign = TextAlign.End,
+                                maxLines = 1,
+                                modifier = Modifier.testTag("display_expression_text")
+                            )
+                        }
+                    }
+
+                    // Row 2: Copy Action (Bottom-Left) + Result (Bottom-Right)
+                    Column(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalAlignment = Alignment.End
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.Bottom,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            IconButton(
+                                onClick = copyResult,
+                                enabled = canCopyResult,
+                                modifier = Modifier
+                                    .size(CalqSpacing.touchTarget)
+                                    .testTag("copy_result_button")
+                            ) {
+                                Icon(
+                                    imageVector = if (recentlyCopied) Icons.Outlined.Check else Icons.Outlined.ContentCopy,
+                                    contentDescription = if (recentlyCopied) "Result copied" else "Copy Result",
+                                    tint = if (recentlyCopied) colors.primary else if (canCopyResult) colors.onSurfaceVariant else colors.onSurfaceVariant.copy(alpha = 0.35f),
+                                    modifier = Modifier.size(19.dp)
+                                )
+                            }
+
+                            Box(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .horizontalScroll(resultScrollState),
+                                contentAlignment = Alignment.CenterEnd
+                            ) {
+                                val errorLiveRegionModifier = if (isErrorState) {
+                                    Modifier.semantics { liveRegion = LiveRegionMode.Polite }
+                                } else {
+                                    Modifier
+                                }
+                                Text(
+                                    text = primaryResult.ifEmpty { " " },
+                                    fontFamily = MulishFontFamily,
+                                    fontWeight = FontWeight.Medium,
+                                    fontSize = resultFontSize,
+                                    lineHeight = (resultFontSize.value + 6f).sp,
+                                    letterSpacing = (-0.75).sp,
+                                    style = MaterialTheme.typography.displayLarge.copy(
+                                        fontSize = resultFontSize,
+                                        lineHeight = (resultFontSize.value + 6f).sp,
+                                        fontFeatureSettings = "tnum"
+                                    ),
+                                    color = primaryResultColor,
+                                    textAlign = TextAlign.End,
+                                    maxLines = 1,
+                                    modifier = Modifier
+                                        .graphicsLayer {
+                                            translationX = with(density) { shakeOffsetDp.value.dp.toPx() }
+                                            translationY = liveMainTranslationY
+                                            scaleX = liveMainScale
+                                            scaleY = liveMainScale
+                                            alpha = liveMainAlpha
+                                            transformOrigin = TransformOrigin(1f, 0.5f)
+                                        }
+                                        .then(errorLiveRegionModifier)
+                                        .testTag("display_main_text")
+                                )
+                            }
+                        }
+
+                        // Optional supporting clarification for error / Undefined states only
+                        if (isErrorState && supportingErrorText != null) {
+                            Spacer(modifier = Modifier.height(2.dp))
+                            Text(
+                                text = supportingErrorText,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = colors.error.copy(alpha = 0.85f),
+                                textAlign = TextAlign.End,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.testTag("display_error_detail_text")
+                            )
+                        }
                     }
                 }
             }
@@ -1609,12 +1788,47 @@ internal fun isCalculatorLandscapeViewport(maxWidth: Dp, maxHeight: Dp): Boolean
     return maxWidth > maxHeight && maxWidth >= 520.dp
 }
 
+@Composable
+private fun AngleUnitBadgePill(
+    angleUnit: AngleUnit,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val colors = LocalCalqColors.current
+    val nextLabel = if (angleUnit == AngleUnit.DEG) "Radians" else "Degrees"
+    Box(
+        modifier = modifier
+            .minimumInteractiveComponentSize()
+            .defaultMinSize(minWidth = CalqSpacing.touchTarget, minHeight = CalqSpacing.touchTarget)
+            .clip(CalqShapes.default)
+            .clickable(role = Role.Button, onClick = onClick)
+            .semantics {
+                contentDescription = "Angle unit ${angleUnit.name}, tap to switch to $nextLabel"
+                stateDescription = angleUnit.name
+            }
+            .testTag("toggle_angle_button"),
+        contentAlignment = Alignment.Center
+    ) {
+        Surface(
+            shape = CalqShapes.default,
+            color = colors.surfaceContainer,
+            border = BorderStroke(CalqSpacing.divider, colors.outlineVariant)
+        ) {
+            Text(
+                text = angleUnit.name,
+                style = CalqMonoTypography.monoSmall.copy(fontWeight = FontWeight.SemiBold),
+                color = colors.primary,
+                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+            )
+        }
+    }
+}
+
 /**
  * Dedicated Landscape-Responsive Calculator Layout:
- * - Streamlined top header band containing ONLY the official CALQ logo + Save/Bookmark button
- *   grouped compactly on the left alongside a spacious 2-row expression/result display
- * - Full-width 7x5 keypad combining the 3x5 Scientific cluster and 4x5 Standard grid
- * - Preserves all ViewModel state and never mutates the user's persisted portrait mode
+ * - Streamlined top header band containing CALQ logo + Share + Bookmark + Menu
+ *   alongside a spacious 2-row expression/result display (with DEG/RAD toggle + Copy)
+ * - Full-width Scientific (with 2nd inverse key) + Standard grid
  */
 @Composable
 private fun LandscapeCalculatorLayout(
@@ -1622,12 +1836,17 @@ private fun LandscapeCalculatorLayout(
     viewModel: CalculatorViewModel,
     soundManager: TactileFeedbackManager,
     canSave: Boolean,
+    canShare: Boolean,
     reducedMotion: Boolean,
+    onOpenMenu: () -> Unit,
+    onShare: () -> Unit,
     onOpenSaveDialog: () -> Unit,
     availableHeight: Dp,
     modifier: Modifier = Modifier
 ) {
     val colors = LocalCalqColors.current
+    val view = LocalView.current
+    val isDrawerOpen = LocalIsDrawerOpen.current
     val clearLabel = if (uiState.expression.isEmpty() && uiState.displayValue == "0") "AC" else "C"
     val topBandHeight = when {
         availableHeight < 380.dp -> 80.dp
@@ -1661,7 +1880,7 @@ private fun LandscapeCalculatorLayout(
             .fillMaxSize()
             .testTag("calculator_landscape_layout")
     ) {
-        // 1. Streamlined Landscape Top Band: Compact Brand + Save Group (Left) + Full-Width Display (Right)
+        // 1. Landscape Top Band: Brand + Share/Save/Menu (Left) + Display (Right)
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -1672,9 +1891,9 @@ private fun LandscapeCalculatorLayout(
             Row(
                 modifier = Modifier
                     .fillMaxHeight()
-                    .padding(start = 16.dp, end = 8.dp),
+                    .padding(start = 12.dp, end = 4.dp),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                horizontalArrangement = Arrangement.spacedBy(2.dp)
             ) {
                 CalqLogo(
                     size = logoSize,
@@ -1692,17 +1911,45 @@ private fun LandscapeCalculatorLayout(
                         imageVector = Icons.Outlined.BookmarkBorder,
                         contentDescription = "Save Calculation",
                         tint = if (canSave) colors.onSurface else colors.onSurfaceVariant.copy(alpha = 0.38f),
-                        modifier = Modifier.size(22.dp)
+                        modifier = Modifier.size(21.dp)
+                    )
+                }
+                IconButton(
+                    onClick = onShare,
+                    enabled = canShare,
+                    modifier = Modifier
+                        .size(CalqSpacing.touchTarget)
+                        .testTag("share_calculation_button")
+                ) {
+                    Icon(
+                        imageVector = Icons.Outlined.Share,
+                        contentDescription = "Share Calculation",
+                        tint = if (canShare) colors.onSurface else colors.onSurfaceVariant.copy(alpha = 0.38f),
+                        modifier = Modifier.size(20.dp)
+                    )
+                }
+                IconButton(
+                    onClick = onOpenMenu,
+                    modifier = Modifier
+                        .size(CalqSpacing.touchTarget)
+                        .testTag("hamburger_menu_button")
+                ) {
+                    CalqHamburgerCloseIcon(
+                        isOpen = isDrawerOpen,
+                        tint = colors.onSurface,
+                        iconSize = 23.dp,
+                        contentDescription = if (isDrawerOpen) "Close Navigation Menu" else "Open Navigation Menu"
                     )
                 }
             }
 
             VerticalDivider(thickness = CalqSpacing.divider, color = colors.gridBorder)
 
-            // Spacious 2-Row Display on Right
+            // Spacious 2-Row Display on Right (with inline DEG/RAD & Copy)
             StitchCalculatorDisplay(
                 expression = uiState.expression,
                 primaryResult = uiState.primaryResultText,
+                angleUnit = uiState.angleUnit,
                 isErrorState = uiState.isResultErrorState,
                 supportingErrorText = uiState.primaryResultSupportingText,
                 evaluationEventId = uiState.evaluationEventId,
@@ -1713,13 +1960,9 @@ private fun LandscapeCalculatorLayout(
                 isLandscape = true,
                 reducedMotion = reducedMotion,
                 soundManager = soundManager,
-                onBackspace = {
-                    val before = viewModel.uiState.value
-                    viewModel.onBackspace()
-                    val after = viewModel.uiState.value
-                    after.expression != before.expression ||
-                        after.displayValue != before.displayValue ||
-                        after.hasError != before.hasError
+                onToggleAngleUnit = {
+                    soundManager.performHaptic(view, HapticType.TOGGLE)
+                    viewModel.toggleAngleUnit()
                 },
                 modifier = Modifier
                     .weight(1f)
@@ -1727,7 +1970,7 @@ private fun LandscapeCalculatorLayout(
             )
         }
 
-        // 2. Unified 5-Row Architectural Keypad (Left 3x5 Scientific + Right 4x5 Standard)
+        // 2. Unified 5-Row Architectural Keypad (Left Scientific with 2nd + Right 4x5 Standard)
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -1736,18 +1979,32 @@ private fun LandscapeCalculatorLayout(
                 .padding(top = CalqSpacing.divider),
             horizontalArrangement = Arrangement.spacedBy(2.dp)
         ) {
-            // Left 3x5 Scientific Panel
+            // Left Scientific Panel
             Column(
                 modifier = Modifier
                     .weight(0.42f)
                     .fillMaxHeight(),
                 verticalArrangement = Arrangement.spacedBy(CalqSpacing.divider)
             ) {
-                // Sci Row 1: sin, cos, tan
+                // Sci Row 1: 2nd, sin, cos, tan
                 Row(
                     modifier = Modifier.fillMaxWidth().weight(1f),
                     horizontalArrangement = Arrangement.spacedBy(CalqSpacing.divider)
                 ) {
+                    CalqKeypadCell(
+                        label = "2nd",
+                        backgroundColor = if (uiState.isInverse) colors.primary else colors.surfaceContainerLow,
+                        pressedBackgroundColor = if (uiState.isInverse) colors.primary.copy(alpha = 0.85f) else colors.surfaceContainerHigh,
+                        contentColor = if (uiState.isInverse) colors.onPrimary else colors.primary,
+                        textStyle = keySciStyle.copy(fontWeight = FontWeight.SemiBold),
+                        contentDescriptionText = if (uiState.isInverse) "Inverse functions active" else "Enable inverse functions",
+                        keyType = SoundKeyType.UTILITY,
+                        hapticType = HapticType.TOGGLE,
+                        soundManager = soundManager,
+                        testTag = "key_inverse",
+                        modifier = Modifier.weight(1f).fillMaxHeight(),
+                        onClick = { viewModel.toggleInverse() }
+                    )
                     LandscapeSciCell(
                         label = if (uiState.isInverse) "sin⁻¹" else "sin",
                         contentDescriptionText = if (uiState.isInverse) "Inverse Sine" else "Sine",

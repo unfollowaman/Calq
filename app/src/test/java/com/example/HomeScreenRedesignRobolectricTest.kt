@@ -136,8 +136,8 @@ class HomeScreenRedesignRobolectricTest {
             assertTrue(sci.width >= 48.dp)
             assertTrue(menu.width >= 48.dp)
 
-            // Old mode dropdown / DEG button / horizontal strip must not exist
-            composeTestRule.onNodeWithTag("toggle_angle_button").assertDoesNotExist()
+            // Inline angle unit pill is displayed; old mode dropdown / horizontal strip must not exist
+            composeTestRule.onNodeWithTag("toggle_angle_button").assertIsDisplayed()
             composeTestRule.onNodeWithText("Standard").assertDoesNotExist()
             composeTestRule.onNodeWithText("Scientific").assertDoesNotExist()
             composeTestRule.onNodeWithText("Graphing").assertDoesNotExist()

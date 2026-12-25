@@ -166,6 +166,7 @@ class CalculatorViewModel(
                         }
                         state.copy(
                             isDarkTheme = prefs.isDarkTheme,
+                            mode = if (prefs.isScientificMode) CalculatorMode.SCIENTIFIC else CalculatorMode.STANDARD,
                             angleUnit = prefs.angleUnit,
                             numberFormat = prefs.numberFormat,
                             isHapticsEnabled = prefs.isHapticsEnabled,
@@ -331,30 +332,7 @@ class CalculatorViewModel(
                     isNewCalculation = false
                 )
             } else {
-                val negParenSuffix = NEG_PAREN_SUFFIX_REGEX.find(expr)
-                val lastOpIndex = expr.lastIndexOfAny(charArrayOf('+', '-', '×', '÷', '('))
-                val newExpr = when {
-                    negParenSuffix != null -> {
-                        // Unwrap previously negated parenthesized segment like "10 + (-5)" -> "10 + 5"
-                        expr.substring(0, negParenSuffix.range.first) + negParenSuffix.groupValues[1]
-                    }
-                    lastOpIndex == -1 -> {
-                        if (expr.startsWith("-")) expr.removePrefix("-") else "-$expr"
-                    }
-                    lastOpIndex == 0 && expr.startsWith("-") -> {
-                        expr.removePrefix("-")
-                    }
-                    else -> {
-                        val prefix = expr.substring(0, lastOpIndex + 1)
-                        val suffix = expr.substring(lastOpIndex + 1).trim()
-                        if (suffix.isNotEmpty()) {
-                            val spacing = if (prefix.endsWith("(")) "" else " "
-                            prefix.trimEnd() + spacing + "(-$suffix)"
-                        } else {
-                            expr
-                        }
-                    }
-                }
+                val newExpr = toggleLastOperandSign(expr)
                 val live = computeLiveEvaluation(newExpr, state.angleUnit)
                 state.copy(
                     expression = newExpr,
@@ -365,6 +343,74 @@ class CalculatorViewModel(
                 )
             }
         }
+    }
+
+    private fun toggleLastOperandSign(expr: String): String {
+        val negParenSuffix = NEG_PAREN_SUFFIX_REGEX.find(expr)
+        if (negParenSuffix != null) {
+            return expr.substring(0, negParenSuffix.range.first) + negParenSuffix.groupValues[1]
+        }
+
+        if (expr.endsWith(")")) {
+            val openIdx = findMatchingOpenParenIndex(expr, expr.lastIndex)
+            if (openIdx >= 0) {
+                if (openIdx + 1 < expr.length && expr[openIdx + 1] == '-') {
+                    val unwrapped = expr.substring(openIdx + 2, expr.length - 1)
+                    if (unwrapped.isNotEmpty()) {
+                        return expr.substring(0, openIdx) + unwrapped
+                    }
+                }
+                var groupStart = openIdx
+                while (groupStart > 0 && (expr[groupStart - 1].isLetter() || expr[groupStart - 1] == '√')) {
+                    groupStart--
+                }
+                val group = expr.substring(groupStart)
+                return when {
+                    groupStart == 0 -> "-$group"
+                    groupStart == 1 && expr[0] == '-' -> group
+                    else -> expr.substring(0, groupStart) + "(-$group)"
+                }
+            }
+        }
+
+        val lastOpIndex = expr.lastIndexOfAny(charArrayOf('+', '-', '×', '÷', '^', '('))
+        if (lastOpIndex == -1) {
+            return if (expr.startsWith("-")) expr.removePrefix("-") else "-$expr"
+        }
+        if (lastOpIndex == 0 && expr.startsWith("-")) {
+            return expr.removePrefix("-")
+        }
+
+        if (expr[lastOpIndex] == '-') {
+            val beforeMinus = expr.substring(0, lastOpIndex).trimEnd()
+            if (beforeMinus.endsWith("(")) {
+                return expr.substring(0, lastOpIndex) + expr.substring(lastOpIndex + 1)
+            }
+        }
+
+        val prefix = expr.substring(0, lastOpIndex + 1)
+        val suffix = expr.substring(lastOpIndex + 1).trim()
+        if (suffix.isEmpty()) return expr
+
+        return when {
+            expr[lastOpIndex] == '(' -> "$prefix-$suffix"
+            expr[lastOpIndex] == '^' && !prefix.endsWith(" ") -> "$prefix(-$suffix)"
+            else -> prefix.trimEnd() + " (-$suffix)"
+        }
+    }
+
+    private fun findMatchingOpenParenIndex(expr: String, closeIdx: Int): Int {
+        var depth = 0
+        for (i in closeIdx downTo 0) {
+            when (expr[i]) {
+                ')' -> depth++
+                '(' -> {
+                    depth--
+                    if (depth == 0) return i
+                }
+            }
+        }
+        return -1
     }
 
     fun onParenthesis(open: Boolean) {
@@ -521,7 +567,7 @@ class CalculatorViewModel(
 
     fun onBackspace() {
         _uiState.update { state ->
-            if (state.hasError || state.isNewCalculation) {
+            if (state.hasError || state.expression.isEmpty()) {
                 return@update state.copy(
                     displayValue = "0",
                     expression = "",
@@ -553,7 +599,9 @@ class CalculatorViewModel(
                 liveResultPreview = live.preview,
                 livePreviewError = live.error,
                 livePreviewErrorDetail = live.errorDetail,
-                isNewCalculation = expr.isEmpty()
+                isNewCalculation = expr.isEmpty(),
+                hasError = false,
+                errorMessage = null
             )
         }
     }
@@ -568,13 +616,20 @@ class CalculatorViewModel(
 
     fun setMode(mode: CalculatorMode) {
         _uiState.update { it.copy(mode = mode) }
+        preferencesRepository?.let { repo ->
+            viewModelScope.launch { repo.setScientificMode(mode == CalculatorMode.SCIENTIFIC) }
+        }
     }
 
     fun toggleMode() {
-        _uiState.update {
-            it.copy(
-                mode = if (it.mode == CalculatorMode.STANDARD) CalculatorMode.SCIENTIFIC else CalculatorMode.STANDARD
-            )
+        val next = if (_uiState.value.mode == CalculatorMode.STANDARD) {
+            CalculatorMode.SCIENTIFIC
+        } else {
+            CalculatorMode.STANDARD
+        }
+        _uiState.update { it.copy(mode = next) }
+        preferencesRepository?.let { repo ->
+            viewModelScope.launch { repo.setScientificMode(next == CalculatorMode.SCIENTIFIC) }
         }
     }
 

@@ -115,7 +115,8 @@ data class UserPreferences(
     val isHapticsEnabled: Boolean = true,
     val isSoundEnabled: Boolean = true,
     val accentColor: AccentColorPreset = AccentColorPreset.CORAL_SLATE,
-    val runnerHighScore: Int = 0
+    val runnerHighScore: Int = 0,
+    val isScientificMode: Boolean = false
 ) {
     /** Backward-compatible convenience property reflecting explicit dark selection. */
     val isDarkTheme: Boolean
@@ -133,6 +134,7 @@ interface PreferencesRepository {
     suspend fun setSoundEnabled(enabled: Boolean)
     suspend fun setAccentColor(preset: AccentColorPreset)
     suspend fun setRunnerHighScore(score: Int)
+    suspend fun setScientificMode(enabled: Boolean) {}
 }
 
 private val Context.calqDataStore: DataStore<Preferences> by preferencesDataStore(name = "calq_preferences")
@@ -152,6 +154,7 @@ class DataStorePreferencesRepository(
         val SOUND_ENABLED = booleanPreferencesKey("is_sound_enabled")
         val ACCENT_COLOR = stringPreferencesKey("accent_color")
         val RUNNER_HIGH_SCORE = intPreferencesKey("runner_high_score")
+        val SCIENTIFIC_MODE = booleanPreferencesKey("is_scientific_mode")
     }
 
     override val userPreferences: Flow<UserPreferences> = dataStore.data
@@ -183,7 +186,8 @@ class DataStorePreferencesRepository(
                 accentColor = prefs[Keys.ACCENT_COLOR]?.let { name ->
                     AccentColorPreset.entries.firstOrNull { it.name == name }
                 } ?: AccentColorPreset.CORAL_SLATE,
-                runnerHighScore = (prefs[Keys.RUNNER_HIGH_SCORE] ?: 0).coerceAtLeast(0)
+                runnerHighScore = (prefs[Keys.RUNNER_HIGH_SCORE] ?: 0).coerceAtLeast(0),
+                isScientificMode = prefs[Keys.SCIENTIFIC_MODE] ?: false
             )
         }
 
@@ -231,6 +235,10 @@ class DataStorePreferencesRepository(
             }
         }
     }
+
+    override suspend fun setScientificMode(enabled: Boolean) {
+        dataStore.edit { it[Keys.SCIENTIFIC_MODE] = enabled }
+    }
 }
 
 class InMemoryPreferencesRepository(
@@ -273,5 +281,9 @@ class InMemoryPreferencesRepository(
         _prefs.update { current ->
             if (sanitized > current.runnerHighScore) current.copy(runnerHighScore = sanitized) else current
         }
+    }
+
+    override suspend fun setScientificMode(enabled: Boolean) {
+        _prefs.update { it.copy(isScientificMode = enabled) }
     }
 }

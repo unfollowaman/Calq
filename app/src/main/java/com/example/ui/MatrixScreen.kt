@@ -130,8 +130,8 @@ private sealed interface FocusedMatrixField {
 fun MatrixScreen(
     viewModel: MatrixViewModel,
     numberFormat: NumberFormatStyle,
-    onOpenMenu: () -> Unit,
-    onNavigateBack: () -> Unit,
+    onOpenMenu: (() -> Unit)? = null,
+    onNavigateBack: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()

@@ -22,6 +22,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusable
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -47,10 +48,13 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.SwapVert
+import androidx.compose.material.icons.outlined.Check
+import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.ErrorOutline
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -68,19 +72,23 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -95,10 +103,10 @@ import com.example.math.NumberFormatter
 import com.example.math.UnitConverterEngine
 import com.example.ui.components.CalqSectionTopBar
 import com.example.ui.components.UnitConverterKeypad
-import com.example.ui.components.appendConverterDecimal
-import com.example.ui.components.appendConverterDigit
-import com.example.ui.components.appendConverterDoubleZero
-import com.example.ui.components.dropLastConverterChar
+import com.example.ui.components.deleteConverterCharBefore
+import com.example.ui.components.insertConverterDecimalAt
+import com.example.ui.components.insertConverterDigitAt
+import com.example.ui.components.insertConverterDoubleZeroAt
 import com.example.ui.theme.CalqMonoTypography
 import com.example.ui.theme.CalqMotion
 import com.example.ui.theme.CalqShapes
@@ -107,23 +115,36 @@ import com.example.ui.theme.LocalCalqColors
 import com.example.ui.theme.rememberReducedMotion
 import com.example.viewmodel.UnitConverterUiState
 import com.example.viewmodel.UnitConverterViewModel
+import kotlinx.coroutines.delay
 import java.math.BigDecimal
 
 @Composable
 fun UnitConverterScreen(
     viewModel: UnitConverterViewModel,
     numberFormat: NumberFormatStyle,
-    onOpenMenu: () -> Unit,
+    onOpenMenu: (() -> Unit)? = null,
     onNavigateBack: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val colors = LocalCalqColors.current
     val tactile = LocalTactileFeedback.current
+    val clipboard = LocalClipboardManager.current
     val view = LocalView.current
     val reducedMotion = rememberReducedMotion()
     val inputFocusRequester = remember { FocusRequester() }
     var isInputFocused by remember { mutableStateOf(true) }
+
+    var cursorIndex by rememberSaveable { mutableIntStateOf(uiState.inputText.length) }
+    var lastKeypadExpectedText by remember { mutableStateOf(uiState.inputText) }
+    LaunchedEffect(uiState.inputText) {
+        cursorIndex = if (uiState.inputText != lastKeypadExpectedText) {
+            lastKeypadExpectedText = uiState.inputText
+            uiState.inputText.length
+        } else {
+            cursorIndex.coerceIn(0, uiState.inputText.length)
+        }
+    }
 
     var lastHandledErrorEventId by rememberSaveable { mutableLongStateOf(uiState.errorEventId) }
     var lastErrorMessage by remember { mutableStateOf(uiState.errorMessage.orEmpty()) }
@@ -181,22 +202,40 @@ fun UnitConverterScreen(
     }
 
     val handleDigit: (String) -> Unit = { digit ->
-        viewModel.onInputChanged(appendConverterDigit(viewModel.uiState.value.inputText, digit))
+        val (next, nextCursor) = insertConverterDigitAt(viewModel.uiState.value.inputText, cursorIndex, digit)
+        lastKeypadExpectedText = next
+        cursorIndex = nextCursor
+        viewModel.onInputChanged(next)
     }
     val handleDoubleZero: () -> Unit = {
-        viewModel.onInputChanged(appendConverterDoubleZero(viewModel.uiState.value.inputText))
+        val (next, nextCursor) = insertConverterDoubleZeroAt(viewModel.uiState.value.inputText, cursorIndex)
+        lastKeypadExpectedText = next
+        cursorIndex = nextCursor
+        viewModel.onInputChanged(next)
     }
     val handleDecimal: () -> Unit = {
-        viewModel.onInputChanged(appendConverterDecimal(viewModel.uiState.value.inputText))
+        val (next, nextCursor) = insertConverterDecimalAt(viewModel.uiState.value.inputText, cursorIndex)
+        lastKeypadExpectedText = next
+        cursorIndex = nextCursor
+        viewModel.onInputChanged(next)
     }
     val handleBackspace: () -> Unit = {
-        viewModel.onInputChanged(dropLastConverterChar(viewModel.uiState.value.inputText))
+        val (next, nextCursor) = deleteConverterCharBefore(viewModel.uiState.value.inputText, cursorIndex)
+        lastKeypadExpectedText = next
+        cursorIndex = nextCursor
+        viewModel.onInputChanged(next)
     }
     val handleClear: () -> Unit = {
+        lastKeypadExpectedText = ""
+        cursorIndex = 0
         viewModel.clearInput()
     }
     val handleToggleSign: () -> Unit = {
+        val prev = viewModel.uiState.value.inputText
         viewModel.toggleSign()
+        val next = viewModel.uiState.value.inputText
+        lastKeypadExpectedText = next
+        cursorIndex = computeConverterSignToggleCursor(prev, cursorIndex, next)
         tactile?.performHaptic(view, HapticType.TICK)
         try {
             inputFocusRequester.requestFocus()
@@ -253,10 +292,18 @@ fun UnitConverterScreen(
                             sourceBorderColor = sourceBorderColor,
                             swapRotation = swapRotation,
                             isInputFocused = isInputFocused,
+                            cursorIndex = cursorIndex,
                             reducedMotion = reducedMotion,
                             compact = true,
                             inputFocusRequester = inputFocusRequester,
                             onInputFocusChanged = { isInputFocused = it },
+                            onCursorChange = { cursorIndex = it },
+                            onCopyOutput = {
+                                if (uiState.outputRaw.isNotEmpty()) {
+                                    clipboard.setText(AnnotatedString(formattedOutput))
+                                    tactile?.performHaptic(view, HapticType.CONFIRM)
+                                }
+                            },
                             onSelectSourceUnit = viewModel::selectSourceUnit,
                             onSelectTargetUnit = viewModel::selectTargetUnit,
                             onToggleSign = handleToggleSign,
@@ -316,10 +363,18 @@ fun UnitConverterScreen(
                             sourceBorderColor = sourceBorderColor,
                             swapRotation = swapRotation,
                             isInputFocused = isInputFocused,
+                            cursorIndex = cursorIndex,
                             reducedMotion = reducedMotion,
                             compact = isCompactHeight,
                             inputFocusRequester = inputFocusRequester,
                             onInputFocusChanged = { isInputFocused = it },
+                            onCursorChange = { cursorIndex = it },
+                            onCopyOutput = {
+                                if (uiState.outputRaw.isNotEmpty()) {
+                                    clipboard.setText(AnnotatedString(formattedOutput))
+                                    tactile?.performHaptic(view, HapticType.CONFIRM)
+                                }
+                            },
                             onSelectSourceUnit = viewModel::selectSourceUnit,
                             onSelectTargetUnit = viewModel::selectTargetUnit,
                             onToggleSign = handleToggleSign,
@@ -357,10 +412,13 @@ private fun ConverterCardsContent(
     sourceBorderColor: androidx.compose.ui.graphics.Color,
     swapRotation: Float,
     isInputFocused: Boolean,
+    cursorIndex: Int,
     reducedMotion: Boolean,
     compact: Boolean,
     inputFocusRequester: FocusRequester,
     onInputFocusChanged: (Boolean) -> Unit,
+    onCursorChange: (Int) -> Unit,
+    onCopyOutput: () -> Unit,
     onSelectSourceUnit: (ConversionUnit) -> Unit,
     onSelectTargetUnit: (ConversionUnit) -> Unit,
     onToggleSign: () -> Unit,
@@ -371,6 +429,14 @@ private fun ConverterCardsContent(
     val cardGap = if (compact) 8.dp else 10.dp
     val inputHeight = if (compact) 54.dp else 62.dp
     val hasValidResult = uiState.outputRaw.isNotEmpty()
+    var outputCopied by remember(uiState.outputRaw, uiState.targetUnit) { mutableStateOf(false) }
+
+    LaunchedEffect(outputCopied) {
+        if (outputCopied) {
+            delay(1500)
+            outputCopied = false
+        }
+    }
 
     // Source Input Card (Stitch surfaceContainerLow, 12dp, 1dp outlineVariant)
     Surface(
@@ -406,11 +472,13 @@ private fun ConverterCardsContent(
                 sourceUnitName = uiState.sourceUnit.name,
                 hasError = uiState.errorMessage != null,
                 isFocused = isInputFocused,
+                cursorIndex = cursorIndex,
                 reducedMotion = reducedMotion,
                 showSignToggle = uiState.selectedCategory == ConversionCategory.TEMPERATURE,
                 compact = compact,
                 focusRequester = inputFocusRequester,
                 onFocusChanged = onInputFocusChanged,
+                onCursorChange = onCursorChange,
                 onToggleSign = onToggleSign,
                 modifier = Modifier
                     .fillMaxWidth()
@@ -510,39 +578,71 @@ private fun ConverterCardsContent(
                 )
             }
 
-            Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                val outputFontSize = when {
-                    compact && formattedOutput.length > 12 -> 22.sp
-                    compact -> 26.sp
-                    formattedOutput.length > 14 -> 24.sp
-                    formattedOutput.length > 10 -> 28.sp
-                    else -> 32.sp
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(3.dp)
+                ) {
+                    val outputFontSize = when {
+                        compact && formattedOutput.length > 12 -> 22.sp
+                        compact -> 26.sp
+                        formattedOutput.length > 14 -> 24.sp
+                        formattedOutput.length > 10 -> 28.sp
+                        else -> 32.sp
+                    }
+                    Text(
+                        text = if (hasValidResult) "$formattedOutput ${uiState.targetUnit.symbol}" else "—",
+                        style = MaterialTheme.typography.displayMedium.copy(
+                            fontSize = outputFontSize,
+                            lineHeight = (outputFontSize.value + 6f).sp,
+                            fontWeight = FontWeight.SemiBold,
+                            fontFeatureSettings = "tnum"
+                        ),
+                        color = if (hasValidResult) colors.onSurface else colors.onSurfaceVariant,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.testTag("converter_output_text")
+                    )
+                    Text(
+                        text = when {
+                            outputCopied -> "Copied to clipboard"
+                            hasValidResult -> "${uiState.inputText} ${uiState.sourceUnit.name} = $formattedOutput ${uiState.targetUnit.name}"
+                            uiState.errorMessage != null -> "Adjust the input value to convert"
+                            else -> "Use the keypad below to enter a value"
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = if (outputCopied) colors.primary else colors.onSurfaceVariant,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.testTag("converter_summary_text")
+                    )
                 }
-                Text(
-                    text = if (hasValidResult) "$formattedOutput ${uiState.targetUnit.symbol}" else "—",
-                    style = MaterialTheme.typography.displayMedium.copy(
-                        fontSize = outputFontSize,
-                        lineHeight = (outputFontSize.value + 6f).sp,
-                        fontWeight = FontWeight.SemiBold,
-                        fontFeatureSettings = "tnum"
-                    ),
-                    color = if (hasValidResult) colors.onSurface else colors.onSurfaceVariant,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.testTag("converter_output_text")
-                )
-                Text(
-                    text = when {
-                        hasValidResult -> "${uiState.inputText} ${uiState.sourceUnit.name} = $formattedOutput ${uiState.targetUnit.name}"
-                        uiState.errorMessage != null -> "Adjust the input value to convert"
-                        else -> "Use the keypad below to enter a value"
+
+                IconButton(
+                    onClick = {
+                        onCopyOutput()
+                        outputCopied = true
                     },
-                    style = MaterialTheme.typography.bodySmall,
-                    color = colors.onSurfaceVariant,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.testTag("converter_summary_text")
-                )
+                    enabled = hasValidResult,
+                    modifier = Modifier
+                        .size(CalqSpacing.touchTarget)
+                        .testTag("converter_copy_output_button")
+                ) {
+                    Icon(
+                        imageVector = if (outputCopied) Icons.Outlined.Check else Icons.Outlined.ContentCopy,
+                        contentDescription = "Copy converted result",
+                        tint = when {
+                            outputCopied -> colors.primary
+                            hasValidResult -> colors.onSurfaceVariant
+                            else -> colors.onSurfaceVariant.copy(alpha = 0.38f)
+                        },
+                        modifier = Modifier.size(20.dp)
+                    )
+                }
             }
         }
     }
@@ -590,16 +690,20 @@ private fun ConverterNoImeInputBox(
     sourceUnitName: String,
     hasError: Boolean,
     isFocused: Boolean,
+    cursorIndex: Int,
     reducedMotion: Boolean,
     showSignToggle: Boolean,
     compact: Boolean,
     focusRequester: FocusRequester,
     onFocusChanged: (Boolean) -> Unit,
+    onCursorChange: (Int) -> Unit,
     onToggleSign: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val colors = LocalCalqColors.current
     val scrollState = rememberScrollState()
+    var textLayoutResult by remember { mutableStateOf<TextLayoutResult?>(null) }
+    val clampedCursor = cursorIndex.coerceIn(0, value.length)
     val containerColor = if (hasError) {
         colors.errorContainer.copy(alpha = 0.25f)
     } else if (colors.isDark) {
@@ -613,8 +717,10 @@ private fun ConverterNoImeInputBox(
         else -> colors.outlineVariant
     }
 
-    LaunchedEffect(value) {
-        scrollState.scrollTo(scrollState.maxValue)
+    LaunchedEffect(value, clampedCursor) {
+        if (clampedCursor == value.length) {
+            scrollState.scrollTo(scrollState.maxValue)
+        }
     }
 
     val caretAlpha = if (reducedMotion || !isFocused) {
@@ -638,6 +744,7 @@ private fun ConverterNoImeInputBox(
         color = colors.onSurface,
         fontFeatureSettings = "tnum"
     )
+    val caretColor = colors.primary
 
     Row(
         modifier = modifier
@@ -695,18 +802,62 @@ private fun ConverterNoImeInputBox(
                     text = value,
                     style = textStyle,
                     maxLines = 1,
-                    softWrap = false
+                    softWrap = false,
+                    onTextLayout = { textLayoutResult = it },
+                    modifier = Modifier
+                        .padding(end = 4.dp)
+                        .pointerInput(value) {
+                            detectTapGestures(
+                                onTap = { tapOffset ->
+                                    val layout = textLayoutResult
+                                    if (layout != null) {
+                                        val nextOffset = layout.getOffsetForPosition(tapOffset)
+                                        onCursorChange(nextOffset.coerceIn(0, value.length))
+                                    }
+                                    try {
+                                        focusRequester.requestFocus()
+                                    } catch (_: Exception) {
+                                        // Focus requester not yet attached
+                                    }
+                                }
+                            )
+                        }
+                        .drawWithContent {
+                            drawContent()
+                            if (isFocused && caretAlpha > 0.01f) {
+                                val layout = textLayoutResult
+                                val caretRect = layout?.getCursorRect(clampedCursor.coerceIn(0, value.length))
+                                if (caretRect != null) {
+                                    val strokeWidthPx = 2.dp.toPx()
+                                    val x = caretRect.left.coerceIn(strokeWidthPx / 2f, size.width - strokeWidthPx / 2f)
+                                    drawLine(
+                                        color = caretColor.copy(alpha = caretAlpha),
+                                        start = Offset(x, caretRect.top),
+                                        end = Offset(x, caretRect.bottom),
+                                        strokeWidth = strokeWidthPx
+                                    )
+                                }
+                            }
+                        }
+                        .semantics(mergeDescendants = true) {}
+                        .testTag("converter_input_value_text")
                 )
-                if (isFocused) {
-                    Spacer(modifier = Modifier.width(2.dp))
-                    Box(
-                        modifier = Modifier
-                            .width(2.dp)
-                            .height(if (compact) 24.dp else 28.dp)
-                            .alpha(caretAlpha)
-                            .background(colors.primary)
-                    )
-                }
+                Spacer(
+                    modifier = Modifier
+                        .defaultMinSize(minWidth = 64.dp)
+                        .height(if (compact) 28.dp else 34.dp)
+                        .clickable(
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null
+                        ) {
+                            onCursorChange(value.length)
+                            try {
+                                focusRequester.requestFocus()
+                            } catch (_: Exception) {
+                                // Focus requester not yet attached
+                            }
+                        }
+                )
             }
         }
 
@@ -725,6 +876,18 @@ private fun ConverterNoImeInputBox(
             }
         }
     }
+}
+
+internal fun computeConverterSignToggleCursor(
+    previousText: String,
+    previousCursor: Int,
+    nextText: String
+): Int = when {
+    nextText.startsWith("-") && !previousText.startsWith("-") ->
+        (previousCursor + 1).coerceIn(1, nextText.length)
+    !nextText.startsWith("-") && previousText.startsWith("-") ->
+        (previousCursor - 1).coerceIn(0, nextText.length)
+    else -> nextText.length
 }
 
 @Composable
@@ -809,29 +972,4 @@ private fun UnitDropdownSelector(
             }
         }
     }
-}
-
-/**
- * Computes deterministic cursor placement after tapping the Temperature +/− toggle:
- * - When inserting a leading minus sign (`"" -> "-"`, `"25" -> "-25"`), immediately positions
- *   the cursor right after the minus sign (`TextRange(1)`, e.g. `-|` or `-|25`) so digits can
- *   be typed immediately without ever landing before the sign.
- * - When removing a leading minus sign (`"-" -> ""`, `"-25" -> "25"`), shifts cursor cleanly
- *   back within bounds (`(prevEnd - 1).coerceIn(0, nextText.length)`).
- */
-internal fun computeSignToggleTextFieldValue(
-    previous: TextFieldValue,
-    nextText: String
-): TextFieldValue {
-    val addedMinus = nextText.startsWith("-") && !previous.text.startsWith("-")
-    val removedMinus = !nextText.startsWith("-") && previous.text.startsWith("-")
-    val cursorIndex = when {
-        addedMinus -> 1.coerceAtMost(nextText.length)
-        removedMinus -> (previous.selection.end - 1).coerceIn(0, nextText.length)
-        else -> nextText.length
-    }
-    return TextFieldValue(
-        text = nextText,
-        selection = TextRange(cursorIndex)
-    )
 }

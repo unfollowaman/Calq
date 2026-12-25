@@ -235,6 +235,9 @@ fun CalqAppShell(
     }
 
     val isDrawerOpen = drawerState.targetValue == DrawerValue.Open
+    val isChildSubScreen = currentRoute == CalqRoutes.GRAPHING ||
+        currentRoute == CalqRoutes.MATRIX ||
+        currentRoute == CalqRoutes.CONVERSION_DETAIL
 
     CompositionLocalProvider(
         LocalTactileFeedback provides soundManager,
@@ -242,7 +245,7 @@ fun CalqAppShell(
     ) {
         ModalNavigationDrawer(
             drawerState = drawerState,
-            gesturesEnabled = currentRoute != CalqRoutes.GRAPHING,
+            gesturesEnabled = !isChildSubScreen,
             drawerContent = {
                 CalqNavigationDrawerSheet(
                     activeDestination = activeDestination,
@@ -298,16 +301,6 @@ fun CalqAppShell(
                                 savedCalculationsViewModel.saveCalculation(expr, res, title)
                                 soundManager.performHaptic(view, HapticType.CONFIRM)
                                 showStatusSnackbar("Saved calculation")
-                            },
-                            onNavigateToGraphing = {
-                                navController.navigate(CalqRoutes.GRAPHING) {
-                                    launchSingleTop = true
-                                }
-                            },
-                            onNavigateToMatrix = {
-                                navController.navigate(CalqRoutes.MATRIX) {
-                                    launchSingleTop = true
-                                }
                             }
                         )
                     }
@@ -316,7 +309,7 @@ fun CalqAppShell(
                         ModesScreen(
                             currentCalculatorMode = calcState.mode,
                             onOpenMenu = openDrawer,
-                            onNavigateBack = navigateBackToPrevious,
+                            onNavigateBack = null,
                             onSelectStandard = {
                                 calculatorViewModel.setMode(CalculatorMode.STANDARD)
                                 navigateToTopLevel(CalqRoutes.CALCULATOR)
@@ -342,7 +335,7 @@ fun CalqAppShell(
                         HistoryScreen(
                             calculatorViewModel = calculatorViewModel,
                             onOpenMenu = openDrawer,
-                            onNavigateBack = navigateBackToPrevious,
+                            onNavigateBack = null,
                             onRecallCalculation = { entity ->
                                 calculatorViewModel.recallCalculation(entity)
                                 navigateToTopLevel(CalqRoutes.CALCULATOR)
@@ -365,7 +358,7 @@ fun CalqAppShell(
                                 }
                             },
                             onOpenMenu = openDrawer,
-                            onNavigateBack = navigateBackToPrevious
+                            onNavigateBack = null
                         )
                     }
 
@@ -387,7 +380,7 @@ fun CalqAppShell(
                         UnitConverterScreen(
                             viewModel = unitConverterViewModel,
                             numberFormat = prefs.numberFormat,
-                            onOpenMenu = openDrawer,
+                            onOpenMenu = null,
                             onNavigateBack = navigateBackToPrevious
                         )
                     }
@@ -398,7 +391,7 @@ fun CalqAppShell(
                             numberFormat = prefs.numberFormat,
                             angleUnit = prefs.angleUnit,
                             onOpenMenu = openDrawer,
-                            onNavigateBack = navigateBackToPrevious,
+                            onNavigateBack = null,
                             onRecallSaved = { saved ->
                                 calculatorViewModel.recallSavedCalculation(saved)
                                 navigateToTopLevel(CalqRoutes.CALCULATOR)
@@ -412,7 +405,7 @@ fun CalqAppShell(
                         FormulaLibraryScreen(
                             viewModel = formulaLibraryViewModel,
                             onOpenMenu = openDrawer,
-                            onNavigateBack = navigateBackToPrevious
+                            onNavigateBack = null
                         )
                     }
 
@@ -420,14 +413,14 @@ fun CalqAppShell(
                         SettingsScreen(
                             viewModel = settingsViewModel,
                             onOpenMenu = openDrawer,
-                            onNavigateBack = navigateBackToPrevious
+                            onNavigateBack = null
                         )
                     }
 
                     composable(CalqRoutes.ABOUT) {
                         AboutScreen(
                             onOpenMenu = openDrawer,
-                            onNavigateBack = navigateBackToPrevious,
+                            onNavigateBack = null,
                             runnerHighScore = prefs.runnerHighScore,
                             onRunnerHighScoreChanged = settingsViewModel::updateRunnerHighScore
                         )
@@ -436,7 +429,7 @@ fun CalqAppShell(
                     composable(CalqRoutes.GRAPHING) {
                         GraphingScreen(
                             viewModel = graphingViewModel,
-                            onOpenMenu = openDrawer,
+                            onOpenMenu = null,
                             onNavigateBack = navigateBackToPrevious
                         )
                     }
@@ -445,7 +438,7 @@ fun CalqAppShell(
                         MatrixScreen(
                             viewModel = matrixViewModel,
                             numberFormat = prefs.numberFormat,
-                            onOpenMenu = openDrawer,
+                            onOpenMenu = null,
                             onNavigateBack = navigateBackToPrevious
                         )
                     }
