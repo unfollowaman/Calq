@@ -13,6 +13,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import java.util.UUID
+import kotlin.math.abs
 
 data class PlottedFunction(
     val id: String = UUID.randomUUID().toString(),
@@ -30,12 +31,24 @@ data class GraphViewport(
     val xSpan: Double = 20.0
 )
 
+data class GraphTracePoint(
+    val functionId: String,
+    val expression: String,
+    val colorArgb: Long,
+    val x: Double,
+    val y: Double
+)
+
 data class GraphingUiState(
     val functions: List<PlottedFunction> = emptyList(),
     val inputExpression: String = "",
+    val inputSelectionStart: Int = 0,
+    val inputSelectionEnd: Int = 0,
+    val editingFunctionId: String? = null,
     val inputError: String? = null,
     val viewport: GraphViewport = GraphViewport(),
     val angleUnit: AngleUnit = AngleUnit.RAD,
+    val tracePoint: GraphTracePoint? = null,
     val addSuccessEventId: Long = 0L,
     val errorEventId: Long = 0L
 )
@@ -68,37 +81,120 @@ class GraphingViewModel(
         preferencesRepository?.let { repo ->
             viewModelScope.launch {
                 repo.userPreferences.collect { prefs ->
-                    _uiState.update { it.copy(angleUnit = prefs.angleUnit) }
+                    _uiState.update { state ->
+                        val refreshedTrace = refreshTraceForAngleUnit(state.tracePoint, state.functions, prefs.angleUnit)
+                        state.copy(angleUnit = prefs.angleUnit, tracePoint = refreshedTrace)
+                    }
                 }
             }
         }
     }
 
-    fun onInputChanged(text: String) {
-        _uiState.update { it.copy(inputExpression = text, inputError = null) }
+    fun onInputChanged(
+        text: String,
+        selectionStart: Int = text.length,
+        selectionEnd: Int = text.length
+    ) {
+        val clampedStart = selectionStart.coerceIn(0, text.length)
+        val clampedEnd = selectionEnd.coerceIn(clampedStart, text.length)
+        _uiState.update {
+            it.copy(
+                inputExpression = text,
+                inputSelectionStart = clampedStart,
+                inputSelectionEnd = clampedEnd,
+                inputError = null
+            )
+        }
+    }
+
+    fun insertSnippet(snippet: String) {
+        _uiState.update { state ->
+            val current = state.inputExpression
+            val start = state.inputSelectionStart.coerceIn(0, current.length)
+            val end = state.inputSelectionEnd.coerceIn(start, current.length)
+            val nextText = current.substring(0, start) + snippet + current.substring(end)
+            val nextCursor = start + snippet.length
+            state.copy(
+                inputExpression = nextText,
+                inputSelectionStart = nextCursor,
+                inputSelectionEnd = nextCursor,
+                inputError = null
+            )
+        }
     }
 
     fun appendSnippet(snippet: String) {
-        _uiState.update { it.copy(inputExpression = it.inputExpression + snippet, inputError = null) }
+        insertSnippet(snippet)
+    }
+
+    fun startEditingFunction(id: String) {
+        _uiState.update { state ->
+            val target = state.functions.firstOrNull { it.id == id } ?: return@update state
+            val len = target.expression.length
+            state.copy(
+                inputExpression = target.expression,
+                inputSelectionStart = len,
+                inputSelectionEnd = len,
+                editingFunctionId = target.id,
+                inputError = null
+            )
+        }
+    }
+
+    fun cancelEditingOrClearInput() {
+        _uiState.update {
+            it.copy(
+                inputExpression = "",
+                inputSelectionStart = 0,
+                inputSelectionEnd = 0,
+                editingFunctionId = null,
+                inputError = null
+            )
+        }
     }
 
     fun addFunction() {
-        val raw = _uiState.value.inputExpression.trim()
+        val stateSnapshot = _uiState.value
+        val raw = stateSnapshot.inputExpression.trim()
         when (val result = GraphEvaluator.compile(raw)) {
             is GraphCompileResult.Success -> {
-                val fn = PlottedFunction(
-                    expression = result.compiled.sourceExpression,
-                    colorArgb = nextColor(),
-                    isEnabled = true,
-                    compiled = result.compiled,
-                    error = null
-                )
-                _uiState.update {
-                    it.copy(
-                        functions = it.functions + fn,
+                val editId = stateSnapshot.editingFunctionId
+                val hasEditTarget = editId != null && stateSnapshot.functions.any { it.id == editId }
+                val updatedFunctions = if (hasEditTarget) {
+                    stateSnapshot.functions.map { existing ->
+                        if (existing.id == editId) {
+                            existing.copy(
+                                expression = result.compiled.sourceExpression,
+                                isEnabled = true,
+                                compiled = result.compiled,
+                                error = null
+                            )
+                        } else {
+                            existing
+                        }
+                    }
+                } else {
+                    val fn = PlottedFunction(
+                        expression = result.compiled.sourceExpression,
+                        colorArgb = nextColor(),
+                        isEnabled = true,
+                        compiled = result.compiled,
+                        error = null
+                    )
+                    stateSnapshot.functions + fn
+                }
+
+                _uiState.update { state ->
+                    val updatedTrace = refreshTraceForAngleUnit(state.tracePoint, updatedFunctions, state.angleUnit)
+                    state.copy(
+                        functions = updatedFunctions,
                         inputExpression = "",
+                        inputSelectionStart = 0,
+                        inputSelectionEnd = 0,
+                        editingFunctionId = null,
                         inputError = null,
-                        addSuccessEventId = it.addSuccessEventId + 1L
+                        tracePoint = updatedTrace,
+                        addSuccessEventId = state.addSuccessEventId + 1L
                     )
                 }
             }
@@ -115,18 +211,59 @@ class GraphingViewModel(
 
     fun toggleFunctionEnabled(id: String) {
         _uiState.update { state ->
-            state.copy(
-                functions = state.functions.map { fn ->
-                    if (fn.id == id) fn.copy(isEnabled = !fn.isEnabled) else fn
-                }
-            )
+            val updated = state.functions.map { fn ->
+                if (fn.id == id) fn.copy(isEnabled = !fn.isEnabled) else fn
+            }
+            val nextTrace = state.tracePoint?.takeIf { trace ->
+                updated.any { it.id == trace.functionId && it.isEnabled }
+            }
+            state.copy(functions = updated, tracePoint = nextTrace)
         }
     }
 
     fun removeFunction(id: String) {
         _uiState.update { state ->
-            state.copy(functions = state.functions.filterNot { it.id == id })
+            val clearedEdit = state.editingFunctionId == id
+            state.copy(
+                functions = state.functions.filterNot { it.id == id },
+                editingFunctionId = if (clearedEdit) null else state.editingFunctionId,
+                inputExpression = if (clearedEdit) "" else state.inputExpression,
+                inputSelectionStart = if (clearedEdit) 0 else state.inputSelectionStart,
+                inputSelectionEnd = if (clearedEdit) 0 else state.inputSelectionEnd,
+                tracePoint = state.tracePoint?.takeIf { it.functionId != id }
+            )
         }
+    }
+
+    fun traceAt(worldX: Double, worldY: Double, unitsPerPx: Double, maxSnapPx: Float = 96f) {
+        if (!worldX.isFinite() || !worldY.isFinite() || !unitsPerPx.isFinite() || unitsPerPx <= 0.0) return
+        _uiState.update { state ->
+            var bestPoint: GraphTracePoint? = null
+            var bestDistPx = Double.POSITIVE_INFINITY
+
+            for (fn in state.functions) {
+                if (!fn.isEnabled) continue
+                val compiled = fn.compiled ?: continue
+                val evaluatedY = compiled.evaluateAt(worldX, state.angleUnit)
+                if (!evaluatedY.isFinite()) continue
+                val distPx = abs(evaluatedY - worldY) / unitsPerPx
+                if (distPx <= maxSnapPx && distPx < bestDistPx) {
+                    bestDistPx = distPx
+                    bestPoint = GraphTracePoint(
+                        functionId = fn.id,
+                        expression = fn.expression,
+                        colorArgb = fn.colorArgb,
+                        x = if (abs(worldX) < 1e-9) 0.0 else worldX,
+                        y = if (abs(evaluatedY) < 1e-9) 0.0 else evaluatedY
+                    )
+                }
+            }
+            state.copy(tracePoint = bestPoint)
+        }
+    }
+
+    fun clearTrace() {
+        _uiState.update { it.copy(tracePoint = null) }
     }
 
     fun zoom(factor: Double) {
@@ -172,17 +309,37 @@ class GraphingViewModel(
     }
 
     fun resetViewport() {
-        _uiState.update { it.copy(viewport = GraphViewport()) }
+        _uiState.update { it.copy(viewport = GraphViewport(), tracePoint = null) }
     }
 
     fun toggleAngleUnit() {
         val nextUnit = if (_uiState.value.angleUnit == AngleUnit.RAD) AngleUnit.DEG else AngleUnit.RAD
-        _uiState.update { it.copy(angleUnit = nextUnit) }
+        _uiState.update { state ->
+            val refreshedTrace = refreshTraceForAngleUnit(state.tracePoint, state.functions, nextUnit)
+            state.copy(angleUnit = nextUnit, tracePoint = refreshedTrace)
+        }
         preferencesRepository?.let { repo ->
             viewModelScope.launch {
                 repo.setAngleUnit(nextUnit)
             }
         }
+    }
+
+    private fun refreshTraceForAngleUnit(
+        current: GraphTracePoint?,
+        functions: List<PlottedFunction>,
+        angleUnit: AngleUnit
+    ): GraphTracePoint? {
+        val trace = current ?: return null
+        val fn = functions.firstOrNull { it.id == trace.functionId && it.isEnabled } ?: return null
+        val compiled = fn.compiled ?: return null
+        val y = compiled.evaluateAt(trace.x, angleUnit)
+        if (!y.isFinite()) return null
+        return trace.copy(
+            expression = fn.expression,
+            colorArgb = fn.colorArgb,
+            y = if (abs(y) < 1e-9) 0.0 else y
+        )
     }
 
     private fun createPlottedFunction(expr: String): PlottedFunction {

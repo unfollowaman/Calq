@@ -45,6 +45,8 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.Backspace
 import androidx.compose.material.icons.outlined.BookmarkBorder
@@ -93,6 +95,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -552,6 +555,15 @@ fun CalculatorScreen(
                 label = { Text("Title (optional)") },
                 placeholder = { Text("e.g., Monthly Budget") },
                 singleLine = true,
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                keyboardActions = KeyboardActions(
+                    onDone = {
+                        if (validPayload != null) {
+                            onSaveCalculation(validPayload.expression, validPayload.canonicalResult, saveTitle)
+                            showSaveDialog = false
+                        }
+                    }
+                ),
                 shape = CalqShapes.default,
                 colors = calqChassisTextFieldColors(),
                 modifier = Modifier

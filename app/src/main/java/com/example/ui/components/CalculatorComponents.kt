@@ -40,6 +40,9 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material3.Button
@@ -82,6 +85,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import com.example.audio.HapticType
 import com.example.audio.LocalTactileFeedback
 import com.example.audio.SoundKeyType
@@ -826,17 +830,25 @@ fun CalqDialog(
     content: @Composable ColumnScope.() -> Unit
 ) {
     val colors = LocalCalqColors.current
-    Dialog(onDismissRequest = onDismissRequest) {
+    Dialog(
+        onDismissRequest = onDismissRequest,
+        properties = DialogProperties(usePlatformDefaultWidth = false)
+    ) {
         Surface(
             shape = CalqShapes.lg,
             color = if (colors.isDark) colors.surfaceContainerLow else colors.surfaceContainerLowest,
             border = BorderStroke(CalqSpacing.divider, colors.outlineVariant),
-            modifier = Modifier.fillMaxWidth()
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 24.dp, vertical = 16.dp)
+                .widthIn(max = 520.dp)
         ) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .verticalScroll(rememberScrollState())
                     .padding(20.dp)
+                    .testTag("calq_dialog_scroll_container")
             ) {
                 Text(
                     text = title,

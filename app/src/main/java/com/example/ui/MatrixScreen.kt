@@ -41,6 +41,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.relocation.BringIntoViewRequester
 import androidx.compose.foundation.relocation.bringIntoViewRequester
+import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -73,6 +74,8 @@ import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -88,8 +91,11 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -152,6 +158,22 @@ fun MatrixScreen(
     var resultBottomPx by remember { mutableFloatStateOf(0f) }
     val currentImeBottomPx by rememberUpdatedState(WindowInsets.ime.getBottom(density))
 
+    val matrixAFocusRequesters = remember {
+        List(MatrixData.MAX_SIZE) { List(MatrixData.MAX_SIZE) { FocusRequester() } }
+    }
+    val matrixBFocusRequesters = remember {
+        List(MatrixData.MAX_SIZE) { List(MatrixData.MAX_SIZE) { FocusRequester() } }
+    }
+    val scalarFocusRequester = remember { FocusRequester() }
+
+    val triggerCompute: () -> Unit = {
+        bringIntoViewJob?.cancel()
+        bringIntoViewJob = null
+        focusManager.clearFocus()
+        focusedField = null
+        viewModel.compute()
+    }
+
     var swapCount by remember { mutableIntStateOf(0) }
     val swapRotation by animateFloatAsState(
         targetValue = if (reducedMotion) 0f else swapCount * 180f,
@@ -172,6 +194,26 @@ fun MatrixScreen(
         bringIntoViewJob = coroutineScope.launch {
             delay(120)
             requester.bringIntoView()
+        }
+    }
+
+    fun nextTargetAfterCell(isMatrixA: Boolean, row: Int, col: Int): FocusRequester? {
+        val state = if (isMatrixA) uiState.matrixA else uiState.matrixB
+        val grid = if (isMatrixA) matrixAFocusRequesters else matrixBFocusRequesters
+        if (col + 1 < state.cols) {
+            return grid[row][col + 1]
+        }
+        if (row + 1 < state.rows) {
+            return grid[row + 1][0]
+        }
+        return if (isMatrixA) {
+            when {
+                op.requiresScalar -> scalarFocusRequester
+                op.requiresMatrixB -> matrixBFocusRequesters[0][0]
+                else -> null
+            }
+        } else {
+            null
         }
     }
 
@@ -361,6 +403,16 @@ fun MatrixScreen(
                 state = uiState.matrixA,
                 tagPrefix = "matrix_a",
                 reducedMotion = reducedMotion,
+                cellFocusRequesters = matrixAFocusRequesters,
+                hasFollowingSection = op.requiresScalar || op.requiresMatrixB,
+                onAdvancePastLastCell = {
+                    val target = nextTargetAfterCell(true, uiState.matrixA.rows - 1, uiState.matrixA.cols - 1)
+                    if (target != null) {
+                        runCatching { target.requestFocus() }
+                    } else {
+                        triggerCompute()
+                    }
+                },
                 onChangeDimensions = { r, c ->
                     clearFocusIfInvalidForDimensions(true, r, c)
                     viewModel.setDimensions(true, r, c)
@@ -394,6 +446,7 @@ fun MatrixScreen(
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     val scalarBringIntoView = remember { BringIntoViewRequester() }
+                    val scalarImeAction = if (op.requiresMatrixB) ImeAction.Next else ImeAction.Done
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -411,7 +464,14 @@ fun MatrixScreen(
                             value = uiState.scalarText,
                             onValueChange = { viewModel.onScalarChanged(it) },
                             singleLine = true,
-                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Text),
+                            keyboardOptions = KeyboardOptions(
+                                keyboardType = KeyboardType.Text,
+                                imeAction = scalarImeAction
+                            ),
+                            keyboardActions = KeyboardActions(
+                                onNext = { runCatching { matrixBFocusRequesters[0][0].requestFocus() } },
+                                onDone = { triggerCompute() }
+                            ),
                             textStyle = CalqMonoTypography.monoLarge.copy(
                                 color = colors.onSurface,
                                 textAlign = TextAlign.Center
@@ -420,6 +480,7 @@ fun MatrixScreen(
                             colors = calqScreenTextFieldColors(),
                             modifier = Modifier
                                 .weight(1f)
+                                .focusRequester(scalarFocusRequester)
                                 .onFocusChanged { focusState ->
                                     if (focusState.isFocused) {
                                         focusedField = FocusedMatrixField.Scalar
@@ -479,6 +540,9 @@ fun MatrixScreen(
                     state = uiState.matrixB,
                     tagPrefix = "matrix_b",
                     reducedMotion = reducedMotion,
+                    cellFocusRequesters = matrixBFocusRequesters,
+                    hasFollowingSection = false,
+                    onAdvancePastLastCell = triggerCompute,
                     onChangeDimensions = { r, c ->
                         clearFocusIfInvalidForDimensions(false, r, c)
                         viewModel.setDimensions(false, r, c)
@@ -507,13 +571,7 @@ fun MatrixScreen(
             // Primary Compute Action
             CalqPrimaryButton(
                 text = "Compute  ${op.symbol}",
-                onClick = {
-                    bringIntoViewJob?.cancel()
-                    bringIntoViewJob = null
-                    focusManager.clearFocus()
-                    focusedField = null
-                    viewModel.compute()
-                },
+                onClick = triggerCompute,
                 testTag = "matrix_compute_button",
                 modifier = Modifier
                     .fillMaxWidth()
@@ -547,6 +605,9 @@ private fun MatrixEditorCard(
     state: MatrixEditorState,
     tagPrefix: String,
     reducedMotion: Boolean,
+    cellFocusRequesters: List<List<FocusRequester>>,
+    hasFollowingSection: Boolean,
+    onAdvancePastLastCell: () -> Unit,
     onChangeDimensions: (Int, Int) -> Unit,
     onCellChange: (Int, Int, String) -> Unit,
     onCellFocusChanged: (Int, Int, Boolean) -> Unit,
@@ -632,7 +693,7 @@ private fun MatrixEditorCard(
                 )
             }
 
-            // Matrix Input Grid (KeyboardType.Text supports negative signs across keyboards)
+            // Matrix Input Grid (KeyboardType.Text supports negative signs across keyboards, with Next/Done traversal)
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 for (r in 0 until state.rows) {
                     Row(
@@ -641,27 +702,39 @@ private fun MatrixEditorCard(
                     ) {
                         for (c in 0 until state.cols) {
                             val cellBringIntoView = remember(tagPrefix, r, c) { BringIntoViewRequester() }
-                            OutlinedTextField(
+                            val isLastCellInMatrix = r == state.rows - 1 && c == state.cols - 1
+                            val imeAction = if (!isLastCellInMatrix || hasFollowingSection) {
+                                ImeAction.Next
+                            } else {
+                                ImeAction.Done
+                            }
+                            val nextCellRequester = when {
+                                c + 1 < state.cols -> cellFocusRequesters[r][c + 1]
+                                r + 1 < state.rows -> cellFocusRequesters[r + 1][0]
+                                else -> null
+                            }
+
+                            MatrixCellField(
                                 value = state.cells[r][c],
+                                imeAction = imeAction,
+                                focusRequester = cellFocusRequesters[r][c],
+                                bringIntoViewRequester = cellBringIntoView,
                                 onValueChange = { onCellChange(r, c, it) },
-                                singleLine = true,
-                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Text),
-                                textStyle = CalqMonoTypography.monoLarge.copy(
-                                    textAlign = TextAlign.Center,
-                                    color = colors.onSurface
-                                ),
-                                shape = CalqShapes.default,
-                                colors = calqScreenTextFieldColors(),
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .bringIntoViewRequester(cellBringIntoView)
-                                    .onFocusChanged { focusState ->
-                                        onCellFocusChanged(r, c, focusState.isFocused)
-                                        if (focusState.isFocused) {
-                                            onRequestBringIntoView(cellBringIntoView)
-                                        }
+                                onFocusChanged = { focused ->
+                                    onCellFocusChanged(r, c, focused)
+                                    if (focused) {
+                                        onRequestBringIntoView(cellBringIntoView)
                                     }
-                                    .testTag("${tagPrefix}_cell_${r}_${c}")
+                                },
+                                onNextOrDone = {
+                                    if (nextCellRequester != null) {
+                                        runCatching { nextCellRequester.requestFocus() }
+                                    } else {
+                                        onAdvancePastLastCell()
+                                    }
+                                },
+                                testTag = "${tagPrefix}_cell_${r}_${c}",
+                                modifier = Modifier.weight(1f)
                             )
                         }
                     }
@@ -669,6 +742,73 @@ private fun MatrixEditorCard(
             }
         }
     }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun MatrixCellField(
+    value: String,
+    imeAction: ImeAction,
+    focusRequester: FocusRequester,
+    bringIntoViewRequester: BringIntoViewRequester,
+    onValueChange: (String) -> Unit,
+    onFocusChanged: (Boolean) -> Unit,
+    onNextOrDone: () -> Unit,
+    testTag: String,
+    modifier: Modifier = Modifier
+) {
+    val colors = LocalCalqColors.current
+    var wasFocused by remember { mutableStateOf(false) }
+    var selection by remember { mutableStateOf(TextRange(value.length)) }
+    var composition by remember { mutableStateOf<TextRange?>(null) }
+
+    val clampedSelection = TextRange(
+        selection.start.coerceIn(0, value.length),
+        selection.end.coerceIn(0, value.length)
+    )
+    val activeComposition = composition?.takeIf { it.start >= 0 && it.end <= value.length }
+    val tfv = TextFieldValue(
+        text = value,
+        selection = clampedSelection,
+        composition = activeComposition
+    )
+
+    OutlinedTextField(
+        value = tfv,
+        onValueChange = { next ->
+            composition = next.composition
+            selection = next.selection
+            if (next.text != value) {
+                onValueChange(next.text)
+            }
+        },
+        singleLine = true,
+        keyboardOptions = KeyboardOptions(
+            keyboardType = KeyboardType.Text,
+            imeAction = imeAction
+        ),
+        keyboardActions = KeyboardActions(
+            onNext = { onNextOrDone() },
+            onDone = { onNextOrDone() }
+        ),
+        textStyle = CalqMonoTypography.monoLarge.copy(
+            textAlign = TextAlign.Center,
+            color = colors.onSurface
+        ),
+        shape = CalqShapes.default,
+        colors = calqScreenTextFieldColors(),
+        modifier = modifier
+            .focusRequester(focusRequester)
+            .bringIntoViewRequester(bringIntoViewRequester)
+            .onFocusChanged { focusState ->
+                if (focusState.isFocused && !wasFocused && value == "0") {
+                    selection = TextRange(0, value.length)
+                }
+                wasFocused = focusState.isFocused
+                onFocusChanged(focusState.isFocused)
+            }
+            .testTag(testTag)
+    )
 }
 
 /**

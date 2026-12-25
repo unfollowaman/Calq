@@ -42,7 +42,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -325,6 +328,13 @@ fun HistoryScreen(
                 onValueChange = { bookmarkTitle = it },
                 label = { Text("Title (optional)") },
                 singleLine = true,
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                keyboardActions = KeyboardActions(
+                    onDone = {
+                        onSaveCalculation(entry.expression, entry.result, bookmarkTitle)
+                        itemToBookmark = null
+                    }
+                ),
                 shape = CalqShapes.default,
                 colors = calqChassisTextFieldColors(),
                 modifier = Modifier.fillMaxWidth()

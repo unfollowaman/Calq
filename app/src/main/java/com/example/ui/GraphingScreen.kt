@@ -22,6 +22,7 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -49,13 +50,18 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.relocation.BringIntoViewRequester
 import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ShowChart
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.CenterFocusStrong
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material.icons.filled.ZoomIn
@@ -88,6 +94,7 @@ import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -104,7 +111,10 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextOverflow
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -127,6 +137,7 @@ import com.example.ui.theme.CalqSpacing
 import com.example.ui.theme.LocalCalqColors
 import com.example.ui.theme.calqChassisTextFieldColors
 import com.example.ui.theme.rememberReducedMotion
+import com.example.viewmodel.GraphTracePoint
 import com.example.viewmodel.GraphViewport
 import com.example.viewmodel.GraphingViewModel
 import com.example.viewmodel.PlottedFunction
@@ -380,8 +391,12 @@ fun GraphingScreen(
                 functions = uiState.functions,
                 viewport = uiState.viewport,
                 angleUnit = uiState.angleUnit,
+                tracePoint = uiState.tracePoint,
                 onPan = { dx, dy -> viewModel.pan(dx, dy) },
                 onZoomAt = { factor, anchorX, anchorY -> viewModel.zoomAt(factor, anchorX, anchorY) },
+                onTapTrace = { worldX, worldY, unitsPerPx, maxSnapPx ->
+                    viewModel.traceAt(worldX, worldY, unitsPerPx, maxSnapPx)
+                },
                 modifier = Modifier
                     .fillMaxSize()
                     .clipToBounds()
@@ -403,6 +418,62 @@ fun GraphingScreen(
                         title = "No active curves",
                         subtitle = "Enter an expression like sin(x) or x^2 - 2 below to plot on the Cartesian grid."
                     )
+                }
+            }
+
+            uiState.tracePoint?.let { trace ->
+                val traceFormatter = remember { DecimalFormat("#.###") }
+                Surface(
+                    shape = CalqShapes.default,
+                    color = if (colors.isDark) colors.surfaceContainerLow.copy(alpha = 0.95f) else colors.surfaceContainerLowest.copy(alpha = 0.95f),
+                    border = BorderStroke(CalqSpacing.divider, Color(trace.colorArgb)),
+                    modifier = Modifier
+                        .align(Alignment.TopStart)
+                        .padding(10.dp)
+                        .testTag("graph_trace_badge")
+                ) {
+                    Row(
+                        modifier = Modifier.padding(start = 10.dp, end = 2.dp, top = 2.dp, bottom = 2.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(8.dp)
+                                .clip(CircleShape)
+                                .background(Color(trace.colorArgb))
+                        )
+                        Column(
+                            modifier = Modifier.semantics(mergeDescendants = true) {}
+                        ) {
+                            Text(
+                                text = "f(x) = ${trace.expression}",
+                                style = CalqMonoTypography.monoSmall,
+                                color = colors.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Text(
+                                text = "x = ${formatTick(trace.x, traceFormatter)}, y = ${formatTick(trace.y, traceFormatter)}",
+                                style = CalqMonoTypography.monoSmall.copy(fontWeight = FontWeight.SemiBold),
+                                color = colors.onSurface,
+                                maxLines = 1
+                            )
+                        }
+                        IconButton(
+                            onClick = { viewModel.clearTrace() },
+                            modifier = Modifier
+                                .size(CalqSpacing.touchTarget)
+                                .testTag("graph_trace_clear")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Close,
+                                contentDescription = "Clear trace",
+                                tint = colors.onSurfaceVariant,
+                                modifier = Modifier.size(16.dp)
+                            )
+                        }
+                    }
                 }
             }
 
@@ -522,7 +593,7 @@ fun GraphingScreen(
 
             Spacer(modifier = Modifier.height(6.dp))
 
-            // Quick math helper chips (>= 48dp accessible touch targets)
+            // Quick math helper chips (>= 48dp accessible touch targets, cursor-aware)
             val snippets = listOf("x", "^2", "sin(", "cos(", "tan(", "sqrt(", "ln(", "abs(", "pi")
             Row(
                 modifier = Modifier
@@ -538,7 +609,7 @@ fun GraphingScreen(
                             .clickable(role = Role.Button) {
                                 tactile?.playClickSound(SoundKeyType.UTILITY)
                                 tactile?.performHaptic(view, HapticType.KEY_PRESS)
-                                viewModel.appendSnippet(snippet)
+                                viewModel.insertSnippet(snippet)
                             },
                         contentAlignment = Alignment.Center
                     ) {
@@ -560,7 +631,20 @@ fun GraphingScreen(
 
             Spacer(modifier = Modifier.height(6.dp))
 
-            // Equation input row (remains single composable instance and stays above keyboard via BringIntoView)
+            // Equation input row (cursor-synced, supports IME Done, and switches to Save when editing)
+            val isEditing = uiState.editingFunctionId != null
+            var inputComposition by remember { mutableStateOf<TextRange?>(null) }
+            val clampedStart = uiState.inputSelectionStart.coerceIn(0, uiState.inputExpression.length)
+            val clampedEnd = uiState.inputSelectionEnd.coerceIn(clampedStart, uiState.inputExpression.length)
+            val activeComposition = inputComposition?.takeIf {
+                it.start >= 0 && it.end <= uiState.inputExpression.length
+            }
+            val inputFieldValue = TextFieldValue(
+                text = uiState.inputExpression,
+                selection = TextRange(clampedStart, clampedEnd),
+                composition = activeComposition
+            )
+
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -570,8 +654,15 @@ fun GraphingScreen(
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 OutlinedTextField(
-                    value = uiState.inputExpression,
-                    onValueChange = { viewModel.onInputChanged(it) },
+                    value = inputFieldValue,
+                    onValueChange = { next ->
+                        inputComposition = next.composition
+                        viewModel.onInputChanged(
+                            text = next.text,
+                            selectionStart = next.selection.start,
+                            selectionEnd = next.selection.end
+                        )
+                    },
                     prefix = {
                         Text(
                             text = "f(x) = ",
@@ -585,6 +676,32 @@ fun GraphingScreen(
                             style = CalqMonoTypography.monoMedium
                         )
                     },
+                    trailingIcon = if (uiState.inputExpression.isNotEmpty() || isEditing) {
+                        {
+                            IconButton(
+                                onClick = {
+                                    inputComposition = null
+                                    viewModel.cancelEditingOrClearInput()
+                                },
+                                modifier = Modifier
+                                    .size(CalqSpacing.touchTarget)
+                                    .testTag("graph_clear_input_button")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.Close,
+                                    contentDescription = if (isEditing) "Cancel edit" else "Clear expression",
+                                    tint = colors.onSurfaceVariant,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
+                        }
+                    } else {
+                        null
+                    },
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                    keyboardActions = KeyboardActions(
+                        onDone = { viewModel.addFunction() }
+                    ),
                     textStyle = CalqMonoTypography.monoMedium.copy(color = colors.onSurface),
                     singleLine = true,
                     isError = uiState.inputError != null,
@@ -599,8 +716,8 @@ fun GraphingScreen(
                 )
 
                 CalqPrimaryButton(
-                    text = "Add",
-                    icon = Icons.Default.Add,
+                    text = if (isEditing) "Save" else "Add",
+                    icon = if (isEditing) Icons.Default.Check else Icons.Default.Add,
                     onClick = { viewModel.addFunction() },
                     testTag = "graph_add_function_button",
                     modifier = Modifier.height(54.dp)
@@ -663,7 +780,12 @@ fun GraphingScreen(
                     Column(modifier = Modifier.animateItem()) {
                         PlottedFunctionRow(
                             fn = fn,
+                            isEditing = fn.id == uiState.editingFunctionId,
                             reducedMotion = reducedMotion,
+                            onEdit = {
+                                tactile?.performHaptic(view, HapticType.TICK)
+                                viewModel.startEditingFunction(fn.id)
+                            },
                             onToggle = {
                                 tactile?.performHaptic(view, HapticType.TOGGLE)
                                 viewModel.toggleFunctionEnabled(fn.id)
@@ -685,7 +807,9 @@ fun GraphingScreen(
 @Composable
 private fun PlottedFunctionRow(
     fn: PlottedFunction,
+    isEditing: Boolean,
     reducedMotion: Boolean,
+    onEdit: () -> Unit,
     onToggle: () -> Unit,
     onRemove: () -> Unit
 ) {
@@ -698,7 +822,11 @@ private fun PlottedFunctionRow(
         label = "curveBarColor"
     )
     val expressionColor by animateColorAsState(
-        targetValue = if (fn.isEnabled) colors.onSurface else colors.onSurfaceVariant,
+        targetValue = when {
+            isEditing -> colors.primary
+            fn.isEnabled -> colors.onSurface
+            else -> colors.onSurfaceVariant
+        },
         animationSpec = tween(durationMillis = duration),
         label = "curveExpressionColor"
     )
@@ -707,12 +835,20 @@ private fun PlottedFunctionRow(
         animationSpec = tween(durationMillis = duration),
         label = "curveEyeTint"
     )
+    val rowBgColor by animateColorAsState(
+        targetValue = if (isEditing) colors.primaryContainer.copy(alpha = 0.25f) else Color.Transparent,
+        animationSpec = tween(durationMillis = duration),
+        label = "curveRowBg"
+    )
 
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .defaultMinSize(minHeight = 56.dp)
-            .padding(vertical = 4.dp),
+            .background(rowBgColor)
+            .clickable(role = Role.Button, onClick = onEdit)
+            .padding(vertical = 4.dp)
+            .testTag("graph_function_row_${fn.id}"),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Box(
@@ -736,6 +872,16 @@ private fun PlottedFunctionRow(
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.weight(1f)
         )
+        if (isEditing) {
+            Icon(
+                imageVector = Icons.Default.Edit,
+                contentDescription = "Editing expression",
+                tint = colors.primary,
+                modifier = Modifier
+                    .padding(horizontal = 4.dp)
+                    .size(16.dp)
+            )
+        }
         IconButton(
             onClick = onToggle,
             modifier = Modifier.size(CalqSpacing.touchTarget)
@@ -766,8 +912,10 @@ private fun CartesianGraphCanvas(
     functions: List<PlottedFunction>,
     viewport: GraphViewport,
     angleUnit: AngleUnit,
+    tracePoint: GraphTracePoint?,
     onPan: (dxUnits: Double, dyUnits: Double) -> Unit,
     onZoomAt: (factor: Double, anchorWorldX: Double, anchorWorldY: Double) -> Unit,
+    onTapTrace: (worldX: Double, worldY: Double, unitsPerPx: Double, maxSnapPx: Float) -> Unit,
     modifier: Modifier = Modifier
 ) {
     val colors = LocalCalqColors.current
@@ -784,25 +932,42 @@ private fun CartesianGraphCanvas(
     }
 
     Canvas(
-        modifier = modifier.pointerInput(Unit) {
-            detectTransformGestures { centroid, pan, zoom, _ ->
-                val widthPx = size.width.toFloat().coerceAtLeast(1f)
-                val heightPx = size.height.toFloat().coerceAtLeast(1f)
-                val vp = currentViewport
-                val unitsPerPx = vp.xSpan / widthPx.toDouble()
-                if (zoom != 1f && zoom > 0f) {
-                    val ySpan = unitsPerPx * heightPx.toDouble()
-                    val xMin = vp.centerX - vp.xSpan / 2.0
-                    val yMax = vp.centerY + ySpan / 2.0
-                    val anchorWorldX = xMin + centroid.x * unitsPerPx
-                    val anchorWorldY = yMax - centroid.y * unitsPerPx
-                    onZoomAt((1f / zoom).toDouble(), anchorWorldX, anchorWorldY)
-                }
-                if (pan != Offset.Zero) {
-                    onPan(pan.x * unitsPerPx, pan.y * unitsPerPx)
+        modifier = modifier
+            .pointerInput(Unit) {
+                detectTransformGestures { centroid, pan, zoom, _ ->
+                    val widthPx = size.width.toFloat().coerceAtLeast(1f)
+                    val heightPx = size.height.toFloat().coerceAtLeast(1f)
+                    val vp = currentViewport
+                    val unitsPerPx = vp.xSpan / widthPx.toDouble()
+                    if (zoom != 1f && zoom > 0f) {
+                        val ySpan = unitsPerPx * heightPx.toDouble()
+                        val xMin = vp.centerX - vp.xSpan / 2.0
+                        val yMax = vp.centerY + ySpan / 2.0
+                        val anchorWorldX = xMin + centroid.x * unitsPerPx
+                        val anchorWorldY = yMax - centroid.y * unitsPerPx
+                        onZoomAt((1f / zoom).toDouble(), anchorWorldX, anchorWorldY)
+                    }
+                    if (pan != Offset.Zero) {
+                        onPan(pan.x * unitsPerPx, pan.y * unitsPerPx)
+                    }
                 }
             }
-        }
+            .pointerInput(Unit) {
+                detectTapGestures(
+                    onTap = { tapOffset ->
+                        val widthPx = size.width.toFloat().coerceAtLeast(1f)
+                        val heightPx = size.height.toFloat().coerceAtLeast(1f)
+                        val vp = currentViewport
+                        val unitsPerPx = vp.xSpan / widthPx.toDouble()
+                        val ySpan = unitsPerPx * heightPx.toDouble()
+                        val xMin = vp.centerX - vp.xSpan / 2.0
+                        val yMax = vp.centerY + ySpan / 2.0
+                        val worldX = xMin + tapOffset.x * unitsPerPx
+                        val worldY = yMax - tapOffset.y * unitsPerPx
+                        onTapTrace(worldX, worldY, unitsPerPx, 56.dp.toPx())
+                    }
+                )
+            }
     ) {
         val w = size.width
         val h = size.height
@@ -930,6 +1095,40 @@ private fun CartesianGraphCanvas(
                     color = Color(fn.colorArgb),
                     style = Stroke(width = 4.5f, cap = StrokeCap.Round, join = StrokeJoin.Round)
                 )
+            }
+
+            // Trace crosshair + coordinate dot
+            if (tracePoint != null && tracePoint.x in xMin..xMax && tracePoint.y in yMin..yMax) {
+                val sx = toScreenX(tracePoint.x)
+                val sy = toScreenY(tracePoint.y)
+                if (sx.isFinite() && sy.isFinite()) {
+                    val traceColor = Color(tracePoint.colorArgb)
+                    val dashEffect = PathEffect.dashPathEffect(floatArrayOf(10f, 8f), 0f)
+                    drawLine(
+                        color = traceColor.copy(alpha = 0.45f),
+                        start = Offset(sx, 0f),
+                        end = Offset(sx, h),
+                        strokeWidth = 2f,
+                        pathEffect = dashEffect
+                    )
+                    drawLine(
+                        color = traceColor.copy(alpha = 0.45f),
+                        start = Offset(0f, sy),
+                        end = Offset(w, sy),
+                        strokeWidth = 2f,
+                        pathEffect = dashEffect
+                    )
+                    drawCircle(
+                        color = colors.surfaceContainerLowest,
+                        radius = 11f,
+                        center = Offset(sx, sy)
+                    )
+                    drawCircle(
+                        color = traceColor,
+                        radius = 7.5f,
+                        center = Offset(sx, sy)
+                    )
+                }
             }
         }
     }

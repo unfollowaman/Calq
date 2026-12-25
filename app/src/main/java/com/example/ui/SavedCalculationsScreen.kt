@@ -26,6 +26,8 @@ import androidx.compose.material.icons.filled.Bookmark
 import androidx.compose.material.icons.outlined.BookmarkBorder
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.Edit
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -40,10 +42,13 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -235,6 +240,15 @@ fun SavedCalculationsScreen(
                 onValueChange = { editTitleText = it },
                 label = { Text("Calculation title") },
                 singleLine = true,
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                keyboardActions = KeyboardActions(
+                    onDone = {
+                        viewModel.updateTitle(item.id, editTitleText)
+                        tactile?.performHaptic(view, HapticType.CONFIRM)
+                        onShowMessage?.invoke("Title updated")
+                        editingItem = null
+                    }
+                ),
                 shape = CalqShapes.default,
                 colors = calqChassisTextFieldColors(),
                 modifier = Modifier
@@ -250,6 +264,21 @@ fun SavedCalculationsScreen(
             MathEngine.validateForSaving(newExpression, angleUnit)
         }
         val validPayload = liveValidation as? SaveValidationResult.Valid
+        val expressionFocusRequester = remember { FocusRequester() }
+        val submitCreate: () -> Unit = {
+            when (val check = MathEngine.validateForSaving(newExpression, angleUnit)) {
+                is SaveValidationResult.Valid -> {
+                    viewModel.saveCalculation(check.expression, check.canonicalResult, newTitle)
+                    tactile?.performHaptic(view, HapticType.CONFIRM)
+                    onShowMessage?.invoke("Saved calculation")
+                    showCreateDialog = false
+                }
+                is SaveValidationResult.Invalid -> {
+                    tactile?.performHaptic(view, HapticType.REJECT)
+                    createError = check.reason
+                }
+            }
+        }
 
         CalqDialog(
             title = "New saved calculation",
@@ -265,20 +294,7 @@ fun SavedCalculationsScreen(
                 CalqPrimaryButton(
                     text = "Save",
                     enabled = validPayload != null,
-                    onClick = {
-                        when (val check = MathEngine.validateForSaving(newExpression, angleUnit)) {
-                            is SaveValidationResult.Valid -> {
-                                viewModel.saveCalculation(check.expression, check.canonicalResult, newTitle)
-                                tactile?.performHaptic(view, HapticType.CONFIRM)
-                                onShowMessage?.invoke("Saved calculation")
-                                showCreateDialog = false
-                            }
-                            is SaveValidationResult.Invalid -> {
-                                tactile?.performHaptic(view, HapticType.REJECT)
-                                createError = check.reason
-                            }
-                        }
-                    },
+                    onClick = submitCreate,
                     testTag = "confirm_create_saved_button"
                 )
             }
@@ -289,6 +305,10 @@ fun SavedCalculationsScreen(
                 label = { Text("Title (optional)") },
                 placeholder = { Text("e.g., Circle Circumference") },
                 singleLine = true,
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
+                keyboardActions = KeyboardActions(
+                    onNext = { expressionFocusRequester.requestFocus() }
+                ),
                 shape = CalqShapes.default,
                 colors = calqChassisTextFieldColors(),
                 modifier = Modifier
@@ -305,6 +325,10 @@ fun SavedCalculationsScreen(
                 label = { Text("Expression") },
                 placeholder = { Text("e.g. 2*pi*5") },
                 singleLine = true,
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                keyboardActions = KeyboardActions(
+                    onDone = { submitCreate() }
+                ),
                 isError = createError != null,
                 shape = CalqShapes.default,
                 textStyle = CalqMonoTypography.monoMedium.copy(color = colors.onSurface),
@@ -321,6 +345,7 @@ fun SavedCalculationsScreen(
                 },
                 modifier = Modifier
                     .fillMaxWidth()
+                    .focusRequester(expressionFocusRequester)
                     .testTag("new_saved_expression_input")
             )
         }
