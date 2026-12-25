@@ -1,5 +1,7 @@
 package com.example.ui.theme
 
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.LocalOverscrollConfiguration
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.MaterialTheme
@@ -322,8 +324,10 @@ fun CalqTheme(
         buildCalqMaterialColorScheme(calqColors)
     }
 
+    @OptIn(ExperimentalFoundationApi::class)
     CompositionLocalProvider(
-        LocalCalqColors provides calqColors
+        LocalCalqColors provides calqColors,
+        LocalOverscrollConfiguration provides null
     ) {
         MaterialTheme(
             colorScheme = colorScheme,

@@ -22,6 +22,7 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.horizontalScroll
@@ -130,6 +131,7 @@ import com.example.math.GraphEvaluator
 import com.example.ui.components.CalqEmptyState
 import com.example.ui.components.CalqPrimaryButton
 import com.example.ui.components.CalqSectionTopBar
+import com.example.ui.components.elasticOverscroll
 import com.example.ui.theme.CalqMonoTypography
 import com.example.ui.theme.CalqMotion
 import com.example.ui.theme.CalqShapes
@@ -375,6 +377,7 @@ fun GraphingScreen(
             Column(
                 modifier = Modifier
                     .fillMaxSize()
+                    .elasticOverscroll(Orientation.Vertical, enabled = isTightHeight)
                     .verticalScroll(outerScrollState, enabled = isTightHeight)
                     .testTag("graph_body_scroll_container")
             ) {
@@ -598,6 +601,7 @@ fun GraphingScreen(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .elasticOverscroll(Orientation.Horizontal, maxStretch = 40.dp)
                     .horizontalScroll(rememberScrollState()),
                 horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
@@ -773,6 +777,7 @@ fun GraphingScreen(
                         if (isTightHeight) Modifier.heightIn(max = 220.dp)
                         else Modifier.weight(1f)
                     )
+                    .elasticOverscroll(Orientation.Vertical, enabled = !isTightHeight)
                     .testTag("graph_function_list"),
                 contentPadding = PaddingValues(bottom = 8.dp)
             ) {

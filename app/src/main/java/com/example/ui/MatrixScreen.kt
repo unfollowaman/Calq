@@ -17,6 +17,7 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -109,6 +110,7 @@ import com.example.math.NumberFormatter
 import com.example.ui.components.CalqChip
 import com.example.ui.components.CalqPrimaryButton
 import com.example.ui.components.CalqSectionTopBar
+import com.example.ui.components.elasticOverscroll
 import com.example.ui.theme.CalqMonoTypography
 import com.example.ui.theme.CalqMotion
 import com.example.ui.theme.CalqShapes
@@ -332,6 +334,7 @@ fun MatrixScreen(
                 .widthIn(max = 600.dp)
                 .align(Alignment.CenterHorizontally)
                 .onSizeChanged { viewportHeightPx = it.height }
+                .elasticOverscroll(Orientation.Vertical)
                 .verticalScroll(scrollState)
                 .padding(horizontal = CalqSpacing.pageMargin)
                 .testTag("matrix_scroll_list"),

@@ -12,6 +12,7 @@ import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -55,6 +56,7 @@ import com.example.formula.examples.ExampleDifficulty
 import com.example.formula.examples.FormulaWorkedExample
 import com.example.formula.examples.WorkedExampleStep
 import com.example.ui.components.CalqChip
+import com.example.ui.components.elasticOverscroll
 import com.example.ui.theme.CalqMonoTypography
 import com.example.ui.theme.CalqMotion
 import com.example.ui.theme.CalqShapes
@@ -187,6 +189,7 @@ fun WorkedExamplesSection(
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
+                                    .elasticOverscroll(Orientation.Horizontal, maxStretch = 36.dp)
                                     .horizontalScroll(rememberScrollState())
                                     .testTag("worked_examples_switcher"),
                                 horizontalArrangement = Arrangement.spacedBy(8.dp)

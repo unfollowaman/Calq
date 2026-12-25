@@ -11,6 +11,7 @@ import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -76,6 +77,7 @@ import com.example.ui.components.CalqHamburgerCloseIcon
 import com.example.ui.components.CalqLogo
 import com.example.ui.components.CalqLogoSizes
 import com.example.ui.components.LocalIsDrawerOpen
+import com.example.ui.components.elasticOverscroll
 import com.example.ui.theme.CalqMonoTypography
 import com.example.ui.theme.CalqMotion
 import com.example.ui.theme.CalqShapes
@@ -521,6 +523,7 @@ private fun CalqNavigationDrawerSheet(
             Column(
                 modifier = Modifier
                     .weight(1f)
+                    .elasticOverscroll(Orientation.Vertical)
                     .verticalScroll(rememberScrollState())
             ) {
                 DrawerDestination.entries.forEachIndexed { index, destination ->

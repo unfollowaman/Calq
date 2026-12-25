@@ -1,6 +1,7 @@
 package com.example.ui.formula
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -46,6 +47,7 @@ import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import com.example.ui.components.elasticOverscroll
 import com.example.data.AngleUnit
 import com.example.data.FormulaEntry
 import com.example.data.FormulaInputSchema
@@ -189,6 +191,7 @@ fun FormulaCalculatorPanel(
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
+                            .elasticOverscroll(Orientation.Horizontal, maxStretch = 36.dp)
                             .horizontalScroll(rememberScrollState()),
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {

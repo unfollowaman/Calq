@@ -22,6 +22,7 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -119,6 +120,7 @@ import com.example.ui.components.CalqScientificKey
 import com.example.ui.components.CalqScientificModeIcon
 import com.example.ui.components.LocalIsDrawerOpen
 import com.example.ui.components.calqDottedSurface
+import com.example.ui.components.elasticOverscroll
 import com.example.ui.theme.CalqMonoTypography
 import com.example.ui.theme.CalqMotion
 import com.example.ui.theme.CalqShapes
@@ -1010,6 +1012,11 @@ private fun StitchCalculatorDisplay(
                         Box(
                             modifier = Modifier
                                 .fillMaxWidth()
+                                .elasticOverscroll(
+                                    orientation = Orientation.Horizontal,
+                                    enabled = exprScrollState.maxValue > 0,
+                                    maxStretch = 28.dp
+                                )
                                 .horizontalScroll(exprScrollState),
                             contentAlignment = Alignment.CenterEnd
                         ) {
@@ -1036,6 +1043,11 @@ private fun StitchCalculatorDisplay(
                             Box(
                                 modifier = Modifier
                                     .fillMaxWidth()
+                                    .elasticOverscroll(
+                                        orientation = Orientation.Horizontal,
+                                        enabled = resultScrollState.maxValue > 0,
+                                        maxStretch = 28.dp
+                                    )
                                     .horizontalScroll(resultScrollState),
                                 contentAlignment = Alignment.CenterEnd
                             ) {
@@ -1108,6 +1120,11 @@ private fun StitchCalculatorDisplay(
                         Box(
                             modifier = Modifier
                                 .weight(1f)
+                                .elasticOverscroll(
+                                    orientation = Orientation.Horizontal,
+                                    enabled = exprScrollState.maxValue > 0,
+                                    maxStretch = 28.dp
+                                )
                                 .horizontalScroll(exprScrollState),
                             contentAlignment = Alignment.CenterEnd
                         ) {
@@ -1154,6 +1171,11 @@ private fun StitchCalculatorDisplay(
                             Box(
                                 modifier = Modifier
                                     .weight(1f)
+                                    .elasticOverscroll(
+                                        orientation = Orientation.Horizontal,
+                                        enabled = resultScrollState.maxValue > 0,
+                                        maxStretch = 28.dp
+                                    )
                                     .horizontalScroll(resultScrollState),
                                 contentAlignment = Alignment.CenterEnd
                             ) {

@@ -18,6 +18,7 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -95,6 +96,7 @@ import com.example.formula.FormulaSolverRegistry
 import com.example.ui.components.CalqChip
 import com.example.ui.components.CalqEmptyState
 import com.example.ui.components.CalqSectionTopBar
+import com.example.ui.components.elasticOverscroll
 import com.example.ui.formula.FormulaCalculatorPanel
 import com.example.ui.formula.ReferenceOnlyFormulaBanner
 import com.example.ui.theme.CalqMonoTypography
@@ -368,6 +370,7 @@ private fun FormulaListContent(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
+                .elasticOverscroll(Orientation.Horizontal, maxStretch = 40.dp)
                 .horizontalScroll(rememberScrollState())
                 .padding(horizontal = CalqSpacing.pageMargin),
             horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -476,6 +479,7 @@ private fun FormulaListContent(
                     .weight(1f)
                     .widthIn(max = 600.dp)
                     .align(Alignment.CenterHorizontally)
+                    .elasticOverscroll(Orientation.Vertical)
                     .testTag("formula_list"),
                 contentPadding = PaddingValues(bottom = 24.dp)
             ) {
@@ -707,6 +711,7 @@ private fun FormulaDetailContent(
                 .weight(1f)
                 .widthIn(max = 600.dp)
                 .align(Alignment.CenterHorizontally)
+                .elasticOverscroll(Orientation.Vertical)
                 .testTag("formula_detail_list"),
             contentPadding = PaddingValues(CalqSpacing.pageMargin),
             verticalArrangement = Arrangement.spacedBy(16.dp)

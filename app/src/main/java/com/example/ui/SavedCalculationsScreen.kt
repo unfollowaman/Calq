@@ -3,6 +3,7 @@ package com.example.ui
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -65,6 +66,7 @@ import com.example.ui.components.CalqEmptyState
 import com.example.ui.components.CalqOutlinedButton
 import com.example.ui.components.CalqPrimaryButton
 import com.example.ui.components.CalqSectionTopBar
+import com.example.ui.components.elasticOverscroll
 import com.example.ui.theme.CalqMonoTypography
 import com.example.ui.theme.CalqShapes
 import com.example.ui.theme.CalqSpacing
@@ -173,6 +175,7 @@ fun SavedCalculationsScreen(
                     .weight(1f)
                     .widthIn(max = 600.dp)
                     .align(Alignment.CenterHorizontally)
+                    .elasticOverscroll(Orientation.Vertical)
                     .testTag("saved_calculations_list"),
                 contentPadding = PaddingValues(bottom = 24.dp)
             ) {

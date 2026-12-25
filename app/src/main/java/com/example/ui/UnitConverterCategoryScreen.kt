@@ -8,6 +8,7 @@ import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
@@ -54,6 +55,7 @@ import com.example.audio.HapticType
 import com.example.audio.LocalTactileFeedback
 import com.example.math.ConversionCategory
 import com.example.ui.components.CalqSectionTopBar
+import com.example.ui.components.elasticOverscroll
 import com.example.ui.theme.CalqMotion
 import com.example.ui.theme.CalqShapes
 import com.example.ui.theme.CalqSpacing
@@ -110,6 +112,7 @@ fun UnitConverterCategoryScreen(
             modifier = Modifier
                 .fillMaxWidth()
                 .weight(1f)
+                .elasticOverscroll(Orientation.Vertical)
                 .verticalScroll(rememberScrollState()),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {

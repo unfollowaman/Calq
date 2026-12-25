@@ -22,6 +22,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusable
+import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -103,6 +104,7 @@ import com.example.math.NumberFormatter
 import com.example.math.UnitConverterEngine
 import com.example.ui.components.CalqSectionTopBar
 import com.example.ui.components.UnitConverterKeypad
+import com.example.ui.components.elasticOverscroll
 import com.example.ui.components.deleteConverterCharBefore
 import com.example.ui.components.insertConverterDecimalAt
 import com.example.ui.components.insertConverterDigitAt
@@ -281,6 +283,7 @@ fun UnitConverterScreen(
                         modifier = Modifier
                             .weight(0.54f)
                             .fillMaxHeight()
+                            .elasticOverscroll(Orientation.Vertical)
                             .verticalScroll(rememberScrollState()),
                         verticalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterVertically)
                     ) {
@@ -351,6 +354,7 @@ fun UnitConverterScreen(
                         modifier = Modifier
                             .fillMaxWidth()
                             .weight(1f)
+                            .elasticOverscroll(Orientation.Vertical)
                             .verticalScroll(rememberScrollState())
                             .padding(top = sectionPadV, bottom = if (isCompactHeight) 8.dp else 12.dp),
                         verticalArrangement = Arrangement.spacedBy(if (isCompactHeight) 6.dp else 10.dp)
@@ -774,6 +778,11 @@ private fun ConverterNoImeInputBox(
         Row(
             modifier = Modifier
                 .weight(1f)
+                .elasticOverscroll(
+                    orientation = Orientation.Horizontal,
+                    enabled = scrollState.maxValue > 0,
+                    maxStretch = 28.dp
+                )
                 .horizontalScroll(scrollState),
             verticalAlignment = Alignment.CenterVertically
         ) {

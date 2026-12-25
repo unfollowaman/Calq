@@ -7,6 +7,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -60,6 +61,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import com.example.ui.components.elasticOverscroll
 import com.example.formula.share.FormulaCardVariant
 import com.example.formula.share.FormulaImageExporter
 import com.example.formula.share.FormulaShareCardData
@@ -245,6 +247,7 @@ fun FormulaSharePreviewDialog(
                         .fillMaxWidth()
                         .weight(1f, fill = false)
                         .heightIn(max = 520.dp)
+                        .elasticOverscroll(Orientation.Vertical)
                         .verticalScroll(rememberScrollState())
                         .padding(16.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
