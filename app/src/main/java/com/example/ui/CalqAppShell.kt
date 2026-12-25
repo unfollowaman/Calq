@@ -309,7 +309,8 @@ fun CalqAppShell(
                                 savedCalculationsViewModel.saveCalculation(expr, res, title)
                                 soundManager.performHaptic(view, HapticType.CONFIRM)
                                 showStatusSnackbar("Saved calculation")
-                            }
+                            },
+                            onOpenHistory = { navigateToTopLevel(CalqRoutes.HISTORY) }
                         )
                     }
 
@@ -353,7 +354,8 @@ fun CalqAppShell(
                                 soundManager.performHaptic(view, HapticType.CONFIRM)
                                 showStatusSnackbar("Saved calculation")
                             },
-                            onDeleteHistoryItem = onDeleteHistoryWithUndo
+                            onDeleteHistoryItem = onDeleteHistoryWithUndo,
+                            onShowMessage = showStatusSnackbar
                         )
                     }
 

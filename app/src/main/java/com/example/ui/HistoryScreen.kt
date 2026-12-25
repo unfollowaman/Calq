@@ -22,10 +22,14 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Clear
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.outlined.BookmarkAdd
+import androidx.compose.material.icons.outlined.Check
+import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.History
+import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -34,15 +38,20 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.text.font.FontWeight
@@ -110,6 +119,18 @@ private fun isSameDay(a: Calendar, b: Calendar): Boolean {
         a.get(Calendar.DAY_OF_YEAR) == b.get(Calendar.DAY_OF_YEAR)
 }
 
+fun filterHistoryEntries(
+    entries: List<CalculationEntity>,
+    query: String
+): List<CalculationEntity> {
+    val trimmed = query.trim()
+    if (trimmed.isEmpty()) return entries
+    return entries.filter { entry ->
+        entry.expression.contains(trimmed, ignoreCase = true) ||
+            entry.result.contains(trimmed, ignoreCase = true)
+    }
+}
+
 @Composable
 fun HistoryScreen(
     calculatorViewModel: CalculatorViewModel,
@@ -118,16 +139,23 @@ fun HistoryScreen(
     onRecallCalculation: (CalculationEntity) -> Unit,
     onSaveCalculation: (expression: String, result: String, title: String) -> Unit,
     onDeleteHistoryItem: ((CalculationEntity) -> Unit)? = null,
+    onShowMessage: ((String) -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     val uiState by calculatorViewModel.uiState.collectAsStateWithLifecycle()
     val colors = LocalCalqColors.current
     val tactile = LocalTactileFeedback.current
     val view = LocalView.current
+    val clipboard = LocalClipboardManager.current
+    val focusManager = LocalFocusManager.current
     val timeFormatter = remember { SimpleDateFormat("HH:mm", Locale.getDefault()) }
 
-    val dateGroups = remember(uiState.persistedHistory) {
-        groupHistoryByDate(uiState.persistedHistory)
+    var searchQuery by rememberSaveable { mutableStateOf("") }
+    val filteredHistory = remember(uiState.persistedHistory, searchQuery) {
+        filterHistoryEntries(uiState.persistedHistory, searchQuery)
+    }
+    val dateGroups = remember(filteredHistory) {
+        groupHistoryByDate(filteredHistory)
     }
 
     var showClearConfirm by remember { mutableStateOf(false) }
@@ -166,7 +194,59 @@ fun HistoryScreen(
             }
         )
 
-        if (dateGroups.isEmpty()) {
+        if (uiState.persistedHistory.isNotEmpty() || searchQuery.isNotBlank()) {
+            OutlinedTextField(
+                value = searchQuery,
+                onValueChange = { searchQuery = it },
+                placeholder = {
+                    Text(
+                        text = "Search expressions or results...",
+                        style = MaterialTheme.typography.bodyMedium,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                },
+                leadingIcon = {
+                    Icon(
+                        imageVector = Icons.Outlined.Search,
+                        contentDescription = "Search history",
+                        tint = colors.onSurfaceVariant
+                    )
+                },
+                trailingIcon = {
+                    if (searchQuery.isNotEmpty()) {
+                        IconButton(
+                            onClick = { searchQuery = "" },
+                            modifier = Modifier
+                                .size(CalqSpacing.touchTarget)
+                                .testTag("history_search_clear_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Clear,
+                                contentDescription = "Clear history search",
+                                tint = colors.onSurfaceVariant
+                            )
+                        }
+                    }
+                },
+                singleLine = true,
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                keyboardActions = KeyboardActions(onSearch = { focusManager.clearFocus() }),
+                shape = CalqShapes.md,
+                colors = calqChassisTextFieldColors(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .widthIn(max = 600.dp)
+                    .align(Alignment.CenterHorizontally)
+                    .padding(horizontal = CalqSpacing.pageMargin, vertical = 10.dp)
+                    .testTag("history_search_input")
+            )
+            HorizontalDivider(thickness = CalqSpacing.divider, color = colors.gridBorder)
+        } else {
+            HorizontalDivider(thickness = CalqSpacing.divider, color = colors.gridBorder)
+        }
+
+        if (uiState.persistedHistory.isEmpty()) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -178,6 +258,28 @@ fun HistoryScreen(
                     icon = Icons.Outlined.History,
                     title = "No calculation history",
                     subtitle = "Completed calculations appear here automatically and stay saved across restarts."
+                )
+            }
+        } else if (dateGroups.isEmpty()) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f),
+                verticalArrangement = Arrangement.Center,
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                CalqEmptyState(
+                    icon = Icons.Outlined.Search,
+                    title = "No matching history",
+                    subtitle = "No history entries match \"$searchQuery\".",
+                    action = {
+                        CalqOutlinedButton(
+                            text = "Clear search",
+                            onClick = { searchQuery = "" },
+                            borderColor = colors.outlineVariant,
+                            testTag = "history_empty_clear_search_button"
+                        )
+                    }
                 )
             }
         } else {
@@ -231,6 +333,11 @@ fun HistoryScreen(
                                         tactile?.performHaptic(view, HapticType.TICK)
                                         onRecallCalculation(item)
                                     }
+                                },
+                                onCopy = { formatted ->
+                                    clipboard.setText(AnnotatedString(formatted))
+                                    tactile?.performHaptic(view, HapticType.CONFIRM)
+                                    onShowMessage?.invoke("Copied $formatted")
                                 },
                                 onSave = {
                                     itemToBookmark = item
@@ -357,12 +464,21 @@ private fun HistoryRedesignedRow(
     numberFormat: NumberFormatStyle,
     timeText: String,
     onRecall: () -> Unit,
+    onCopy: (String) -> Unit,
     onSave: () -> Unit,
     onDelete: () -> Unit
 ) {
     val colors = LocalCalqColors.current
     val formattedResult = remember(item.result, numberFormat) {
         NumberFormatter.formatRawString(item.result, numberFormat)
+    }
+    var copied by remember(item.id) { mutableStateOf(false) }
+
+    LaunchedEffect(copied) {
+        if (copied) {
+            kotlinx.coroutines.delay(1400L)
+            copied = false
+        }
     }
 
     Column(
@@ -394,6 +510,26 @@ private fun HistoryRedesignedRow(
                     color = colors.onSurfaceVariant,
                     maxLines = 3,
                     overflow = TextOverflow.Ellipsis
+                )
+            }
+
+            IconButton(
+                onClick = {
+                    if (formattedResult.isNotBlank()) {
+                        onCopy(formattedResult)
+                        copied = true
+                    }
+                },
+                enabled = formattedResult.isNotBlank(),
+                modifier = Modifier
+                    .size(CalqSpacing.touchTarget)
+                    .testTag("copy_history_item_${item.id}")
+            ) {
+                Icon(
+                    imageVector = if (copied) Icons.Outlined.Check else Icons.Outlined.ContentCopy,
+                    contentDescription = if (copied) "Result copied" else "Copy result",
+                    tint = if (copied) colors.primary else colors.onSurfaceVariant,
+                    modifier = Modifier.size(19.dp)
                 )
             }
 

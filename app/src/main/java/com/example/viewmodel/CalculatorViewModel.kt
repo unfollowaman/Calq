@@ -44,6 +44,7 @@ data class CalculatorUiState(
     val errorEventId: Long = 0L,
     val clearEventId: Long = 0L,
     val lastClearHadContent: Boolean = false,
+    val cursorIndex: Int = 0,
     val persistedHistory: List<CalculationEntity> = emptyList()
 ) {
     /** Presentation-only formatted display text; internal state always stays raw/unformatted. */
@@ -182,25 +183,58 @@ class CalculatorViewModel(
         }
     }
 
+    fun setCursorIndex(index: Int) {
+        _uiState.update { state ->
+            if (state.hasError || state.expression.isEmpty()) {
+                return@update state.copy(cursorIndex = 0)
+            }
+            val clamped = index.coerceIn(0, state.expression.length)
+            if (state.isNewCalculation) {
+                val live = computeLiveEvaluation(state.expression, state.angleUnit)
+                state.copy(
+                    cursorIndex = clamped,
+                    isNewCalculation = false,
+                    displayValue = getCurrentNumberSegment(state.expression.substring(0, clamped)),
+                    liveResultPreview = live.preview,
+                    livePreviewError = live.error,
+                    livePreviewErrorDetail = live.errorDetail
+                )
+            } else if (state.cursorIndex == clamped) {
+                state
+            } else {
+                state.copy(cursorIndex = clamped)
+            }
+        }
+    }
+
     fun onDigit(digit: String) {
         _uiState.update { state ->
-            val newIsNewCalc: Boolean
+            val newIsNewCalc = false
             val newExpr: String
+            val newCursor: Int
             val newDisplay: String
 
             if (state.hasError || state.isNewCalculation) {
                 newExpr = digit
+                newCursor = digit.length
                 newDisplay = digit
-                newIsNewCalc = false
+            } else if (state.expression == "0") {
+                newExpr = digit
+                newCursor = digit.length
+                newDisplay = digit
             } else {
-                newExpr = if (state.expression == "0") digit else state.expression + digit
-                newDisplay = getCurrentNumberSegment(newExpr)
-                newIsNewCalc = false
+                val cursor = state.cursorIndex.coerceIn(0, state.expression.length)
+                val before = state.expression.substring(0, cursor)
+                val after = state.expression.substring(cursor)
+                newExpr = before + digit + after
+                newCursor = cursor + digit.length
+                newDisplay = getCurrentNumberSegment(newExpr.substring(0, newCursor))
             }
 
             val live = computeLiveEvaluation(newExpr, state.angleUnit)
             state.copy(
                 expression = newExpr,
+                cursorIndex = newCursor,
                 displayValue = newDisplay,
                 liveResultPreview = live.preview,
                 livePreviewError = live.error,
@@ -218,6 +252,7 @@ class CalculatorViewModel(
                 val newExpr = "0."
                 state.copy(
                     expression = newExpr,
+                    cursorIndex = newExpr.length,
                     displayValue = newExpr,
                     liveResultPreview = null,
                     livePreviewError = null,
@@ -227,22 +262,28 @@ class CalculatorViewModel(
                     errorMessage = null
                 )
             } else {
-                val currentSegment = getCurrentNumberSegment(state.expression)
+                val cursor = state.cursorIndex.coerceIn(0, state.expression.length)
+                val currentSegment = getNumberSegmentAroundCursor(state.expression, cursor)
                 if (!currentSegment.contains(".")) {
-                    val newExpr = if (
-                        state.expression.isEmpty() ||
-                        state.expression.endsWith(" ") ||
-                        state.expression.endsWith("(") ||
-                        isLastCharOperator(state.expression)
+                    val before = state.expression.substring(0, cursor)
+                    val after = state.expression.substring(cursor)
+                    val toInsert = if (
+                        before.isEmpty() ||
+                        before.endsWith(" ") ||
+                        before.endsWith("(") ||
+                        isLastCharOperator(before)
                     ) {
-                        state.expression + "0."
+                        "0."
                     } else {
-                        state.expression + "."
+                        "."
                     }
-                    val newDisplay = getCurrentNumberSegment(newExpr)
+                    val newExpr = before + toInsert + after
+                    val newCursor = cursor + toInsert.length
+                    val newDisplay = getCurrentNumberSegment(newExpr.substring(0, newCursor))
                     val live = computeLiveEvaluation(newExpr, state.angleUnit)
                     state.copy(
                         expression = newExpr,
+                        cursorIndex = newCursor,
                         displayValue = newDisplay,
                         liveResultPreview = live.preview,
                         livePreviewError = live.error,
@@ -267,28 +308,54 @@ class CalculatorViewModel(
         _uiState.update { state ->
             if (state.hasError) return@update state
 
-            val expr = if (state.isNewCalculation || state.expression.isEmpty()) {
-                state.displayValue
-            } else {
-                state.expression
-            }
+            val isFresh = state.isNewCalculation || state.expression.isEmpty()
+            val expr = if (isFresh) state.displayValue else state.expression
+            val cursor = if (isFresh) expr.length else state.cursorIndex.coerceIn(0, expr.length)
 
-            val newExpr = if (
-                expr.isNotEmpty() &&
-                (expr.endsWith(" + ") || expr.endsWith(" - ") || expr.endsWith(" × ") || expr.endsWith(" ÷ ") || expr.endsWith("^"))
-            ) {
-                if (expr.endsWith("^")) {
-                    expr.dropLast(1) + " $opSymbol "
+            val (newExpr, newCursor) = if (cursor == expr.length) {
+                val updated = if (
+                    expr.isNotEmpty() &&
+                    (expr.endsWith(" + ") || expr.endsWith(" - ") || expr.endsWith(" × ") || expr.endsWith(" ÷ ") || expr.endsWith("^"))
+                ) {
+                    if (expr.endsWith("^")) {
+                        expr.dropLast(1) + " $opSymbol "
+                    } else {
+                        expr.dropLast(3) + " $opSymbol "
+                    }
                 } else {
-                    expr.dropLast(3) + " $opSymbol "
+                    "$expr $opSymbol "
                 }
+                updated to updated.length
             } else {
-                "$expr $opSymbol "
+                val before = expr.substring(0, cursor)
+                val after = expr.substring(cursor)
+                val replacedOp = SPACED_OPERATORS.firstOrNull { before.endsWith(it) }
+                when {
+                    replacedOp != null -> {
+                        val nextBefore = before.dropLast(replacedOp.length) + " $opSymbol "
+                        (nextBefore + after) to nextBefore.length
+                    }
+                    before.endsWith("^") -> {
+                        val nextBefore = before.dropLast(1) + " $opSymbol "
+                        (nextBefore + after) to nextBefore.length
+                    }
+                    opSymbol == "^" -> {
+                        val nextBefore = "$before^"
+                        (nextBefore + after) to nextBefore.length
+                    }
+                    else -> {
+                        val leadingSpace = if (before.isEmpty() || before.endsWith(" ") || before.endsWith("(")) "" else " "
+                        val trailingSpace = if (after.isEmpty() || after.startsWith(" ")) "" else " "
+                        val inserted = "$leadingSpace$opSymbol$trailingSpace"
+                        (before + inserted + after) to (before.length + inserted.length)
+                    }
+                }
             }
 
             val live = computeLiveEvaluation(newExpr, state.angleUnit)
             state.copy(
                 expression = newExpr,
+                cursorIndex = newCursor,
                 liveResultPreview = live.preview,
                 livePreviewError = live.error,
                 livePreviewErrorDetail = live.errorDetail,
@@ -302,10 +369,18 @@ class CalculatorViewModel(
     fun onPercentage() {
         _uiState.update { state ->
             if (state.hasError || state.expression.isEmpty()) return@update state
-            val newExpr = state.expression + "%"
+            val cursor = if (state.isNewCalculation) {
+                state.expression.length
+            } else {
+                state.cursorIndex.coerceIn(0, state.expression.length)
+            }
+            val newExpr = state.expression.substring(0, cursor) + "%" + state.expression.substring(cursor)
+            val newCursor = cursor + 1
             val live = computeLiveEvaluation(newExpr, state.angleUnit)
             state.copy(
                 expression = newExpr,
+                cursorIndex = newCursor,
+                isNewCalculation = false,
                 liveResultPreview = live.preview,
                 livePreviewError = live.error,
                 livePreviewErrorDetail = live.errorDetail,
@@ -326,17 +401,33 @@ class CalculatorViewModel(
                 state.copy(
                     displayValue = toggled,
                     expression = toggled,
+                    cursorIndex = toggled.length,
                     liveResultPreview = live.preview,
                     livePreviewError = live.error,
                     livePreviewErrorDetail = live.errorDetail,
                     isNewCalculation = false
                 )
             } else {
-                val newExpr = toggleLastOperandSign(expr)
+                val cursor = state.cursorIndex.coerceIn(0, expr.length)
+                val (newExpr, newCursor) = if (cursor == expr.length) {
+                    val toggled = toggleLastOperandSign(expr)
+                    toggled to toggled.length
+                } else {
+                    var targetEnd = cursor
+                    while (targetEnd < expr.length && (expr[targetEnd].isDigit() || expr[targetEnd] == '.')) {
+                        targetEnd++
+                    }
+                    val beforeTarget = expr.substring(0, targetEnd)
+                    val afterTarget = expr.substring(targetEnd)
+                    val toggledBefore = toggleLastOperandSign(beforeTarget)
+                    val delta = toggledBefore.length - beforeTarget.length
+                    (toggledBefore + afterTarget) to (cursor + delta).coerceIn(0, toggledBefore.length + afterTarget.length)
+                }
                 val live = computeLiveEvaluation(newExpr, state.angleUnit)
                 state.copy(
                     expression = newExpr,
-                    displayValue = getCurrentNumberSegment(newExpr),
+                    cursorIndex = newCursor,
+                    displayValue = getCurrentNumberSegment(newExpr.substring(0, newCursor)),
                     liveResultPreview = live.preview,
                     livePreviewError = live.error,
                     livePreviewErrorDetail = live.errorDetail
@@ -416,14 +507,16 @@ class CalculatorViewModel(
     fun onParenthesis(open: Boolean) {
         _uiState.update { state ->
             val paren = if (open) "(" else ")"
-            val newExpr = if (state.isNewCalculation || state.hasError) {
-                paren
+            val (newExpr, newCursor) = if (state.isNewCalculation || state.hasError) {
+                paren to paren.length
             } else {
-                state.expression + paren
+                val cursor = state.cursorIndex.coerceIn(0, state.expression.length)
+                (state.expression.substring(0, cursor) + paren + state.expression.substring(cursor)) to (cursor + paren.length)
             }
             val live = computeLiveEvaluation(newExpr, state.angleUnit)
             state.copy(
                 expression = newExpr,
+                cursorIndex = newCursor,
                 displayValue = if (open) paren else (live.preview ?: state.displayValue),
                 liveResultPreview = live.preview,
                 livePreviewError = live.error,
@@ -461,16 +554,27 @@ class CalculatorViewModel(
 
             val isPostfixOp = resolvedFn == "sqr" || resolvedFn == "pow" || resolvedFn == "fact" || resolvedFn == "reciprocal"
 
-            val newExpr = when {
-                state.hasError -> if (isPostfixOp) "0$toAppend" else toAppend
-                state.isNewCalculation -> if (isPostfixOp) state.displayValue + toAppend else toAppend
-                else -> state.expression + toAppend
+            val (newExpr, newCursor) = when {
+                state.hasError -> {
+                    val v = if (isPostfixOp) "0$toAppend" else toAppend
+                    v to v.length
+                }
+                state.isNewCalculation -> {
+                    val v = if (isPostfixOp) state.displayValue + toAppend else toAppend
+                    v to v.length
+                }
+                else -> {
+                    val cursor = state.cursorIndex.coerceIn(0, state.expression.length)
+                    val v = state.expression.substring(0, cursor) + toAppend + state.expression.substring(cursor)
+                    v to (cursor + toAppend.length)
+                }
             }
 
             val live = computeLiveEvaluation(newExpr, state.angleUnit)
             state.copy(
                 expression = newExpr,
-                displayValue = getCurrentNumberSegment(newExpr),
+                cursorIndex = newCursor,
+                displayValue = getCurrentNumberSegment(newExpr.substring(0, newCursor)),
                 liveResultPreview = live.preview,
                 livePreviewError = live.error,
                 livePreviewErrorDetail = live.errorDetail,
@@ -483,14 +587,17 @@ class CalculatorViewModel(
 
     fun onConstant(constant: String) {
         _uiState.update { state ->
-            val newExpr = if (state.isNewCalculation || state.hasError) {
-                constant
+            val (newExpr, newCursor) = if (state.isNewCalculation || state.hasError) {
+                constant to constant.length
             } else {
-                state.expression + constant
+                val cursor = state.cursorIndex.coerceIn(0, state.expression.length)
+                val v = state.expression.substring(0, cursor) + constant + state.expression.substring(cursor)
+                v to (cursor + constant.length)
             }
             val live = computeLiveEvaluation(newExpr, state.angleUnit)
             state.copy(
                 expression = newExpr,
+                cursorIndex = newCursor,
                 displayValue = constant,
                 liveResultPreview = live.preview,
                 livePreviewError = live.error,
@@ -524,6 +631,7 @@ class CalculatorViewModel(
                 pendingSave = exprToEval to result.formatted
                 state.copy(
                     expression = exprToEval,
+                    cursorIndex = exprToEval.length,
                     displayValue = result.formatted,
                     liveResultPreview = null,
                     livePreviewError = null,
@@ -553,6 +661,7 @@ class CalculatorViewModel(
             state.copy(
                 displayValue = "0",
                 expression = "",
+                cursorIndex = 0,
                 liveResultPreview = null,
                 livePreviewError = null,
                 livePreviewErrorDetail = null,
@@ -571,6 +680,7 @@ class CalculatorViewModel(
                 return@update state.copy(
                     displayValue = "0",
                     expression = "",
+                    cursorIndex = 0,
                     liveResultPreview = null,
                     livePreviewError = null,
                     livePreviewErrorDetail = null,
@@ -580,21 +690,32 @@ class CalculatorViewModel(
                 )
             }
 
-            var expr = state.expression
-            if (expr.isNotEmpty()) {
-                val multiCharSuffix = MULTI_CHAR_BACKSPACE_TOKENS.firstOrNull { expr.endsWith(it) }
-                expr = when {
-                    multiCharSuffix != null -> expr.dropLast(multiCharSuffix.length)
-                    expr.endsWith(" ") && expr.length >= 3 -> expr.dropLast(3)
-                    else -> expr.dropLast(1)
-                }
-            }
+            val cursor = state.cursorIndex.coerceIn(0, state.expression.length)
+            if (cursor == 0) return@update state
 
-            val newDisplay = if (expr.isEmpty()) "0" else getCurrentNumberSegment(expr)
+            val before = state.expression.substring(0, cursor)
+            val after = state.expression.substring(cursor)
+            val multiCharSuffix = MULTI_CHAR_BACKSPACE_TOKENS.firstOrNull { before.endsWith(it) }
+            val spacedOp = SPACED_OPERATORS.firstOrNull { before.endsWith(it) }
+            val newBefore = when {
+                multiCharSuffix != null -> before.dropLast(multiCharSuffix.length)
+                spacedOp != null -> before.dropLast(spacedOp.length)
+                else -> before.dropLast(1)
+            }
+            val cleanedAfter = if (newBefore.endsWith(" ") && after.startsWith(" ")) {
+                after.drop(1)
+            } else {
+                after
+            }
+            val expr = newBefore + cleanedAfter
+            val newCursor = newBefore.length.coerceIn(0, expr.length)
+
+            val newDisplay = if (expr.isEmpty()) "0" else getCurrentNumberSegment(expr.substring(0, newCursor))
             val live = if (expr.isEmpty()) LiveEvaluation() else computeLiveEvaluation(expr, state.angleUnit)
 
             state.copy(
                 expression = expr,
+                cursorIndex = newCursor,
                 displayValue = newDisplay,
                 liveResultPreview = live.preview,
                 livePreviewError = live.error,
@@ -677,6 +798,7 @@ class CalculatorViewModel(
         _uiState.update {
             it.copy(
                 expression = entity.expression,
+                cursorIndex = entity.expression.length,
                 displayValue = entity.result,
                 liveResultPreview = null,
                 livePreviewError = null,
@@ -692,6 +814,7 @@ class CalculatorViewModel(
         _uiState.update {
             it.copy(
                 expression = entity.expression,
+                cursorIndex = entity.expression.length,
                 displayValue = entity.result,
                 liveResultPreview = null,
                 livePreviewError = null,
@@ -734,6 +857,20 @@ class CalculatorViewModel(
         val lastSpace = trimmed.lastIndexOf(' ')
         val lastToken = if (lastSpace != -1) trimmed.substring(lastSpace + 1) else trimmed
         return if (lastToken.isEmpty()) "0" else lastToken
+    }
+
+    private fun getNumberSegmentAroundCursor(expr: String, cursor: Int): String {
+        if (expr.isEmpty()) return ""
+        val clamped = cursor.coerceIn(0, expr.length)
+        var start = clamped
+        while (start > 0 && (expr[start - 1].isDigit() || expr[start - 1] == '.')) {
+            start--
+        }
+        var end = clamped
+        while (end < expr.length && (expr[end].isDigit() || expr[end] == '.')) {
+            end++
+        }
+        return expr.substring(start, end)
     }
 
     private fun isLastCharOperator(expr: String): Boolean {
@@ -780,6 +917,7 @@ class CalculatorViewModel(
 
     companion object {
         private val NEG_PAREN_SUFFIX_REGEX = Regex("""\(-([^()]+)\)$""")
+        private val SPACED_OPERATORS = listOf(" + ", " - ", " × ", " ÷ ")
 
         private val MULTI_CHAR_BACKSPACE_TOKENS = listOf(
             "asin(", "acos(", "atan(", "cbrt(", "sqrt(",

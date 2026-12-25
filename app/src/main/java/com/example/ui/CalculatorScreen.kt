@@ -12,7 +12,11 @@ import androidx.compose.animation.core.Easing
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.LinearOutSlowInEasing
+import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
@@ -25,6 +29,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -37,6 +42,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -45,6 +51,8 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.layout.wrapContentWidth
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
@@ -53,6 +61,7 @@ import androidx.compose.material.icons.automirrored.outlined.Backspace
 import androidx.compose.material.icons.outlined.BookmarkBorder
 import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.ContentCopy
+import androidx.compose.material.icons.outlined.History
 import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -76,6 +85,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.BlurEffect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.TileMode
@@ -95,6 +106,7 @@ import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
@@ -107,7 +119,10 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.audio.HapticType
 import com.example.audio.SoundKeyType
 import com.example.audio.TactileFeedbackManager
+import com.example.data.CalculationEntity
 import com.example.math.AngleUnit
+import com.example.math.NumberFormatStyle
+import com.example.math.NumberFormatter
 import com.example.math.SaveValidationResult
 import com.example.ui.components.CalqDialog
 import com.example.ui.components.CalqHamburgerCloseIcon
@@ -165,6 +180,7 @@ fun CalculatorScreen(
     onOpenMenu: () -> Unit,
     onSaveCalculation: (expression: String, result: String, title: String) -> Unit,
     onShareCalculation: ((String) -> Unit)? = null,
+    onOpenHistory: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
@@ -175,6 +191,7 @@ fun CalculatorScreen(
 
     var showSaveDialog by remember { mutableStateOf(false) }
     var saveTitle by remember { mutableStateOf("") }
+    var showQuickHistory by remember { mutableStateOf(false) }
 
     val canSave = uiState.canSaveCalculation
     val shareText = remember(uiState.expression, uiState.primaryResultText, uiState.isResultErrorState) {
@@ -231,6 +248,10 @@ fun CalculatorScreen(
                 onOpenSaveDialog = {
                     saveTitle = ""
                     showSaveDialog = true
+                },
+                onOpenRecentHistory = {
+                    soundManager.performHaptic(view, HapticType.TICK)
+                    showQuickHistory = true
                 },
                 availableHeight = maxHeight,
                 modifier = Modifier.fillMaxSize()
@@ -379,9 +400,11 @@ fun CalculatorScreen(
 
                 Spacer(modifier = Modifier.height(sectionGap))
 
-                // 2. Dotted Rounded Display Card (Angle + Copy on Left, Expression/Result on Right)
+                // 2. Dotted Rounded Display Card (Angle + History + Copy on Left, Editable Expression/Result on Right)
                 StitchCalculatorDisplay(
                     expression = uiState.expression,
+                    cursorIndex = uiState.cursorIndex,
+                    showExpressionCursor = !uiState.isNewCalculation && uiState.expression.isNotEmpty() && !uiState.isResultErrorState,
                     primaryResult = uiState.primaryResultText,
                     angleUnit = uiState.angleUnit,
                     isErrorState = uiState.isResultErrorState,
@@ -392,10 +415,19 @@ fun CalculatorScreen(
                     lastClearHadContent = uiState.lastClearHadContent,
                     compact = isScientific || isCompactPortrait,
                     reducedMotion = reducedMotion,
+                    hasHistory = uiState.persistedHistory.isNotEmpty(),
                     soundManager = soundManager,
                     onToggleAngleUnit = {
                         soundManager.performHaptic(view, HapticType.TOGGLE)
                         viewModel.toggleAngleUnit()
+                    },
+                    onCursorChange = { index ->
+                        soundManager.performHaptic(view, HapticType.TICK)
+                        viewModel.setCursorIndex(index)
+                    },
+                    onOpenRecentHistory = {
+                        soundManager.performHaptic(view, HapticType.TICK)
+                        showQuickHistory = true
                     },
                     modifier = Modifier
                         .weight(1f)
@@ -579,6 +611,143 @@ fun CalculatorScreen(
             )
         }
     }
+
+    if (showQuickHistory) {
+        QuickHistoryDialog(
+            entries = uiState.persistedHistory.take(8),
+            numberFormat = uiState.numberFormat,
+            soundManager = soundManager,
+            onRecallEntry = { entry ->
+                viewModel.recallCalculation(entry)
+                showQuickHistory = false
+            },
+            onOpenAllHistory = onOpenHistory?.let { openAll ->
+                {
+                    showQuickHistory = false
+                    openAll()
+                }
+            },
+            onDismiss = { showQuickHistory = false }
+        )
+    }
+}
+
+@Composable
+private fun QuickHistoryDialog(
+    entries: List<CalculationEntity>,
+    numberFormat: NumberFormatStyle,
+    soundManager: TactileFeedbackManager,
+    onRecallEntry: (CalculationEntity) -> Unit,
+    onOpenAllHistory: (() -> Unit)?,
+    onDismiss: () -> Unit
+) {
+    val colors = LocalCalqColors.current
+    val view = LocalView.current
+    val clipboard = LocalClipboardManager.current
+
+    CalqDialog(
+        title = "Recent calculations",
+        onDismissRequest = onDismiss,
+        dismissAction = {
+            CalqOutlinedButton(
+                text = "Close",
+                onClick = onDismiss,
+                borderColor = colors.outlineVariant,
+                testTag = "quick_history_close_button"
+            )
+        },
+        confirmAction = {
+            if (onOpenAllHistory != null) {
+                CalqPrimaryButton(
+                    text = "All history",
+                    onClick = onOpenAllHistory,
+                    testTag = "quick_history_view_all_button"
+                )
+            }
+        }
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .testTag("quick_history_sheet")
+        ) {
+            if (entries.isEmpty()) {
+                Text(
+                    text = "No recent calculations yet. Press = to evaluate and save an entry.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = colors.onSurfaceVariant,
+                    modifier = Modifier.padding(vertical = 8.dp)
+                )
+            } else {
+                LazyColumn(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(max = 300.dp)
+                        .elasticOverscroll(Orientation.Vertical)
+                ) {
+                    items(entries, key = { it.id }) { entry ->
+                        val formattedResult = remember(entry.result, numberFormat) {
+                            NumberFormatter.formatRawString(entry.result, numberFormat)
+                        }
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(CalqShapes.default)
+                                .clickable(role = Role.Button) {
+                                    soundManager.performHaptic(view, HapticType.TICK)
+                                    onRecallEntry(entry)
+                                }
+                                .padding(horizontal = 4.dp, vertical = 8.dp)
+                                .testTag("quick_history_item_${entry.id}"),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Column(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .padding(end = 8.dp)
+                            ) {
+                                Text(
+                                    text = entry.expression,
+                                    style = CalqMonoTypography.monoSmall,
+                                    color = colors.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Text(
+                                    text = "= $formattedResult",
+                                    style = MaterialTheme.typography.titleMedium.copy(
+                                        fontWeight = FontWeight.SemiBold,
+                                        fontFeatureSettings = "tnum"
+                                    ),
+                                    color = colors.onSurface,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                            IconButton(
+                                onClick = {
+                                    clipboard.setText(AnnotatedString(formattedResult))
+                                    soundManager.performHaptic(view, HapticType.CONFIRM)
+                                },
+                                modifier = Modifier
+                                    .size(CalqSpacing.touchTarget)
+                                    .testTag("quick_history_copy_${entry.id}")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Outlined.ContentCopy,
+                                    contentDescription = "Copy result",
+                                    tint = colors.onSurfaceVariant,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
+                        }
+                        HorizontalDivider(thickness = CalqSpacing.divider, color = colors.gridBorder)
+                    }
+                }
+            }
+        }
+    }
 }
 
 private val NumeralVanishMotionEasing: Easing = CubicBezierEasing(0.22f, 1f, 0.36f, 1f)
@@ -601,6 +770,8 @@ private class SnapshotHolder<T>(var value: T)
 @Composable
 private fun StitchCalculatorDisplay(
     expression: String,
+    cursorIndex: Int = expression.length,
+    showExpressionCursor: Boolean = false,
     primaryResult: String,
     angleUnit: AngleUnit,
     isErrorState: Boolean,
@@ -612,8 +783,11 @@ private fun StitchCalculatorDisplay(
     compact: Boolean,
     isLandscape: Boolean = false,
     reducedMotion: Boolean,
+    hasHistory: Boolean = false,
     soundManager: TactileFeedbackManager,
     onToggleAngleUnit: () -> Unit,
+    onCursorChange: (Int) -> Unit = {},
+    onOpenRecentHistory: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     val colors = LocalCalqColors.current
@@ -623,6 +797,25 @@ private fun StitchCalculatorDisplay(
     val scope = rememberCoroutineScope()
     val exprScrollState = rememberScrollState()
     val resultScrollState = rememberScrollState()
+    var exprTextLayout by remember { mutableStateOf<TextLayoutResult?>(null) }
+    val clampedCursor = cursorIndex.coerceIn(0, expression.length)
+    val caretAlpha = if (!showExpressionCursor) {
+        0f
+    } else if (reducedMotion) {
+        1f
+    } else {
+        val caretTransition = rememberInfiniteTransition(label = "calcExprCaretBlink")
+        caretTransition.animateFloat(
+            initialValue = 1f,
+            targetValue = 0f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 530, easing = LinearEasing),
+                repeatMode = RepeatMode.Reverse
+            ),
+            label = "calcExprCaretAlpha"
+        ).value
+    }
+    val caretColor = colors.primary
 
     val shakeOffsetDp = remember { Animatable(0f) }
     val resultScale = remember { Animatable(1f) }
@@ -710,8 +903,24 @@ private fun StitchCalculatorDisplay(
     val hasNonZeroContent = expression.isNotEmpty() || primaryResult != "0" || isErrorState
     val isPendingClearLaunch = clearEventId > lastHandledClearEventId
 
-    LaunchedEffect(expression) {
-        exprScrollState.scrollTo(exprScrollState.maxValue)
+    LaunchedEffect(expression, clampedCursor, exprTextLayout) {
+        if (expression.isEmpty() || clampedCursor >= expression.length) {
+            exprScrollState.scrollTo(exprScrollState.maxValue)
+        } else {
+            val layout = exprTextLayout
+            if (layout != null && exprScrollState.viewportSize > 0) {
+                val caretLeft = layout.getCursorRect(clampedCursor).left.toInt()
+                val viewport = exprScrollState.viewportSize
+                val margin = with(density) { 24.dp.roundToPx() }
+                if (caretLeft < exprScrollState.value + margin) {
+                    exprScrollState.animateScrollTo((caretLeft - margin).coerceAtLeast(0))
+                } else if (caretLeft > exprScrollState.value + viewport - margin) {
+                    exprScrollState.animateScrollTo(
+                        (caretLeft - viewport + margin).coerceIn(0, exprScrollState.maxValue)
+                    )
+                }
+            }
+        }
     }
     LaunchedEffect(primaryResult) {
         resultScrollState.scrollTo(resultScrollState.maxValue)
@@ -988,6 +1197,21 @@ private fun StitchCalculatorDisplay(
                             angleUnit = angleUnit,
                             onClick = onToggleAngleUnit
                         )
+                        if (onOpenRecentHistory != null) {
+                            IconButton(
+                                onClick = onOpenRecentHistory,
+                                modifier = Modifier
+                                    .size(CalqSpacing.touchTarget)
+                                    .testTag("calculator_history_button")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Outlined.History,
+                                    contentDescription = "Quick History",
+                                    tint = if (hasHistory) colors.onSurfaceVariant else colors.onSurfaceVariant.copy(alpha = 0.55f),
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
+                        }
                         IconButton(
                             onClick = copyResult,
                             enabled = canCopyResult,
@@ -1000,6 +1224,20 @@ private fun StitchCalculatorDisplay(
                                 contentDescription = if (recentlyCopied) "Result copied" else "Copy Result",
                                 tint = if (recentlyCopied) colors.primary else if (canCopyResult) colors.onSurfaceVariant else colors.onSurfaceVariant.copy(alpha = 0.35f),
                                 modifier = Modifier.size(18.dp)
+                            )
+                        }
+                        AnimatedVisibility(
+                            visible = recentlyCopied,
+                            enter = if (reducedMotion) EnterTransition.None else fadeIn(tween(120)),
+                            exit = if (reducedMotion) ExitTransition.None else fadeOut(tween(180))
+                        ) {
+                            Text(
+                                text = "Copied",
+                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                                color = colors.primary,
+                                modifier = Modifier
+                                    .padding(end = 4.dp)
+                                    .testTag("calculator_copied_feedback")
                             )
                         }
                     }
@@ -1030,7 +1268,37 @@ private fun StitchCalculatorDisplay(
                                 color = colors.onSurfaceVariant,
                                 textAlign = TextAlign.End,
                                 maxLines = 1,
-                                modifier = Modifier.testTag("display_expression_text")
+                                onTextLayout = { exprTextLayout = it },
+                                modifier = Modifier
+                                    .padding(vertical = 2.dp)
+                                    .pointerInput(expression, isErrorState) {
+                                        if (expression.isNotEmpty() && !isErrorState) {
+                                            detectTapGestures { tapOffset ->
+                                                val layout = exprTextLayout
+                                                if (layout != null) {
+                                                    val offset = layout.getOffsetForPosition(tapOffset)
+                                                    onCursorChange(offset.coerceIn(0, expression.length))
+                                                }
+                                            }
+                                        }
+                                    }
+                                    .drawWithContent {
+                                        drawContent()
+                                        if (showExpressionCursor && activeGhost == null && caretAlpha > 0.01f && expression.isNotEmpty()) {
+                                            val caretRect = exprTextLayout?.getCursorRect(clampedCursor)
+                                            if (caretRect != null) {
+                                                val strokeWidthPx = 2.dp.toPx()
+                                                val x = caretRect.left.coerceIn(strokeWidthPx / 2f, size.width - strokeWidthPx / 2f)
+                                                drawLine(
+                                                    color = caretColor.copy(alpha = caretAlpha),
+                                                    start = Offset(x, caretRect.top),
+                                                    end = Offset(x, caretRect.bottom),
+                                                    strokeWidth = strokeWidthPx
+                                                )
+                                            }
+                                        }
+                                    }
+                                    .testTag("display_expression_text")
                             )
                         }
 
@@ -1072,6 +1340,14 @@ private fun StitchCalculatorDisplay(
                                     textAlign = TextAlign.End,
                                     maxLines = 1,
                                     modifier = Modifier
+                                        .clickable(
+                                            enabled = canCopyResult,
+                                            interactionSource = remember { MutableInteractionSource() },
+                                            indication = null,
+                                            role = Role.Button,
+                                            onClickLabel = "Copy Result",
+                                            onClick = copyResult
+                                        )
                                         .graphicsLayer {
                                             translationX = with(density) { shakeOffsetDp.value.dp.toPx() }
                                             translationY = liveMainTranslationY
@@ -1107,16 +1383,36 @@ private fun StitchCalculatorDisplay(
                     verticalArrangement = Arrangement.SpaceBetween,
                     horizontalAlignment = Alignment.End
                 ) {
-                    // Row 1: Interactive DEG/RAD Pill (Top-Left) + Expression (Top-Right)
+                    // Row 1: Interactive DEG/RAD Pill + Quick History (Top-Left) + Editable Expression (Top-Right)
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
-                        AngleUnitBadgePill(
-                            angleUnit = angleUnit,
-                            onClick = onToggleAngleUnit
-                        )
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(0.dp)
+                        ) {
+                            AngleUnitBadgePill(
+                                angleUnit = angleUnit,
+                                onClick = onToggleAngleUnit
+                            )
+                            if (onOpenRecentHistory != null) {
+                                IconButton(
+                                    onClick = onOpenRecentHistory,
+                                    modifier = Modifier
+                                        .size(CalqSpacing.touchTarget)
+                                        .testTag("calculator_history_button")
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Outlined.History,
+                                        contentDescription = "Quick History",
+                                        tint = if (hasHistory) colors.onSurfaceVariant else colors.onSurfaceVariant.copy(alpha = 0.55f),
+                                        modifier = Modifier.size(19.dp)
+                                    )
+                                }
+                            }
+                        }
                         Box(
                             modifier = Modifier
                                 .weight(1f)
@@ -1138,7 +1434,37 @@ private fun StitchCalculatorDisplay(
                                 color = colors.onSurfaceVariant,
                                 textAlign = TextAlign.End,
                                 maxLines = 1,
-                                modifier = Modifier.testTag("display_expression_text")
+                                onTextLayout = { exprTextLayout = it },
+                                modifier = Modifier
+                                    .padding(vertical = 4.dp)
+                                    .pointerInput(expression, isErrorState) {
+                                        if (expression.isNotEmpty() && !isErrorState) {
+                                            detectTapGestures { tapOffset ->
+                                                val layout = exprTextLayout
+                                                if (layout != null) {
+                                                    val offset = layout.getOffsetForPosition(tapOffset)
+                                                    onCursorChange(offset.coerceIn(0, expression.length))
+                                                }
+                                            }
+                                        }
+                                    }
+                                    .drawWithContent {
+                                        drawContent()
+                                        if (showExpressionCursor && activeGhost == null && caretAlpha > 0.01f && expression.isNotEmpty()) {
+                                            val caretRect = exprTextLayout?.getCursorRect(clampedCursor)
+                                            if (caretRect != null) {
+                                                val strokeWidthPx = 2.dp.toPx()
+                                                val x = caretRect.left.coerceIn(strokeWidthPx / 2f, size.width - strokeWidthPx / 2f)
+                                                drawLine(
+                                                    color = caretColor.copy(alpha = caretAlpha),
+                                                    start = Offset(x, caretRect.top),
+                                                    end = Offset(x, caretRect.bottom),
+                                                    strokeWidth = strokeWidthPx
+                                                )
+                                            }
+                                        }
+                                    }
+                                    .testTag("display_expression_text")
                             )
                         }
                     }
@@ -1153,19 +1479,42 @@ private fun StitchCalculatorDisplay(
                             verticalAlignment = Alignment.Bottom,
                             horizontalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
-                            IconButton(
-                                onClick = copyResult,
-                                enabled = canCopyResult,
-                                modifier = Modifier
-                                    .size(CalqSpacing.touchTarget)
-                                    .testTag("copy_result_button")
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(2.dp)
                             ) {
-                                Icon(
-                                    imageVector = if (recentlyCopied) Icons.Outlined.Check else Icons.Outlined.ContentCopy,
-                                    contentDescription = if (recentlyCopied) "Result copied" else "Copy Result",
-                                    tint = if (recentlyCopied) colors.primary else if (canCopyResult) colors.onSurfaceVariant else colors.onSurfaceVariant.copy(alpha = 0.35f),
-                                    modifier = Modifier.size(19.dp)
-                                )
+                                IconButton(
+                                    onClick = copyResult,
+                                    enabled = canCopyResult,
+                                    modifier = Modifier
+                                        .size(CalqSpacing.touchTarget)
+                                        .testTag("copy_result_button")
+                                ) {
+                                    Icon(
+                                        imageVector = if (recentlyCopied) Icons.Outlined.Check else Icons.Outlined.ContentCopy,
+                                        contentDescription = if (recentlyCopied) "Result copied" else "Copy Result",
+                                        tint = if (recentlyCopied) colors.primary else if (canCopyResult) colors.onSurfaceVariant else colors.onSurfaceVariant.copy(alpha = 0.35f),
+                                        modifier = Modifier.size(19.dp)
+                                    )
+                                }
+                                AnimatedVisibility(
+                                    visible = recentlyCopied,
+                                    enter = if (reducedMotion) EnterTransition.None else fadeIn(tween(120)),
+                                    exit = if (reducedMotion) ExitTransition.None else fadeOut(tween(180))
+                                ) {
+                                    Surface(
+                                        shape = CalqShapes.sm,
+                                        color = colors.primaryContainer.copy(alpha = 0.72f),
+                                        modifier = Modifier.testTag("calculator_copied_feedback")
+                                    ) {
+                                        Text(
+                                            text = "Copied",
+                                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                                            color = colors.primary,
+                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                                        )
+                                    }
+                                }
                             }
 
                             Box(
@@ -1200,6 +1549,14 @@ private fun StitchCalculatorDisplay(
                                     textAlign = TextAlign.End,
                                     maxLines = 1,
                                     modifier = Modifier
+                                        .clickable(
+                                            enabled = canCopyResult,
+                                            interactionSource = remember { MutableInteractionSource() },
+                                            indication = null,
+                                            role = Role.Button,
+                                            onClickLabel = "Copy Result",
+                                            onClick = copyResult
+                                        )
                                         .graphicsLayer {
                                             translationX = with(density) { shakeOffsetDp.value.dp.toPx() }
                                             translationY = liveMainTranslationY
@@ -1880,6 +2237,7 @@ private fun LandscapeCalculatorLayout(
     onOpenMenu: () -> Unit,
     onShare: () -> Unit,
     onOpenSaveDialog: () -> Unit,
+    onOpenRecentHistory: () -> Unit,
     availableHeight: Dp,
     modifier: Modifier = Modifier
 ) {
@@ -1984,9 +2342,11 @@ private fun LandscapeCalculatorLayout(
 
             VerticalDivider(thickness = CalqSpacing.divider, color = colors.gridBorder)
 
-            // Spacious 2-Row Display on Right (with inline DEG/RAD & Copy)
+            // Spacious 2-Row Display on Right (with inline DEG/RAD, History & Copy)
             StitchCalculatorDisplay(
                 expression = uiState.expression,
+                cursorIndex = uiState.cursorIndex,
+                showExpressionCursor = !uiState.isNewCalculation && uiState.expression.isNotEmpty() && !uiState.isResultErrorState,
                 primaryResult = uiState.primaryResultText,
                 angleUnit = uiState.angleUnit,
                 isErrorState = uiState.isResultErrorState,
@@ -1998,11 +2358,17 @@ private fun LandscapeCalculatorLayout(
                 compact = true,
                 isLandscape = true,
                 reducedMotion = reducedMotion,
+                hasHistory = uiState.persistedHistory.isNotEmpty(),
                 soundManager = soundManager,
                 onToggleAngleUnit = {
                     soundManager.performHaptic(view, HapticType.TOGGLE)
                     viewModel.toggleAngleUnit()
                 },
+                onCursorChange = { index ->
+                    soundManager.performHaptic(view, HapticType.TICK)
+                    viewModel.setCursorIndex(index)
+                },
+                onOpenRecentHistory = onOpenRecentHistory,
                 modifier = Modifier
                     .weight(1f)
                     .fillMaxHeight()

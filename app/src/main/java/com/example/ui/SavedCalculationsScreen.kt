@@ -24,9 +24,11 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Bookmark
+import androidx.compose.material.icons.filled.Clear
 import androidx.compose.material.icons.outlined.BookmarkBorder
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.Edit
+import androidx.compose.material.icons.outlined.Search
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.HorizontalDivider
@@ -40,11 +42,13 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
@@ -77,6 +81,21 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
+fun filterSavedCalculations(
+    entries: List<SavedCalculationEntity>,
+    query: String,
+    numberFormat: NumberFormatStyle = NumberFormatStyle.STANDARD
+): List<SavedCalculationEntity> {
+    val trimmed = query.trim()
+    if (trimmed.isEmpty()) return entries
+    return entries.filter { entry ->
+        entry.title.contains(trimmed, ignoreCase = true) ||
+            entry.expression.contains(trimmed, ignoreCase = true) ||
+            entry.result.contains(trimmed, ignoreCase = true) ||
+            NumberFormatter.formatRawString(entry.result, numberFormat).contains(trimmed, ignoreCase = true)
+    }
+}
+
 @Composable
 fun SavedCalculationsScreen(
     viewModel: SavedCalculationsViewModel,
@@ -93,7 +112,13 @@ fun SavedCalculationsScreen(
     val colors = LocalCalqColors.current
     val tactile = LocalTactileFeedback.current
     val view = LocalView.current
+    val focusManager = LocalFocusManager.current
     val dateFormatter = remember { SimpleDateFormat("MMM dd, yyyy", Locale.getDefault()) }
+
+    var searchQuery by rememberSaveable { mutableStateOf("") }
+    val filteredSavedList = remember(savedList, searchQuery, numberFormat) {
+        filterSavedCalculations(savedList, searchQuery, numberFormat)
+    }
 
     var editingItem by remember { mutableStateOf<SavedCalculationEntity?>(null) }
     var editTitleText by remember { mutableStateOf("") }
@@ -142,6 +167,56 @@ fun SavedCalculationsScreen(
             }
         )
 
+        if (savedList.isNotEmpty() || searchQuery.isNotBlank()) {
+            OutlinedTextField(
+                value = searchQuery,
+                onValueChange = { searchQuery = it },
+                placeholder = {
+                    Text(
+                        text = "Search titles, expressions, or results...",
+                        style = MaterialTheme.typography.bodyMedium,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                },
+                leadingIcon = {
+                    Icon(
+                        imageVector = Icons.Outlined.Search,
+                        contentDescription = "Search saved calculations",
+                        tint = colors.onSurfaceVariant
+                    )
+                },
+                trailingIcon = {
+                    if (searchQuery.isNotEmpty()) {
+                        IconButton(
+                            onClick = { searchQuery = "" },
+                            modifier = Modifier
+                                .size(CalqSpacing.touchTarget)
+                                .testTag("saved_search_clear_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Clear,
+                                contentDescription = "Clear saved search",
+                                tint = colors.onSurfaceVariant
+                            )
+                        }
+                    }
+                },
+                singleLine = true,
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                keyboardActions = KeyboardActions(onSearch = { focusManager.clearFocus() }),
+                shape = CalqShapes.md,
+                colors = calqChassisTextFieldColors(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .widthIn(max = 600.dp)
+                    .align(Alignment.CenterHorizontally)
+                    .padding(horizontal = CalqSpacing.pageMargin, vertical = 10.dp)
+                    .testTag("saved_search_input")
+            )
+            HorizontalDivider(thickness = CalqSpacing.divider, color = colors.outlineVariant)
+        }
+
         if (savedList.isEmpty()) {
             Column(
                 modifier = Modifier
@@ -168,6 +243,28 @@ fun SavedCalculationsScreen(
                     }
                 )
             }
+        } else if (filteredSavedList.isEmpty()) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f),
+                verticalArrangement = Arrangement.Center,
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                CalqEmptyState(
+                    icon = Icons.Outlined.Search,
+                    title = "No matching saved items",
+                    subtitle = "No saved calculations match \"$searchQuery\".",
+                    action = {
+                        CalqOutlinedButton(
+                            text = "Clear search",
+                            onClick = { searchQuery = "" },
+                            borderColor = colors.outlineVariant,
+                            testTag = "saved_empty_clear_search_button"
+                        )
+                    }
+                )
+            }
         } else {
             LazyColumn(
                 modifier = Modifier
@@ -179,7 +276,7 @@ fun SavedCalculationsScreen(
                     .testTag("saved_calculations_list"),
                 contentPadding = PaddingValues(bottom = 24.dp)
             ) {
-                itemsIndexed(savedList, key = { _, item -> item.id }) { index, item ->
+                itemsIndexed(filteredSavedList, key = { _, item -> item.id }) { index, item ->
                     Column(modifier = Modifier.animateItem()) {
                         SavedCalculationRow(
                             item = item,
@@ -202,7 +299,7 @@ fun SavedCalculationsScreen(
                                 }
                             }
                         )
-                        if (index < savedList.lastIndex) {
+                        if (index < filteredSavedList.lastIndex) {
                             HorizontalDivider(thickness = CalqSpacing.divider, color = colors.gridBorder)
                         } else {
                             HorizontalDivider(thickness = CalqSpacing.divider, color = colors.outlineVariant)
