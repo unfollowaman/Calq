@@ -147,16 +147,7 @@ fun rememberReducedMotion(): Boolean {
     val context = androidx.compose.ui.platform.LocalContext.current
     val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
     val readSetting: () -> Boolean = {
-        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O) {
-            !android.animation.ValueAnimator.areAnimatorsEnabled()
-        } else {
-            val scale = android.provider.Settings.Global.getFloat(
-                context.contentResolver,
-                android.provider.Settings.Global.ANIMATOR_DURATION_SCALE,
-                1f
-            )
-            scale == 0f
-        }
+        !android.animation.ValueAnimator.areAnimatorsEnabled()
     }
     val reduced = androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(readSetting()) }
     androidx.compose.runtime.DisposableEffect(lifecycleOwner, context) {

@@ -57,6 +57,7 @@ fun AboutScreen(
     val colors = LocalCalqColors.current
     var showLicensesDialog by remember { mutableStateOf(false) }
     var showAcknowledgmentsDialog by remember { mutableStateOf(false) }
+    var showPrivacyDialog by remember { mutableStateOf(false) }
 
     Column(
         modifier = modifier
@@ -160,6 +161,12 @@ fun AboutScreen(
                         onClick = { showAcknowledgmentsDialog = true }
                     )
                     HorizontalDivider(thickness = CalqSpacing.divider, color = colors.gridBorder)
+                    AboutActionRow(
+                        label = "Privacy notice",
+                        testTag = "about_privacy_button",
+                        onClick = { showPrivacyDialog = true }
+                    )
+                    HorizontalDivider(thickness = CalqSpacing.divider, color = colors.gridBorder)
                 }
             }
 
@@ -227,6 +234,31 @@ fun AboutScreen(
             Spacer(modifier = Modifier.height(8.dp))
             Text(
                 text = "All calculations, 2D function plots, matrix operations, unit conversions, and formula bookmarks run 100% locally on your Android device.",
+                style = MaterialTheme.typography.bodySmall,
+                color = colors.onSurfaceVariant
+            )
+        }
+    }
+
+    if (showPrivacyDialog) {
+        CalqDialog(
+            title = "Privacy notice",
+            onDismissRequest = { showPrivacyDialog = false },
+            confirmAction = {
+                CalqPrimaryButton(
+                    text = "Close",
+                    onClick = { showPrivacyDialog = false }
+                )
+            }
+        ) {
+            Text(
+                text = "CALQ operates completely offline with zero network permissions, analytics, ads, or user accounts.",
+                style = MaterialTheme.typography.bodyMedium,
+                color = colors.onSurface
+            )
+            Spacer(modifier = Modifier.height(8.dp))
+            Text(
+                text = "Calculation history, saved entries, formula bookmarks, mini-game high scores, and preferences remain stored exclusively on your device via Android Room and DataStore unless exported by you via the system share or save sheets. The full Privacy Policy URL is listed on CALQ's Google Play Store page.",
                 style = MaterialTheme.typography.bodySmall,
                 color = colors.onSurfaceVariant
             )

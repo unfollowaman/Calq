@@ -181,6 +181,7 @@ fun CalculatorScreen(
     onSaveCalculation: (expression: String, result: String, title: String) -> Unit,
     onShareCalculation: ((String) -> Unit)? = null,
     onOpenHistory: (() -> Unit)? = null,
+    onShowMessage: ((String) -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
@@ -219,6 +220,8 @@ fun CalculatorScreen(
             } else {
                 runCatching {
                     context.startActivity(createShareCalculationIntent(shareText))
+                }.onFailure {
+                    onShowMessage?.invoke("Unable to open share sheet")
                 }
             }
         }
@@ -322,17 +325,7 @@ fun CalculatorScreen(
                         horizontalArrangement = Arrangement.spacedBy(0.dp)
                     ) {
                         IconButton(
-                            onClick = {
-                                if (!canShare) return@IconButton
-                                soundManager.performHaptic(view, HapticType.TICK)
-                                if (onShareCalculation != null) {
-                                    onShareCalculation(shareText)
-                                } else {
-                                    runCatching {
-                                        context.startActivity(createShareCalculationIntent(shareText))
-                                    }
-                                }
-                            },
+                            onClick = triggerShare,
                             enabled = canShare,
                             modifier = Modifier
                                 .size(CalqSpacing.touchTarget)

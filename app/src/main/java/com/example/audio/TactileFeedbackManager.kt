@@ -1,5 +1,6 @@
 package com.example.audio
 
+import android.annotation.SuppressLint
 import android.content.Context
 import android.media.AudioAttributes
 import android.media.SoundPool
@@ -11,10 +12,16 @@ import android.os.VibratorManager
 import android.view.HapticFeedbackConstants
 import android.view.View
 import androidx.compose.runtime.staticCompositionLocalOf
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
 import java.io.File
 import java.io.FileOutputStream
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
+import java.util.concurrent.ConcurrentHashMap
 import kotlin.math.PI
 import kotlin.math.exp
 import kotlin.math.sin
@@ -48,17 +55,42 @@ class TactileFeedbackManager(private val context: Context) {
         }
     }
 
+    private val soundLock = Any()
+    private val ioScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
+    @Volatile
     private var soundPool: SoundPool? = null
-    private val soundIds = mutableMapOf<SoundKeyType, Int>()
+    private val soundIds = ConcurrentHashMap<SoundKeyType, Int>()
+
+    @Volatile
+    private var isInitStarted = false
+
+    @Volatile
+    private var isReleased = false
+
+    @Volatile
     private var isLoaded = false
     private var lastStreamId: Int = 0
     private var lastClickTimestampMs: Long = 0L
 
+    @Volatile
     var isSoundEnabled: Boolean = false
+        set(value) {
+            field = value
+            if (value) {
+                ensureSoundPoolInitializedAsync()
+            }
+        }
     var isHapticsEnabled: Boolean = true
 
-    init {
-        initSoundPool()
+    internal fun ensureSoundPoolInitializedAsync() {
+        synchronized(soundLock) {
+            if (isInitStarted || isReleased) return
+            isInitStarted = true
+        }
+        ioScope.launch {
+            initSoundPool()
+        }
     }
 
     private fun initSoundPool() {
@@ -68,7 +100,7 @@ class TactileFeedbackManager(private val context: Context) {
                 .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
                 .build()
 
-            soundPool = SoundPool.Builder()
+            val pool = SoundPool.Builder()
                 .setMaxStreams(MAX_CONCURRENT_STREAMS)
                 .setAudioAttributes(audioAttributes)
                 .build().apply {
@@ -79,18 +111,30 @@ class TactileFeedbackManager(private val context: Context) {
                     }
                 }
 
-            // Synthesize and load custom mechanical thock click sounds
+            synchronized(soundLock) {
+                if (isReleased) {
+                    pool.release()
+                    return
+                }
+                soundPool = pool
+            }
+
+            // Synthesize and load custom mechanical thock click sounds off the main thread
             val cacheDir = context.cacheDir
             SoundKeyType.entries.forEach { keyType ->
+                if (isReleased) return
                 val soundFile = File(cacheDir, "click_${keyType.name.lowercase()}.wav")
                 if (!soundFile.exists() || soundFile.length() == 0L) {
                     generateWavFile(soundFile, keyType)
                 }
-                soundPool?.load(soundFile.absolutePath, 1)?.let { id ->
+                val id = synchronized(soundLock) {
+                    soundPool?.load(soundFile.absolutePath, 1)
+                }
+                if (id != null && id > 0) {
                     soundIds[keyType] = id
                 }
             }
-        } catch (e: Exception) {
+        } catch (_: Exception) {
             // SoundPool initialization failure handled gracefully
         }
     }
@@ -108,10 +152,12 @@ class TactileFeedbackManager(private val context: Context) {
      * Bypasses only the in-memory app preference race before DataStore propagates.
      */
     fun previewClickSound(keyType: SoundKeyType = SoundKeyType.NUMBER) {
+        ensureSoundPoolInitializedAsync()
         playSoundInternal(keyType)
     }
 
     private fun playSoundInternal(keyType: SoundKeyType) {
+        ensureSoundPoolInitializedAsync()
         val soundId = soundIds[keyType] ?: return
         val pool = soundPool ?: return
         try {
@@ -127,7 +173,7 @@ class TactileFeedbackManager(private val context: Context) {
             }
             val volume = resolvePlaybackVolume(keyType)
             lastStreamId = pool.play(soundId, volume, volume, 1, 0, 1.0f)
-        } catch (e: Exception) {
+        } catch (_: Exception) {
             // Audio error handled silently
         }
     }
@@ -178,9 +224,14 @@ class TactileFeedbackManager(private val context: Context) {
 
     fun release() {
         try {
-            soundPool?.release()
-            soundPool = null
-        } catch (e: Exception) {
+            synchronized(soundLock) {
+                isReleased = true
+                soundPool?.release()
+                soundPool = null
+                soundIds.clear()
+            }
+            ioScope.cancel()
+        } catch (_: Exception) {
             // Cleanup error
         }
     }
@@ -204,6 +255,8 @@ class TactileFeedbackManager(private val context: Context) {
             }
         }
 
+        // Runtime-guarded via sdkInt (defaulting to Build.VERSION.SDK_INT); parameter stays injectable for multi-API unit tests.
+        @SuppressLint("InlinedApi")
         internal fun resolveFeedbackConstant(
             type: HapticType,
             sdkInt: Int = Build.VERSION.SDK_INT

@@ -67,6 +67,28 @@ object GraphPngExporter {
     const val EXPORT_WIDTH_PX = 1200
     const val EXPORT_HEIGHT_PX = 1600
     const val SHARED_GRAPHS_DIR = "shared_graphs"
+    const val MAX_CACHED_FILES = 6
+    const val MAX_CACHE_AGE_MS = 60L * 60L * 1000L // 1 hour
+
+    fun pruneCache(
+        dir: File,
+        nowMs: Long = System.currentTimeMillis(),
+        maxFiles: Int = MAX_CACHED_FILES,
+        maxAgeMs: Long = MAX_CACHE_AGE_MS
+    ) {
+        val files = dir.listFiles()?.filter { it.isFile && it.name.endsWith(".png") } ?: return
+        val fresh = mutableListOf<File>()
+        for (file in files) {
+            if (nowMs - file.lastModified() > maxAgeMs) {
+                file.delete()
+            } else {
+                fresh += file
+            }
+        }
+        fresh.sortedByDescending { it.lastModified() }
+            .drop(maxFiles.coerceAtLeast(0))
+            .forEach { it.delete() }
+    }
 
     /**
      * Returns only currently visible, compiled functions in their display order.
@@ -464,10 +486,7 @@ object GraphPngExporter {
         palette: GraphExportPalette
     ): Result<File> = runCatching {
         val outDir = File(context.cacheDir, SHARED_GRAPHS_DIR).apply { mkdirs() }
-        // Clean up older temporary exports to keep cache tidy
-        outDir.listFiles()?.sortedByDescending { it.lastModified() }?.drop(4)?.forEach { stale ->
-            stale.delete()
-        }
+        pruneCache(outDir)
 
         val outFile = File(outDir, "calq_graph_${System.currentTimeMillis()}.png")
         val bitmap = renderGraphBitmap(

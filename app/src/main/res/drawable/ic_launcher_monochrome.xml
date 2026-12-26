@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Minimalist CALQ geometric monochrome silhouette centered within the 66dp safe zone -->
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M54,28C39.64,28 28,39.64 28,54C28,68.36 39.64,80 54,80C59.98,80 65.49,77.98 69.88,74.59L74.8,79.51C76.27,80.98 78.65,80.98 80.12,79.51C81.59,78.04 81.59,75.66 80.12,74.19L75.28,69.35C78.26,64.97 80,59.69 80,54C80,39.64 68.36,28 54,28ZM54,36.5C63.66,36.5 71.5,44.34 71.5,54C71.5,57.45 70.5,60.67 68.78,63.38L62.82,57.42C61.35,55.95 58.97,55.95 57.5,57.42C56.03,58.89 56.03,61.27 57.5,62.74L63.59,68.83C60.82,70.53 57.52,71.5 54,71.5C44.34,71.5 36.5,63.66 36.5,54C36.5,44.34 44.34,36.5 54,36.5Z" />
+</vector>

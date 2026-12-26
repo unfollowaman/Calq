@@ -323,7 +323,8 @@ fun CalqAppShell(
                                 soundManager.performHaptic(view, HapticType.CONFIRM)
                                 showStatusSnackbar("Saved calculation")
                             },
-                            onOpenHistory = { navigateToTopLevel(CalqRoutes.HISTORY) }
+                            onOpenHistory = { navigateToTopLevel(CalqRoutes.HISTORY) },
+                            onShowMessage = showStatusSnackbar
                         )
                     }
 
