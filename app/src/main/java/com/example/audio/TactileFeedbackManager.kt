@@ -6,6 +6,7 @@ import android.media.AudioAttributes
 import android.media.SoundPool
 import android.os.Build
 import android.os.SystemClock
+import android.os.VibrationAttributes
 import android.os.VibrationEffect
 import android.os.Vibrator
 import android.os.VibratorManager
@@ -61,6 +62,10 @@ class TactileFeedbackManager(private val context: Context) {
     @Volatile
     private var soundPool: SoundPool? = null
     private val soundIds = ConcurrentHashMap<SoundKeyType, Int>()
+    private val loadedSampleIds = ConcurrentHashMap.newKeySet<Int>()
+
+    @Volatile
+    private var pendingPreviewKeyType: SoundKeyType? = null
 
     @Volatile
     private var isInitStarted = false
@@ -68,20 +73,27 @@ class TactileFeedbackManager(private val context: Context) {
     @Volatile
     private var isReleased = false
 
-    @Volatile
-    private var isLoaded = false
     private var lastStreamId: Int = 0
     private var lastClickTimestampMs: Long = 0L
 
     @Volatile
     var isSoundEnabled: Boolean = false
         set(value) {
+            val wasEnabled = field
             field = value
             if (value) {
                 ensureSoundPoolInitializedAsync()
+            } else if (wasEnabled) {
+                synchronized(soundLock) {
+                    pendingPreviewKeyType = null
+                }
             }
         }
     var isHapticsEnabled: Boolean = true
+
+    internal fun hasPendingPreview(): Boolean = synchronized(soundLock) {
+        pendingPreviewKeyType != null
+    }
 
     internal fun ensureSoundPoolInitializedAsync() {
         synchronized(soundLock) {
@@ -104,9 +116,21 @@ class TactileFeedbackManager(private val context: Context) {
                 .setMaxStreams(MAX_CONCURRENT_STREAMS)
                 .setAudioAttributes(audioAttributes)
                 .build().apply {
-                    setOnLoadCompleteListener { _, _, status ->
+                    setOnLoadCompleteListener { _, sampleId, status ->
                         if (status == 0) {
-                            isLoaded = true
+                            loadedSampleIds.add(sampleId)
+                            val pendingToPlay = synchronized(soundLock) {
+                                val pending = pendingPreviewKeyType
+                                if (pending != null && soundIds[pending] == sampleId && !isReleased) {
+                                    pendingPreviewKeyType = null
+                                    pending
+                                } else {
+                                    null
+                                }
+                            }
+                            if (pendingToPlay != null) {
+                                playSoundInternal(pendingToPlay)
+                            }
                         }
                     }
                 }
@@ -127,11 +151,25 @@ class TactileFeedbackManager(private val context: Context) {
                 if (!soundFile.exists() || soundFile.length() == 0L) {
                     generateWavFile(soundFile, keyType)
                 }
-                val id = synchronized(soundLock) {
-                    soundPool?.load(soundFile.absolutePath, 1)
+                val loadedId = synchronized(soundLock) {
+                    val id = soundPool?.load(soundFile.absolutePath, 1)
+                    if (id != null && id > 0) {
+                        soundIds[keyType] = id
+                    }
+                    id
                 }
-                if (id != null && id > 0) {
-                    soundIds[keyType] = id
+                if (loadedId != null && loadedId > 0 && loadedSampleIds.contains(loadedId)) {
+                    val pendingToPlay = synchronized(soundLock) {
+                        if (pendingPreviewKeyType == keyType && !isReleased) {
+                            pendingPreviewKeyType = null
+                            keyType
+                        } else {
+                            null
+                        }
+                    }
+                    if (pendingToPlay != null) {
+                        playSoundInternal(pendingToPlay)
+                    }
                 }
             }
         } catch (_: Exception) {
@@ -149,16 +187,31 @@ class TactileFeedbackManager(private val context: Context) {
 
     /**
      * Narrowly scoped preview click used exclusively when the user explicitly toggles Sound Effects ON in Settings.
-     * Bypasses only the in-memory app preference race before DataStore propagates.
+     * Bypasses only the in-memory app preference race before DataStore propagates and queues playback if SoundPool
+     * is still synthesizing or loading samples asynchronously on cold start.
      */
     fun previewClickSound(keyType: SoundKeyType = SoundKeyType.NUMBER) {
+        val readyNow = synchronized(soundLock) {
+            if (isReleased) return
+            val existingId = soundIds[keyType]
+            if (existingId != null && loadedSampleIds.contains(existingId)) {
+                pendingPreviewKeyType = null
+                true
+            } else {
+                pendingPreviewKeyType = keyType
+                false
+            }
+        }
         ensureSoundPoolInitializedAsync()
-        playSoundInternal(keyType)
+        if (readyNow) {
+            playSoundInternal(keyType)
+        }
     }
 
     private fun playSoundInternal(keyType: SoundKeyType) {
         ensureSoundPoolInitializedAsync()
         val soundId = soundIds[keyType] ?: return
+        if (!loadedSampleIds.contains(soundId)) return
         val pool = soundPool ?: return
         try {
             val nowMs = SystemClock.elapsedRealtime()
@@ -199,25 +252,35 @@ class TactileFeedbackManager(private val context: Context) {
         try {
             if (view != null) {
                 view.performHapticFeedback(resolveFeedbackConstant(type))
-            } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                return
+            }
+            val vib = vibrator ?: return
+            val effect = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                 val effectId = when (type) {
                     HapticType.KEY_PRESS, HapticType.TOGGLE -> VibrationEffect.EFFECT_CLICK
                     HapticType.TICK -> VibrationEffect.EFFECT_TICK
                     HapticType.CONFIRM -> VibrationEffect.EFFECT_CLICK
                     HapticType.REJECT -> VibrationEffect.EFFECT_DOUBLE_CLICK
                 }
-                vibrator?.vibrate(VibrationEffect.createPredefined(effectId))
+                VibrationEffect.createPredefined(effectId)
             } else {
-                @Suppress("DEPRECATION")
                 val durationMs = when (type) {
                     HapticType.TICK -> 10L
                     HapticType.REJECT -> 25L
                     else -> 15L
                 }
-                @Suppress("DEPRECATION")
-                vibrator?.vibrate(durationMs)
+                VibrationEffect.createOneShot(durationMs, VibrationEffect.DEFAULT_AMPLITUDE)
             }
-        } catch (e: Exception) {
+
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                val attributes = VibrationAttributes.Builder()
+                    .setUsage(VibrationAttributes.USAGE_TOUCH)
+                    .build()
+                vib.vibrate(effect, attributes)
+            } else {
+                vib.vibrate(effect)
+            }
+        } catch (_: Exception) {
             // Haptics handled gracefully
         }
     }
@@ -226,9 +289,11 @@ class TactileFeedbackManager(private val context: Context) {
         try {
             synchronized(soundLock) {
                 isReleased = true
+                pendingPreviewKeyType = null
                 soundPool?.release()
                 soundPool = null
                 soundIds.clear()
+                loadedSampleIds.clear()
             }
             ioScope.cancel()
         } catch (_: Exception) {

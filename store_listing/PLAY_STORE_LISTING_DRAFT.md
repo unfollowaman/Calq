@@ -3,9 +3,9 @@
 ## 1. Store Listing Copy (Validated Against Play Metadata Limits)
 
 - **App Title (`<= 30` chars):** `Calq` (4 chars)
-  *(Optional descriptive variant if desired, `<= 30` chars: `Calq — Scientific Calculator` = 28 chars. Note: keep `strings.xml` and Play Console title aligned.)*
+  *(Keep Play Console title strictly aligned with `app/src/main/res/values/strings.xml` `app_name = "Calq"`; do not change one without updating the other.)*
 - **Short Description (`<= 80` chars):**
-  `Offline scientific, graphing, matrix calculator & formula library with unit tools.` (80 chars)
+  `Offline scientific, graphing, matrix calculator, formula library & unit tools.` (78 chars)
 - **Full Description (`<= 4,000` chars):**
   Calq is a focused, offline-first scientific and educational calculator built for students, engineers, and everyday problem solving.
 

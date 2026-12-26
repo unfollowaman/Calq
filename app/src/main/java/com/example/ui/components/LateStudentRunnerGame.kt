@@ -409,8 +409,7 @@ fun LateStudentRunnerGame(
             ) {
                 Canvas(modifier = Modifier.matchParentSize()) {
                     // Subscribe draw phase exclusively to frame ticks
-                    @Suppress("UNUSED_VARIABLE")
-                    val currentTick = renderTick
+                    if (renderTick < 0L) return@Canvas
 
                     val settleProgress = if (landingSettleElapsedSec < LANDING_SETTLE_DURATION_SEC) {
                         (landingSettleElapsedSec / LANDING_SETTLE_DURATION_SEC).coerceIn(0f, 1f)

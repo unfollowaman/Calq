@@ -3,10 +3,6 @@
 -renamesourcefileattribute SourceFile
 
 # Preserve enum constant names persisted in DataStore Preferences & Navigation arguments
--keepclassmembers enum com.example.** {
-    public static **[] values();
-    public static ** valueOf(java.lang.String);
-}
 -keep enum com.example.math.AngleUnit { *; }
 -keep enum com.example.math.NumberFormatStyle { *; }
 -keep enum com.example.math.ConversionCategory { *; }
@@ -17,7 +13,4 @@
 # Keep Room database, entities, and generated implementations
 -keep class com.example.data.CalqDatabase { *; }
 -keep class * extends androidx.room.RoomDatabase
--keep @androidx.room.Entity class *
--keepclassmembers class * {
-    @androidx.room.Entity <fields>;
-}
+-keep @androidx.room.Entity class * { *; }
