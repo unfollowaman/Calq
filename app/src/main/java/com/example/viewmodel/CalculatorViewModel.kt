@@ -35,7 +35,7 @@ data class CalculatorUiState(
     val accentColor: AccentColorPreset = AccentColorPreset.CORAL_SLATE,
     val isInverse: Boolean = false,
     val isDarkTheme: Boolean = false,
-    val isSoundEnabled: Boolean = true,
+    val isSoundEnabled: Boolean = false,
     val isHapticsEnabled: Boolean = true,
     val isNewCalculation: Boolean = true,
     val hasError: Boolean = false,

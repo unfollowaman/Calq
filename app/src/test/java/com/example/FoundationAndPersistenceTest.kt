@@ -10,6 +10,7 @@ import com.example.data.SavedCalculationRepository
 import com.example.data.preferences.AccentColorPreset
 import com.example.data.preferences.DataStorePreferencesRepository
 import com.example.data.preferences.InMemoryPreferencesRepository
+import com.example.data.preferences.UserPreferences
 import com.example.math.AngleUnit
 import com.example.math.NumberFormatStyle
 import com.example.math.NumberFormatter
@@ -115,16 +116,20 @@ class FoundationAndPersistenceTest {
     fun dataStore_persists_all_six_settings_across_restarts() = runTest {
         val file = File(tempFolder.root, "calq_prefs_test.preferences_pb")
 
+        assertFalse(UserPreferences().isSoundEnabled)
+
         // Session 1: write all 6 preferences to real Jetpack DataStore file
         val scope1 = CoroutineScope(SupervisorJob() + Dispatchers.IO)
         val store1 = PreferenceDataStoreFactory.create(scope = scope1) { file }
         val repo1 = DataStorePreferencesRepository(store1)
 
+        assertFalse(repo1.userPreferences.first().isSoundEnabled)
+
         repo1.setDarkTheme(true)
         repo1.setAngleUnit(AngleUnit.RAD)
         repo1.setNumberFormat(NumberFormatStyle.SCIENTIFIC)
         repo1.setHapticsEnabled(false)
-        repo1.setSoundEnabled(false)
+        repo1.setSoundEnabled(true)
         repo1.setAccentColor(AccentColorPreset.EMERALD_CHARCOAL)
 
         val savedInSession1 = repo1.userPreferences.first()
@@ -132,7 +137,7 @@ class FoundationAndPersistenceTest {
         assertEquals(AngleUnit.RAD, savedInSession1.angleUnit)
         assertEquals(NumberFormatStyle.SCIENTIFIC, savedInSession1.numberFormat)
         assertFalse(savedInSession1.isHapticsEnabled)
-        assertFalse(savedInSession1.isSoundEnabled)
+        assertTrue(savedInSession1.isSoundEnabled)
         assertEquals(AccentColorPreset.EMERALD_CHARCOAL, savedInSession1.accentColor)
         scope1.cancel()
 
@@ -151,11 +156,13 @@ class FoundationAndPersistenceTest {
         val repo = InMemoryPreferencesRepository()
         val vm = SettingsViewModel(repo)
 
+        assertFalse(repo.userPreferences.first().isSoundEnabled)
+
         vm.setDarkTheme(true)
         vm.setAngleUnit(AngleUnit.RAD)
         vm.setNumberFormat(NumberFormatStyle.THOUSANDS_SEPARATORS)
         vm.setHapticsEnabled(false)
-        vm.setSoundEnabled(false)
+        vm.setSoundEnabled(true)
         vm.setAccentColor(AccentColorPreset.COBALT_AMBER)
         testScheduler.advanceUntilIdle()
 
@@ -164,7 +171,7 @@ class FoundationAndPersistenceTest {
         assertEquals(AngleUnit.RAD, prefs.angleUnit)
         assertEquals(NumberFormatStyle.THOUSANDS_SEPARATORS, prefs.numberFormat)
         assertFalse(prefs.isHapticsEnabled)
-        assertFalse(prefs.isSoundEnabled)
+        assertTrue(prefs.isSoundEnabled)
         assertEquals(AccentColorPreset.COBALT_AMBER, prefs.accentColor)
     }
 

@@ -113,7 +113,7 @@ data class UserPreferences(
     val angleUnit: AngleUnit = AngleUnit.DEG,
     val numberFormat: NumberFormatStyle = NumberFormatStyle.STANDARD,
     val isHapticsEnabled: Boolean = true,
-    val isSoundEnabled: Boolean = true,
+    val isSoundEnabled: Boolean = false,
     val accentColor: AccentColorPreset = AccentColorPreset.CORAL_SLATE,
     val runnerHighScore: Int = 0,
     val isScientificMode: Boolean = false
@@ -182,7 +182,7 @@ class DataStorePreferencesRepository(
                     NumberFormatStyle.entries.firstOrNull { it.name == name }
                 } ?: NumberFormatStyle.STANDARD,
                 isHapticsEnabled = prefs[Keys.HAPTICS_ENABLED] ?: true,
-                isSoundEnabled = prefs[Keys.SOUND_ENABLED] ?: true,
+                isSoundEnabled = prefs[Keys.SOUND_ENABLED] ?: false,
                 accentColor = prefs[Keys.ACCENT_COLOR]?.let { name ->
                     AccentColorPreset.entries.firstOrNull { it.name == name }
                 } ?: AccentColorPreset.CORAL_SLATE,

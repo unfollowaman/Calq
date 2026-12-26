@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -28,15 +29,19 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.DrawerValue
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalDrawerSheet
+import androidx.compose.material3.ModalNavigationDrawer
 import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.rememberDrawerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
@@ -47,13 +52,11 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.ExperimentalComposeUiApi
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.invisibleToUser
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -76,9 +79,7 @@ import com.example.ui.components.CalqHamburgerCloseIcon
 import com.example.ui.components.CalqLogo
 import com.example.ui.components.CalqLogoSizes
 import com.example.ui.components.LocalIsDrawerOpen
-import com.example.ui.components.PaperUnfoldDrawerLayout
 import com.example.ui.components.elasticOverscroll
-import com.example.ui.components.rememberPaperUnfoldDrawerState
 import com.example.ui.theme.CalqMonoTypography
 import com.example.ui.theme.CalqMotion
 import com.example.ui.theme.CalqShapes
@@ -110,8 +111,9 @@ fun CalqAppShell(
     val context = LocalContext.current
     val view = LocalView.current
     val reducedMotion = rememberReducedMotion()
+    val colors = LocalCalqColors.current
     val navController = rememberNavController()
-    val drawerState = rememberPaperUnfoldDrawerState(initialOpen = false)
+    val drawerState = rememberDrawerState(initialValue = DrawerValue.Closed)
     val scope = rememberCoroutineScope()
     val snackbarHostState = remember { SnackbarHostState() }
 
@@ -135,11 +137,15 @@ fun CalqAppShell(
     }
 
     val openDrawer: () -> Unit = {
-        scope.launch { drawerState.open(reducedMotion = reducedMotion) }
+        scope.launch {
+            if (reducedMotion) drawerState.snapTo(DrawerValue.Open) else drawerState.open()
+        }
     }
 
     val closeDrawer: () -> Unit = {
-        scope.launch { drawerState.close(reducedMotion = reducedMotion) }
+        scope.launch {
+            if (reducedMotion) drawerState.snapTo(DrawerValue.Closed) else drawerState.close()
+        }
     }
 
     val showStatusSnackbar: (String) -> Unit = { message ->
@@ -214,7 +220,7 @@ fun CalqAppShell(
     }
 
     fun navigateToTopLevel(route: String) {
-        scope.launch { drawerState.close(reducedMotion = reducedMotion) }
+        closeDrawer()
         if (currentRoute == route) return
         if (route == CalqRoutes.CALCULATOR) {
             navController.popBackStack(CalqRoutes.CALCULATOR, inclusive = false)
@@ -235,10 +241,10 @@ fun CalqAppShell(
     }
 
     BackHandler(enabled = drawerState.isOpen) {
-        scope.launch { drawerState.close(reducedMotion = reducedMotion) }
+        closeDrawer()
     }
 
-    val isDrawerOpen = drawerState.targetOpen
+    val isDrawerOpen = drawerState.targetValue == DrawerValue.Open
     val isChildSubScreen = currentRoute == CalqRoutes.GRAPHING ||
         currentRoute == CalqRoutes.MATRIX ||
         currentRoute == CalqRoutes.CONVERSION_DETAIL ||
@@ -248,19 +254,26 @@ fun CalqAppShell(
         LocalTactileFeedback provides soundManager,
         LocalIsDrawerOpen provides isDrawerOpen
     ) {
-        PaperUnfoldDrawerLayout(
+        ModalNavigationDrawer(
             drawerState = drawerState,
             gesturesEnabled = !isChildSubScreen,
-            reducedMotion = reducedMotion,
-            drawerContent = { isInteractive, contentModifier ->
-                CalqNavigationDrawerSheet(
-                    activeDestination = activeDestination,
-                    isDrawerOpen = isDrawerOpen,
-                    isInteractive = isInteractive,
-                    contentModifier = contentModifier,
-                    onSelectDestination = { dest -> navigateToTopLevel(dest.route) },
-                    onClose = closeDrawer
-                )
+            scrimColor = Color.Black.copy(alpha = 0.44f),
+            drawerContent = {
+                ModalDrawerSheet(
+                    drawerContainerColor = colors.background,
+                    drawerContentColor = colors.onSurface,
+                    drawerShape = CalqShapes.none,
+                    windowInsets = WindowInsets(0, 0, 0, 0),
+                    modifier = Modifier.widthIn(max = 320.dp)
+                ) {
+                    CalqNavigationDrawerSheet(
+                        activeDestination = activeDestination,
+                        isDrawerOpen = isDrawerOpen,
+                        isInteractive = drawerState.isOpen || isDrawerOpen,
+                        onSelectDestination = { dest -> navigateToTopLevel(dest.route) },
+                        onClose = closeDrawer
+                    )
+                }
             },
             modifier = modifier.fillMaxSize()
         ) {
@@ -466,13 +479,11 @@ fun CalqAppShell(
     }
 }
 
-@OptIn(ExperimentalComposeUiApi::class)
 @Composable
 private fun CalqNavigationDrawerSheet(
     activeDestination: DrawerDestination,
     isDrawerOpen: Boolean,
     isInteractive: Boolean,
-    contentModifier: Modifier,
     onSelectDestination: (DrawerDestination) -> Unit,
     onClose: () -> Unit
 ) {
@@ -491,14 +502,6 @@ private fun CalqNavigationDrawerSheet(
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .then(contentModifier)
-                .then(
-                    if (!isInteractive) {
-                        Modifier.semantics { invisibleToUser() }
-                    } else {
-                        Modifier
-                    }
-                )
                 .statusBarsPadding()
                 .navigationBarsPadding()
         ) {

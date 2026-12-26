@@ -211,9 +211,10 @@ class CalculatorViewModelTest {
         testScheduler.advanceUntilIdle()
         assertEquals(AngleUnit.RAD, viewModel.uiState.value.angleUnit)
 
+        assertFalse(viewModel.uiState.value.isSoundEnabled)
         viewModel.toggleSound()
         testScheduler.advanceUntilIdle()
-        assertFalse(viewModel.uiState.value.isSoundEnabled)
+        assertTrue(viewModel.uiState.value.isSoundEnabled)
 
         viewModel.toggleHaptics()
         testScheduler.advanceUntilIdle()

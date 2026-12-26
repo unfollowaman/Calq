@@ -54,7 +54,7 @@ class TactileFeedbackManager(private val context: Context) {
     private var lastStreamId: Int = 0
     private var lastClickTimestampMs: Long = 0L
 
-    var isSoundEnabled: Boolean = true
+    var isSoundEnabled: Boolean = false
     var isHapticsEnabled: Boolean = true
 
     init {
