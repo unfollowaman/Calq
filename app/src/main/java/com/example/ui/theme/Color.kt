@@ -135,7 +135,11 @@ object CalqMotion {
     const val clearExpressionVanishScale = 0.975f
     const val clearVanishLiftDp = 8f
     const val clearExpressionLiftDp = 5f
-    const val clearVanishBlurDp = 2.0f
+    const val clearVanishBlurDp = 0f
+
+    // Expression caret blinking (active window + period)
+    const val caretBlinkPeriodMs = 530
+    const val caretBlinkCycleCount = 5
 }
 
 /**

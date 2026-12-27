@@ -26,12 +26,14 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.clipPath
+import androidx.compose.ui.graphics.layer.GraphicsLayer
 import androidx.compose.ui.graphics.layer.drawLayer
-import androidx.compose.ui.graphics.rememberGraphicsLayer
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalGraphicsContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.IntSize
 import com.example.data.preferences.AccentColorPreset
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.math.hypot
@@ -65,6 +67,11 @@ val LocalThemeWipeController = compositionLocalOf<ThemeWipeController?> { null }
 // Smooth, steady glide curve so the circular reveal travels evenly from the toggle across all corners.
 private val ThemeWipeEasing: Easing = CubicBezierEasing(0.28f, 0.04f, 0.24f, 1.0f)
 
+private class WipeCaptureRequest(
+    val layer: GraphicsLayer,
+    val recorded: CompletableDeferred<Boolean> = CompletableDeferred()
+)
+
 internal fun computeMaxWipeRadius(
     origin: Offset,
     width: Float,
@@ -79,6 +86,10 @@ internal fun computeMaxWipeRadius(
 /**
  * Wraps the root app theme and performs a radial circular wipe when switching between light and dark themes
  * via the Theme selector, expanding evenly from the toggle's coordinates across the full screen.
+ *
+ * Uses event-driven offscreen capture: no GraphicsLayer is allocated or recorded during normal idle
+ * rendering; a temporary GraphicsLayer is created for a single frame only when a wipe starts and is
+ * released immediately once the snapshot bitmap is extracted.
  */
 @Composable
 fun ThemeWipeHost(
@@ -89,17 +100,18 @@ fun ThemeWipeHost(
     content: @Composable (displayedDarkTheme: Boolean) -> Unit
 ) {
     val reducedMotion = rememberReducedMotion()
-    val graphicsLayer = rememberGraphicsLayer()
+    val graphicsContext = LocalGraphicsContext.current
 
     var activeDarkTheme by remember { mutableStateOf(targetDarkTheme) }
     var containerSize by remember { mutableStateOf(IntSize.Zero) }
-    var isRecordingFrozen by remember { mutableStateOf(false) }
+    var pendingCapture by remember { mutableStateOf<WipeCaptureRequest?>(null) }
 
     var isWiping by remember { mutableStateOf(false) }
     var wipeOrigin by remember { mutableStateOf(Offset.Zero) }
     var wipeSnapshot by remember { mutableStateOf<ImageBitmap?>(null) }
     var wipeFallbackColor by remember { mutableStateOf(Color.Transparent) }
     val wipeProgress = remember { Animatable(0f) }
+    val holePath = remember { Path() }
 
     // Expire unconsumed pending origins (e.g., user tapped the already-active theme option)
     LaunchedEffect(controller.requestToken) {
@@ -116,22 +128,38 @@ fun ThemeWipeHost(
         val requestedOrigin = controller.consumeOrigin(fallbackCenter)
 
         if (requestedOrigin == null || reducedMotion || containerSize.width <= 0 || containerSize.height <= 0 || isWiping) {
+            pendingCapture = null
             isWiping = false
             wipeSnapshot = null
-            isRecordingFrozen = false
             wipeProgress.snapTo(0f)
             activeDarkTheme = targetDarkTheme
             return@LaunchedEffect
         }
 
-        isRecordingFrozen = true
+        // Capture a single frame of the previous theme on demand, then immediately release the GraphicsLayer.
+        val captureLayer = graphicsContext.createGraphicsLayer()
+        val request = WipeCaptureRequest(layer = captureLayer)
         val snapshot = try {
-            withTimeoutOrNull(64L) {
-                graphicsLayer.toImageBitmap()
+            pendingCapture = request
+            val didRecord = withTimeoutOrNull(48L) {
+                request.recorded.await()
+            } ?: false
+            if (didRecord) {
+                withTimeoutOrNull(64L) {
+                    captureLayer.toImageBitmap()
+                }
+            } else {
+                null
             }
         } catch (_: Throwable) {
             null
+        } finally {
+            if (pendingCapture === request) {
+                pendingCapture = null
+            }
+            graphicsContext.releaseGraphicsLayer(captureLayer)
         }
+
         val oldBg = buildCalqPalette(darkTheme = activeDarkTheme, accentPreset = accentPreset).background
 
         wipeOrigin = requestedOrigin
@@ -141,18 +169,19 @@ fun ThemeWipeHost(
         isWiping = true
         activeDarkTheme = targetDarkTheme
 
-        wipeProgress.animateTo(
-            targetValue = 1f,
-            animationSpec = tween(
-                durationMillis = CalqMotion.themeWipeDurationMs,
-                easing = ThemeWipeEasing
+        try {
+            wipeProgress.animateTo(
+                targetValue = 1f,
+                animationSpec = tween(
+                    durationMillis = CalqMotion.themeWipeDurationMs,
+                    easing = ThemeWipeEasing
+                )
             )
-        )
-
-        isWiping = false
-        wipeSnapshot = null
-        isRecordingFrozen = false
-        wipeProgress.snapTo(0f)
+        } finally {
+            isWiping = false
+            wipeSnapshot = null
+            wipeProgress.snapTo(0f)
+        }
     }
 
     CompositionLocalProvider(
@@ -168,11 +197,19 @@ fun ThemeWipeHost(
                 modifier = Modifier
                     .fillMaxSize()
                     .drawWithContent {
-                        if (!isRecordingFrozen && !isWiping) {
-                            graphicsLayer.record {
-                                this@drawWithContent.drawContent()
+                        val capture = pendingCapture
+                        if (capture != null && !capture.recorded.isCompleted) {
+                            val recordedOk = try {
+                                capture.layer.record {
+                                    this@drawWithContent.drawContent()
+                                }
+                                drawLayer(capture.layer)
+                                true
+                            } catch (_: Throwable) {
+                                drawContent()
+                                false
                             }
-                            drawLayer(graphicsLayer)
+                            capture.recorded.complete(recordedOk)
                         } else {
                             drawContent()
                         }
@@ -190,14 +227,13 @@ fun ThemeWipeHost(
                 ) {
                     val maxRadius = computeMaxWipeRadius(wipeOrigin, size.width, size.height)
                     val currentRadius = (maxRadius * progress).coerceAtLeast(0f)
-                    val holePath = Path().apply {
-                        addOval(
-                            Rect(
-                                center = wipeOrigin,
-                                radius = currentRadius
-                            )
+                    holePath.reset()
+                    holePath.addOval(
+                        Rect(
+                            center = wipeOrigin,
+                            radius = currentRadius
                         )
-                    }
+                    )
 
                     clipPath(path = holePath, clipOp = ClipOp.Difference) {
                         val snapshot = wipeSnapshot

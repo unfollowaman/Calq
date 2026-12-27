@@ -1,7 +1,6 @@
 package com.example.ui
 
 import android.content.Intent
-import android.os.Build
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
@@ -12,11 +11,7 @@ import androidx.compose.animation.core.Easing
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.LinearOutSlowInEasing
-import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateDpAsState
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
@@ -87,9 +82,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.BlurEffect
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.TileMode
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
@@ -115,7 +108,10 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.repeatOnLifecycle
 import com.example.audio.HapticType
 import com.example.audio.SoundKeyType
 import com.example.audio.TactileFeedbackManager
@@ -813,23 +809,43 @@ private fun StitchCalculatorDisplay(
     val scope = rememberCoroutineScope()
     val exprScrollState = rememberScrollState()
     val resultScrollState = rememberScrollState()
+    val isDrawerOpen = LocalIsDrawerOpen.current
+    val lifecycleOwner = LocalLifecycleOwner.current
     var exprTextLayout by remember { mutableStateOf<TextLayoutResult?>(null) }
     val clampedCursor = cursorIndex.coerceIn(0, expression.length)
-    val caretAlpha = if (!showExpressionCursor) {
-        0f
-    } else if (reducedMotion) {
-        1f
-    } else {
-        val caretTransition = rememberInfiniteTransition(label = "calcExprCaretBlink")
-        caretTransition.animateFloat(
-            initialValue = 1f,
-            targetValue = 0f,
-            animationSpec = infiniteRepeatable(
-                animation = tween(durationMillis = 530, easing = LinearEasing),
-                repeatMode = RepeatMode.Reverse
-            ),
-            label = "calcExprCaretAlpha"
-        ).value
+    val caretAlphaAnim = remember { Animatable(if (showExpressionCursor) 1f else 0f) }
+    var caretActivityNonce by remember { mutableLongStateOf(0L) }
+    LaunchedEffect(
+        showExpressionCursor,
+        reducedMotion,
+        isDrawerOpen,
+        expression,
+        clampedCursor,
+        angleUnit,
+        caretActivityNonce
+    ) {
+        if (!showExpressionCursor) {
+            caretAlphaAnim.snapTo(0f)
+            return@LaunchedEffect
+        }
+        if (reducedMotion || isDrawerOpen) {
+            caretAlphaAnim.snapTo(1f)
+            return@LaunchedEffect
+        }
+        lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            caretAlphaAnim.snapTo(1f)
+            repeat(CalqMotion.caretBlinkCycleCount) {
+                caretAlphaAnim.animateTo(
+                    targetValue = 0f,
+                    animationSpec = tween(durationMillis = CalqMotion.caretBlinkPeriodMs, easing = LinearEasing)
+                )
+                caretAlphaAnim.animateTo(
+                    targetValue = 1f,
+                    animationSpec = tween(durationMillis = CalqMotion.caretBlinkPeriodMs, easing = LinearEasing)
+                )
+            }
+            caretAlphaAnim.snapTo(1f)
+        }
     }
     val caretColor = colors.primary
 
@@ -1293,6 +1309,7 @@ private fun StitchCalculatorDisplay(
                                                 val layout = exprTextLayout
                                                 if (layout != null) {
                                                     val offset = layout.getOffsetForPosition(tapOffset)
+                                                    caretActivityNonce += 1L
                                                     onCursorChange(offset.coerceIn(0, expression.length))
                                                 }
                                             }
@@ -1300,13 +1317,14 @@ private fun StitchCalculatorDisplay(
                                     }
                                     .drawWithContent {
                                         drawContent()
-                                        if (showExpressionCursor && activeGhost == null && caretAlpha > 0.01f && expression.isNotEmpty()) {
+                                        val currentCaretAlpha = caretAlphaAnim.value
+                                        if (showExpressionCursor && activeGhost == null && currentCaretAlpha > 0.01f && expression.isNotEmpty()) {
                                             val caretRect = exprTextLayout?.getCursorRect(clampedCursor)
                                             if (caretRect != null) {
                                                 val strokeWidthPx = 2.dp.toPx()
                                                 val x = caretRect.left.coerceIn(strokeWidthPx / 2f, size.width - strokeWidthPx / 2f)
                                                 drawLine(
-                                                    color = caretColor.copy(alpha = caretAlpha),
+                                                    color = caretColor.copy(alpha = currentCaretAlpha),
                                                     start = Offset(x, caretRect.top),
                                                     end = Offset(x, caretRect.bottom),
                                                     strokeWidth = strokeWidthPx
@@ -1459,6 +1477,7 @@ private fun StitchCalculatorDisplay(
                                                 val layout = exprTextLayout
                                                 if (layout != null) {
                                                     val offset = layout.getOffsetForPosition(tapOffset)
+                                                    caretActivityNonce += 1L
                                                     onCursorChange(offset.coerceIn(0, expression.length))
                                                 }
                                             }
@@ -1466,13 +1485,14 @@ private fun StitchCalculatorDisplay(
                                     }
                                     .drawWithContent {
                                         drawContent()
-                                        if (showExpressionCursor && activeGhost == null && caretAlpha > 0.01f && expression.isNotEmpty()) {
+                                        val currentCaretAlpha = caretAlphaAnim.value
+                                        if (showExpressionCursor && activeGhost == null && currentCaretAlpha > 0.01f && expression.isNotEmpty()) {
                                             val caretRect = exprTextLayout?.getCursorRect(clampedCursor)
                                             if (caretRect != null) {
                                                 val strokeWidthPx = 2.dp.toPx()
                                                 val x = caretRect.left.coerceIn(strokeWidthPx / 2f, size.width - strokeWidthPx / 2f)
                                                 drawLine(
-                                                    color = caretColor.copy(alpha = caretAlpha),
+                                                    color = caretColor.copy(alpha = currentCaretAlpha),
                                                     start = Offset(x, caretRect.top),
                                                     end = Offset(x, caretRect.bottom),
                                                     strokeWidth = strokeWidthPx
@@ -1619,7 +1639,6 @@ private fun StitchCalculatorDisplay(
                 val mainAlpha = (1f - mainAlphaT).coerceIn(0f, 1f)
                 val mainScale = 1f - (1f - CalqMotion.clearVanishScale) * mainMotionT
                 val mainLiftPx = with(density) { (CalqMotion.clearVanishLiftDp * mainMotionT).dp.toPx() }
-                val mainBlurPx = with(density) { (CalqMotion.clearVanishBlurDp * mainAlphaT).dp.toPx() }
 
                 Column(
                     modifier = if (isLandscape) {
@@ -1678,9 +1697,6 @@ private fun StitchCalculatorDisplay(
                                     scaleY = mainScale
                                     alpha = mainAlpha
                                     transformOrigin = TransformOrigin(1f, 0.5f)
-                                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && mainBlurPx >= 0.5f) {
-                                        renderEffect = BlurEffect(mainBlurPx, mainBlurPx, TileMode.Decal)
-                                    }
                                 }
                                 .clipToBounds(),
                             contentAlignment = Alignment.CenterEnd
