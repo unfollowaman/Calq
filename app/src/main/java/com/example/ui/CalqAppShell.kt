@@ -51,9 +51,11 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -126,10 +128,12 @@ fun CalqAppShell(
     val savedUndoBatch = remember { PendingUndoBatch<SavedCalculationEntity, Long> { it.id } }
 
     val prefs by settingsViewModel.preferences.collectAsStateWithLifecycle()
-    val calcState by calculatorViewModel.uiState.collectAsStateWithLifecycle()
+    val calcMode by calculatorViewModel.mode.collectAsStateWithLifecycle()
     val backStackEntry by navController.currentBackStackEntryAsState()
     val currentRoute = backStackEntry?.destination?.route
-    val activeDestination = DrawerDestination.fromRoute(currentRoute)
+    val currentRouteState by rememberUpdatedState(currentRoute)
+    val reducedMotionState by rememberUpdatedState(reducedMotion)
+    val activeDestination = remember(currentRoute) { DrawerDestination.fromRoute(currentRoute) }
 
     val soundManager = remember(context) { TactileFeedbackManager(context.applicationContext) }
     LaunchedEffect(prefs.isSoundEnabled, prefs.isHapticsEnabled) {
@@ -140,115 +144,169 @@ fun CalqAppShell(
         onDispose { soundManager.release() }
     }
 
-    val openDrawer: () -> Unit = {
-        scope.launch {
-            if (reducedMotion) drawerState.snapTo(DrawerValue.Open) else drawerState.open()
-        }
-    }
-
-    val closeDrawer: () -> Unit = {
-        scope.launch {
-            if (reducedMotion) drawerState.snapTo(DrawerValue.Closed) else drawerState.close()
-        }
-    }
-
-    val showStatusSnackbar: (String) -> Unit = { message ->
-        scope.launch {
-            snackbarHostState.currentSnackbarData?.dismiss()
-            snackbarHostState.showSnackbar(
-                message = message,
-                duration = SnackbarDuration.Short
-            )
-        }
-    }
-
-    val onDeleteHistoryWithUndo: (CalculationEntity) -> Unit = { item ->
-        calculatorViewModel.deleteHistoryItem(item.id)
-        val snapshot = historyUndoBatch.recordDeletion(item)
-        scope.launch {
-            snackbarHostState.currentSnackbarData?.dismiss()
-            val message = if (snapshot.count == 1) {
-                "Entry deleted"
-            } else {
-                "${snapshot.count} entries deleted"
+    val openDrawer: () -> Unit = remember(drawerState, scope) {
+        {
+            scope.launch {
+                if (reducedMotionState) drawerState.snapTo(DrawerValue.Open) else drawerState.open()
             }
-            val result = snackbarHostState.showSnackbar(
-                message = message,
-                actionLabel = "Undo",
-                duration = SnackbarDuration.Short
-            )
-            when (result) {
-                SnackbarResult.ActionPerformed -> {
-                    val toRestore = historyUndoBatch.consumeForUndo()
-                    if (toRestore.isNotEmpty()) {
-                        calculatorViewModel.restoreHistoryItems(toRestore)
-                        soundManager.performHaptic(view, HapticType.CONFIRM)
+        }
+    }
+
+    val closeDrawer: () -> Unit = remember(drawerState, scope) {
+        {
+            scope.launch {
+                if (reducedMotionState) drawerState.snapTo(DrawerValue.Closed) else drawerState.close()
+            }
+        }
+    }
+
+    val showStatusSnackbar: (String) -> Unit = remember(scope, snackbarHostState) {
+        { message ->
+            scope.launch {
+                snackbarHostState.currentSnackbarData?.dismiss()
+                snackbarHostState.showSnackbar(
+                    message = message,
+                    duration = SnackbarDuration.Short
+                )
+            }
+        }
+    }
+
+    val onDeleteHistoryWithUndo: (CalculationEntity) -> Unit = remember(
+        calculatorViewModel,
+        historyUndoBatch,
+        scope,
+        snackbarHostState,
+        soundManager,
+        view
+    ) {
+        { item ->
+            calculatorViewModel.deleteHistoryItem(item.id)
+            val snapshot = historyUndoBatch.recordDeletion(item)
+            scope.launch {
+                snackbarHostState.currentSnackbarData?.dismiss()
+                val message = if (snapshot.count == 1) {
+                    "Entry deleted"
+                } else {
+                    "${snapshot.count} entries deleted"
+                }
+                val result = snackbarHostState.showSnackbar(
+                    message = message,
+                    actionLabel = "Undo",
+                    duration = SnackbarDuration.Short
+                )
+                when (result) {
+                    SnackbarResult.ActionPerformed -> {
+                        val toRestore = historyUndoBatch.consumeForUndo()
+                        if (toRestore.isNotEmpty()) {
+                            calculatorViewModel.restoreHistoryItems(toRestore)
+                            soundManager.performHaptic(view, HapticType.CONFIRM)
+                        }
+                    }
+                    SnackbarResult.Dismissed -> {
+                        historyUndoBatch.expireIfVersionMatches(snapshot.version)
                     }
                 }
-                SnackbarResult.Dismissed -> {
-                    historyUndoBatch.expireIfVersionMatches(snapshot.version)
-                }
             }
         }
     }
 
-    val onDeleteSavedWithUndo: (SavedCalculationEntity) -> Unit = { item ->
-        savedCalculationsViewModel.deleteSavedCalculation(item.id)
-        val snapshot = savedUndoBatch.recordDeletion(item)
-        scope.launch {
-            snackbarHostState.currentSnackbarData?.dismiss()
-            val message = if (snapshot.count == 1) {
-                val label = item.title.trim()
-                if (label.isNotEmpty()) "Removed \"$label\"" else "Removed saved calculation"
-            } else {
-                "Removed ${snapshot.count} saved calculations"
-            }
-            val result = snackbarHostState.showSnackbar(
-                message = message,
-                actionLabel = "Undo",
-                duration = SnackbarDuration.Short
-            )
-            when (result) {
-                SnackbarResult.ActionPerformed -> {
-                    val toRestore = savedUndoBatch.consumeForUndo()
-                    if (toRestore.isNotEmpty()) {
-                        savedCalculationsViewModel.restoreSavedCalculations(toRestore)
-                        soundManager.performHaptic(view, HapticType.CONFIRM)
+    val onDeleteSavedWithUndo: (SavedCalculationEntity) -> Unit = remember(
+        savedCalculationsViewModel,
+        savedUndoBatch,
+        scope,
+        snackbarHostState,
+        soundManager,
+        view
+    ) {
+        { item ->
+            savedCalculationsViewModel.deleteSavedCalculation(item.id)
+            val snapshot = savedUndoBatch.recordDeletion(item)
+            scope.launch {
+                snackbarHostState.currentSnackbarData?.dismiss()
+                val message = if (snapshot.count == 1) {
+                    val label = item.title.trim()
+                    if (label.isNotEmpty()) "Removed \"$label\"" else "Removed saved calculation"
+                } else {
+                    "Removed ${snapshot.count} saved calculations"
+                }
+                val result = snackbarHostState.showSnackbar(
+                    message = message,
+                    actionLabel = "Undo",
+                    duration = SnackbarDuration.Short
+                )
+                when (result) {
+                    SnackbarResult.ActionPerformed -> {
+                        val toRestore = savedUndoBatch.consumeForUndo()
+                        if (toRestore.isNotEmpty()) {
+                            savedCalculationsViewModel.restoreSavedCalculations(toRestore)
+                            soundManager.performHaptic(view, HapticType.CONFIRM)
+                        }
+                    }
+                    SnackbarResult.Dismissed -> {
+                        savedUndoBatch.expireIfVersionMatches(snapshot.version)
                     }
                 }
-                SnackbarResult.Dismissed -> {
-                    savedUndoBatch.expireIfVersionMatches(snapshot.version)
+            }
+        }
+    }
+
+    val navigateToTopLevel: (String) -> Unit = remember(navController, closeDrawer) {
+        { route ->
+            closeDrawer()
+            if (currentRouteState != route) {
+                if (route == CalqRoutes.CALCULATOR) {
+                    navController.popBackStack(CalqRoutes.CALCULATOR, inclusive = false)
+                } else {
+                    navController.navigate(route) {
+                        popUpTo(CalqRoutes.CALCULATOR) {
+                            inclusive = false
+                        }
+                        launchSingleTop = true
+                    }
                 }
             }
         }
     }
 
-    fun navigateToTopLevel(route: String) {
-        closeDrawer()
-        if (currentRoute == route) return
-        if (route == CalqRoutes.CALCULATOR) {
-            navController.popBackStack(CalqRoutes.CALCULATOR, inclusive = false)
-        } else {
-            navController.navigate(route) {
-                popUpTo(CalqRoutes.CALCULATOR) {
-                    inclusive = false
-                }
-                launchSingleTop = true
+    val navigateBackToPrevious: () -> Unit = remember(navController, navigateToTopLevel) {
+        {
+            if (!navController.popBackStack()) {
+                navigateToTopLevel(CalqRoutes.CALCULATOR)
             }
         }
     }
 
-    val navigateBackToPrevious: () -> Unit = {
-        if (!navController.popBackStack()) {
-            navigateToTopLevel(CalqRoutes.CALCULATOR)
+    val saveCalculationAndNotify: (String, String, String) -> Unit = remember(
+        savedCalculationsViewModel,
+        soundManager,
+        view,
+        showStatusSnackbar
+    ) {
+        { expr, res, title ->
+            savedCalculationsViewModel.saveCalculation(expr, res, title)
+            soundManager.performHaptic(view, HapticType.CONFIRM)
+            showStatusSnackbar("Saved calculation")
         }
     }
 
-    BackHandler(enabled = drawerState.isOpen) {
-        closeDrawer()
+    val onSelectDrawerDestination: (DrawerDestination) -> Unit = remember(navigateToTopLevel) {
+        { dest -> navigateToTopLevel(dest.route) }
     }
 
-    val isDrawerOpen = drawerState.targetValue == DrawerValue.Open
+    val isDrawerSettledOpen by remember(drawerState) {
+        derivedStateOf { drawerState.isOpen }
+    }
+    val isDrawerOpen by remember(drawerState) {
+        derivedStateOf { drawerState.targetValue == DrawerValue.Open }
+    }
+    val isDrawerInteractive by remember(drawerState) {
+        derivedStateOf { drawerState.isOpen || drawerState.targetValue == DrawerValue.Open }
+    }
+
+    BackHandler(enabled = isDrawerSettledOpen) {
+        closeDrawer()
+    }
 
     CompositionLocalProvider(
         LocalTactileFeedback provides soundManager,
@@ -256,7 +314,7 @@ fun CalqAppShell(
     ) {
         ModalNavigationDrawer(
             drawerState = drawerState,
-            gesturesEnabled = drawerState.isOpen || isDrawerOpen,
+            gesturesEnabled = isDrawerInteractive,
             scrimColor = Color.Black.copy(alpha = 0.44f),
             drawerContent = {
                 ModalDrawerSheet(
@@ -269,8 +327,8 @@ fun CalqAppShell(
                     CalqNavigationDrawerSheet(
                         activeDestination = activeDestination,
                         isDrawerOpen = isDrawerOpen,
-                        isInteractive = drawerState.isOpen || isDrawerOpen,
-                        onSelectDestination = { dest -> navigateToTopLevel(dest.route) },
+                        isInteractive = isDrawerInteractive,
+                        onSelectDestination = onSelectDrawerDestination,
                         onClose = closeDrawer
                     )
                 }
@@ -318,11 +376,7 @@ fun CalqAppShell(
                             viewModel = calculatorViewModel,
                             soundManager = soundManager,
                             onOpenMenu = openDrawer,
-                            onSaveCalculation = { expr, res, title ->
-                                savedCalculationsViewModel.saveCalculation(expr, res, title)
-                                soundManager.performHaptic(view, HapticType.CONFIRM)
-                                showStatusSnackbar("Saved calculation")
-                            },
+                            onSaveCalculation = saveCalculationAndNotify,
                             onOpenHistory = { navigateToTopLevel(CalqRoutes.HISTORY) },
                             onShowMessage = showStatusSnackbar
                         )
@@ -330,7 +384,7 @@ fun CalqAppShell(
 
                     composable(CalqRoutes.MODES) {
                         ModesScreen(
-                            currentCalculatorMode = calcState.mode,
+                            currentCalculatorMode = calcMode,
                             onOpenMenu = openDrawer,
                             onNavigateBack = null,
                             onSelectStandard = {
@@ -363,11 +417,7 @@ fun CalqAppShell(
                                 calculatorViewModel.recallCalculation(entity)
                                 navigateToTopLevel(CalqRoutes.CALCULATOR)
                             },
-                            onSaveCalculation = { expr, res, title ->
-                                savedCalculationsViewModel.saveCalculation(expr, res, title)
-                                soundManager.performHaptic(view, HapticType.CONFIRM)
-                                showStatusSnackbar("Saved calculation")
-                            },
+                            onSaveCalculation = saveCalculationAndNotify,
                             onDeleteHistoryItem = onDeleteHistoryWithUndo,
                             onShowMessage = showStatusSnackbar
                         )

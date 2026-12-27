@@ -155,7 +155,10 @@ fun ThemeWipeHost(
         wipeProgress.snapTo(0f)
     }
 
-    CompositionLocalProvider(LocalThemeWipeController provides controller) {
+    CompositionLocalProvider(
+        LocalThemeWipeController provides controller,
+        LocalReducedMotion provides reducedMotion
+    ) {
         Box(
             modifier = modifier
                 .fillMaxSize()

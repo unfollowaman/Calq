@@ -38,16 +38,50 @@ sealed class SaveValidationResult {
 object MathEngine {
 
     private const val UNARY_NEG_PRECEDENCE = 3
+    private const val MAX_EVAL_CACHE_SIZE = 64
+    private const val MAX_CACHED_EXPR_LENGTH = 256
+
+    private val OP_PLUS = MathToken.OperatorToken("+", precedence = 1)
+    private val OP_MINUS = MathToken.OperatorToken("-", precedence = 1)
+    private val OP_MULT = MathToken.OperatorToken("×", precedence = 2)
+    private val OP_DIV = MathToken.OperatorToken("÷", precedence = 2)
+    private val OP_POW = MathToken.OperatorToken("^", precedence = 4, isRightAssociative = true)
+    private val FN_FACT = MathToken.FunctionToken("fact")
+    private val FN_SQRT = MathToken.FunctionToken("sqrt")
 
     private val OPERATORS = mapOf(
-        "+" to MathToken.OperatorToken("+", precedence = 1),
-        "-" to MathToken.OperatorToken("-", precedence = 1),
-        "×" to MathToken.OperatorToken("×", precedence = 2),
-        "*" to MathToken.OperatorToken("×", precedence = 2),
-        "÷" to MathToken.OperatorToken("÷", precedence = 2),
-        "/" to MathToken.OperatorToken("÷", precedence = 2),
-        "^" to MathToken.OperatorToken("^", precedence = 4, isRightAssociative = true)
+        "+" to OP_PLUS,
+        "-" to OP_MINUS,
+        "×" to OP_MULT,
+        "*" to OP_MULT,
+        "÷" to OP_DIV,
+        "/" to OP_DIV,
+        "^" to OP_POW
     )
+
+    private data class EvalCacheKey(val expression: String, val angleUnit: AngleUnit)
+
+    private val evalCache = object : LinkedHashMap<EvalCacheKey, EvaluationResult>(
+        MAX_EVAL_CACHE_SIZE,
+        0.75f,
+        true
+    ) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<EvalCacheKey, EvaluationResult>?): Boolean {
+            return size > MAX_EVAL_CACHE_SIZE
+        }
+    }
+
+    private val usDecimalSymbols = DecimalFormatSymbols(Locale.US)
+
+    private val sciDisplayFormat = object : ThreadLocal<DecimalFormat>() {
+        override fun initialValue(): DecimalFormat = DecimalFormat("0.######E0", usDecimalSymbols)
+    }
+
+    private val standardDisplayFormat = object : ThreadLocal<DecimalFormat>() {
+        override fun initialValue(): DecimalFormat = DecimalFormat("#,##0.##########", usDecimalSymbols).apply {
+            isGroupingUsed = false
+        }
+    }
 
     private val FUNCTIONS = setOf(
         "sin", "cos", "tan",
@@ -56,6 +90,29 @@ object MathEngine {
         "√", "sqrt", "cbrt",
         "abs", "fact"
     )
+
+    private fun sanitizeExpression(raw: String): String {
+        var needsSanitize = false
+        for (i in raw.indices) {
+            val ch = raw[i]
+            if (ch == ' ' || ch == '×' || ch == '÷' || ch == '−' || ch == '·') {
+                needsSanitize = true
+                break
+            }
+        }
+        if (!needsSanitize) return raw
+        val sb = StringBuilder(raw.length)
+        for (i in raw.indices) {
+            when (val ch = raw[i]) {
+                ' ' -> Unit
+                '×', '·' -> sb.append('*')
+                '÷' -> sb.append('/')
+                '−' -> sb.append('-')
+                else -> sb.append(ch)
+            }
+        }
+        return sb.toString()
+    }
 
     /**
      * Auto-balances unclosed parentheses by counting opening and closing parens.
@@ -81,14 +138,9 @@ object MathEngine {
      * distinct unary negation, and implicit multiplication.
      */
     fun tokenize(rawExpression: String): List<MathToken> {
-        val sanitized = rawExpression
-            .replace(" ", "")
-            .replace("×", "*")
-            .replace("÷", "/")
-            .replace("−", "-")
-            .replace("·", "*")
+        val sanitized = sanitizeExpression(rawExpression)
 
-        val tokens = mutableListOf<MathToken>()
+        val tokens = ArrayList<MathToken>(sanitized.length.coerceAtLeast(4))
         var i = 0
         val len = sanitized.length
 
@@ -110,7 +162,7 @@ object MathEngine {
             when {
                 c == 'π' -> {
                     if (shouldInsertImplicitMult(true)) {
-                        tokens.add(OPERATORS["*"]!!)
+                        tokens.add(OP_MULT)
                     }
                     val tok = MathToken.NumberToken(Math.PI, "π")
                     tokens.add(tok)
@@ -120,7 +172,7 @@ object MathEngine {
 
                 c.isDigit() || (c == '.' && i + 1 < len && sanitized[i + 1].isDigit()) -> {
                     if (shouldInsertImplicitMult(true)) {
-                        tokens.add(OPERATORS["*"]!!)
+                        tokens.add(OP_MULT)
                     }
                     val start = i
                     var hasDot = (c == '.')
@@ -158,7 +210,7 @@ object MathEngine {
 
                 c == '(' -> {
                     if (shouldInsertImplicitMult(true)) {
-                        tokens.add(OPERATORS["*"]!!)
+                        tokens.add(OP_MULT)
                     }
                     tokens.add(MathToken.OpenParen)
                     lastToken = MathToken.OpenParen
@@ -178,8 +230,8 @@ object MathEngine {
                 }
 
                 c == '!' -> {
-                    tokens.add(MathToken.FunctionToken("fact"))
-                    lastToken = MathToken.FunctionToken("fact")
+                    tokens.add(FN_FACT)
+                    lastToken = FN_FACT
                     i++
                 }
 
@@ -204,7 +256,14 @@ object MathEngine {
                         }
                         i++
                     } else {
-                        val opToken = OPERATORS[c.toString()] ?: MathToken.OperatorToken(c.toString(), 1)
+                        val opToken = when (c) {
+                            '+' -> OP_PLUS
+                            '-' -> OP_MINUS
+                            '*' -> OP_MULT
+                            '/' -> OP_DIV
+                            '^' -> OP_POW
+                            else -> OPERATORS[c.toString()] ?: MathToken.OperatorToken(c.toString(), 1)
+                        }
                         tokens.add(opToken)
                         lastToken = opToken
                         i++
@@ -213,11 +272,10 @@ object MathEngine {
 
                 c == '√' -> {
                     if (shouldInsertImplicitMult(true)) {
-                        tokens.add(OPERATORS["*"]!!)
+                        tokens.add(OP_MULT)
                     }
-                    val fnToken = MathToken.FunctionToken("sqrt")
-                    tokens.add(fnToken)
-                    lastToken = fnToken
+                    tokens.add(FN_SQRT)
+                    lastToken = FN_SQRT
                     i++
                 }
 
@@ -232,7 +290,7 @@ object MathEngine {
                     when (lower) {
                         "pi" -> {
                             if (shouldInsertImplicitMult(true)) {
-                                tokens.add(OPERATORS["*"]!!)
+                                tokens.add(OP_MULT)
                             }
                             val tok = MathToken.NumberToken(Math.PI, rawWord)
                             tokens.add(tok)
@@ -240,7 +298,7 @@ object MathEngine {
                         }
                         "e" -> {
                             if (shouldInsertImplicitMult(true)) {
-                                tokens.add(OPERATORS["*"]!!)
+                                tokens.add(OP_MULT)
                             }
                             val tok = MathToken.NumberToken(Math.E, rawWord)
                             tokens.add(tok)
@@ -248,7 +306,7 @@ object MathEngine {
                         }
                         else -> {
                             if (shouldInsertImplicitMult(true)) {
-                                tokens.add(OPERATORS["*"]!!)
+                                tokens.add(OP_MULT)
                             }
                             val mappedName = when (lower) {
                                 "sqrt" -> "sqrt"
@@ -418,24 +476,24 @@ object MathEngine {
      * Evaluates RPN tokens with the given angle unit.
      */
     fun evaluateRpn(rpn: List<MathToken>, angleUnit: AngleUnit): Double {
-        val stack = ArrayDeque<Double>()
+        val stack = DoubleArray(rpn.size.coerceAtLeast(1) + 4)
+        var sp = 0
 
         for (token in rpn) {
             when (token) {
                 is MathToken.NumberToken -> {
-                    stack.push(token.value)
+                    stack[sp++] = token.value
                 }
 
                 MathToken.UnaryNeg -> {
-                    if (stack.isEmpty()) throw IllegalArgumentException("Malformed expression")
-                    val a = stack.pop()
-                    stack.push(-a)
+                    if (sp < 1) throw IllegalArgumentException("Malformed expression")
+                    stack[sp - 1] = -stack[sp - 1]
                 }
 
                 is MathToken.OperatorToken -> {
-                    if (stack.size < 2) throw IllegalArgumentException("Malformed expression")
-                    val b = stack.pop()
-                    val a = stack.pop()
+                    if (sp < 2) throw IllegalArgumentException("Malformed expression")
+                    val b = stack[--sp]
+                    val a = stack[--sp]
                     val res = when (token.symbol) {
                         "+" -> a + b
                         "-" -> a - b
@@ -447,12 +505,12 @@ object MathEngine {
                         "^" -> a.pow(b)
                         else -> throw IllegalArgumentException("Unknown operator: ${token.symbol}")
                     }
-                    stack.push(res)
+                    stack[sp++] = res
                 }
 
                 is MathToken.FunctionToken -> {
-                    if (stack.isEmpty()) throw IllegalArgumentException("Missing operand for ${token.name}")
-                    val a = stack.pop()
+                    if (sp < 1) throw IllegalArgumentException("Missing operand for ${token.name}")
+                    val a = stack[--sp]
                     val res = when (token.name) {
                         "sin" -> {
                             val rad = if (angleUnit == AngleUnit.DEG) Math.toRadians(a) else a
@@ -508,24 +566,23 @@ object MathEngine {
                         }
                         else -> throw IllegalArgumentException("Unknown function: ${token.name}")
                     }
-                    stack.push(res)
+                    stack[sp++] = res
                 }
 
                 MathToken.Percent -> {
-                    if (stack.isEmpty()) throw IllegalArgumentException("Missing operand for %")
-                    val a = stack.pop()
-                    stack.push(a / 100.0)
+                    if (sp < 1) throw IllegalArgumentException("Missing operand for %")
+                    stack[sp - 1] = stack[sp - 1] / 100.0
                 }
 
                 else -> {}
             }
         }
 
-        if (stack.size != 1) {
+        if (sp != 1) {
             throw IllegalArgumentException("Malformed expression")
         }
 
-        return stack.pop()
+        return stack[0]
     }
 
     private fun factorial(n: Int): Double {
@@ -546,38 +603,50 @@ object MathEngine {
             return EvaluationResult(0.0, "0")
         }
 
-        return try {
+        val cacheKey = if (trimmed.length <= MAX_CACHED_EXPR_LENGTH) {
+            EvalCacheKey(trimmed, angleUnit)
+        } else {
+            null
+        }
+
+        if (cacheKey != null) {
+            synchronized(evalCache) {
+                evalCache[cacheKey]?.let { return it }
+            }
+        }
+
+        val computed = try {
             val balanced = balanceParentheses(trimmed)
             val tokens = tokenize(balanced)
             if (tokens.isEmpty()) {
-                return EvaluationResult(0.0, "0")
-            }
-            val processedTokens = preprocessPercentages(tokens)
-            val rpn = toRpn(processedTokens)
-            val rawValue = evaluateRpn(rpn, angleUnit)
+                EvaluationResult(0.0, "0")
+            } else {
+                val processedTokens = preprocessPercentages(tokens)
+                val rpn = toRpn(processedTokens)
+                val rawValue = evaluateRpn(rpn, angleUnit)
 
-            if (rawValue.isNaN()) {
-                return EvaluationResult(
-                    value = Double.NaN,
-                    formatted = "Error",
-                    isError = true,
-                    errorMessage = "Math Error"
-                )
+                when {
+                    rawValue.isNaN() -> EvaluationResult(
+                        value = Double.NaN,
+                        formatted = "Error",
+                        isError = true,
+                        errorMessage = "Math Error"
+                    )
+                    rawValue.isInfinite() -> EvaluationResult(
+                        value = rawValue,
+                        formatted = if (rawValue > 0) "∞" else "-∞",
+                        isError = true,
+                        errorMessage = "Result overflow"
+                    )
+                    else -> {
+                        val cleaned = cleanupDouble(rawValue)
+                        EvaluationResult(
+                            value = cleaned,
+                            formatted = formatDisplayNumber(cleaned)
+                        )
+                    }
+                }
             }
-            if (rawValue.isInfinite()) {
-                return EvaluationResult(
-                    value = rawValue,
-                    formatted = if (rawValue > 0) "∞" else "-∞",
-                    isError = true,
-                    errorMessage = "Result overflow"
-                )
-            }
-
-            val cleaned = cleanupDouble(rawValue)
-            EvaluationResult(
-                value = cleaned,
-                formatted = formatDisplayNumber(cleaned)
-            )
         } catch (e: ArithmeticException) {
             val msg = e.message.orEmpty()
             when {
@@ -608,6 +677,14 @@ object MathEngine {
                 errorMessage = "Invalid syntax"
             )
         }
+
+        if (cacheKey != null) {
+            synchronized(evalCache) {
+                evalCache[cacheKey] = computed
+            }
+        }
+
+        return computed
     }
 
     /**
@@ -678,12 +755,9 @@ object MathEngine {
         if (absVal == 0.0) return "0"
 
         if (absVal >= 1e11 || (absVal < 1e-5 && absVal > 0)) {
-            val df = DecimalFormat("0.######E0", DecimalFormatSymbols(Locale.US))
-            return df.format(value)
+            return sciDisplayFormat.get()!!.format(value)
         }
 
-        val df = DecimalFormat("#,##0.##########", DecimalFormatSymbols(Locale.US))
-        df.isGroupingUsed = false
-        return df.format(value)
+        return standardDisplayFormat.get()!!.format(value)
     }
 }

@@ -19,6 +19,18 @@ object NumberFormatter {
 
     private val usSymbols = DecimalFormatSymbols(Locale.US)
 
+    private val scientificFormat = object : ThreadLocal<DecimalFormat>() {
+        override fun initialValue(): DecimalFormat = DecimalFormat("0.######E0", usSymbols)
+    }
+
+    private val groupedFormat = object : ThreadLocal<DecimalFormat>() {
+        override fun initialValue(): DecimalFormat = DecimalFormat("#,##0.##########", usSymbols).apply {
+            isGroupingUsed = true
+        }
+    }
+
+    private val PARTIAL_TYPING_REGEX = Regex("""^(-?)(\d+)(\.\d*)?$""")
+
     fun formatDouble(value: Double, style: NumberFormatStyle): String {
         if (value.isNaN()) return "Error"
         if (value.isInfinite()) return if (value > 0) "∞" else "-∞"
@@ -32,16 +44,14 @@ object NumberFormatter {
 
             NumberFormatStyle.THOUSANDS_SEPARATORS -> {
                 if (absVal >= 1e12 || (absVal < 1e-5 && absVal > 0)) {
-                    DecimalFormat("0.######E0", usSymbols).format(cleaned)
+                    scientificFormat.get()!!.format(cleaned)
                 } else {
-                    val df = DecimalFormat("#,##0.##########", usSymbols)
-                    df.isGroupingUsed = true
-                    df.format(cleaned)
+                    groupedFormat.get()!!.format(cleaned)
                 }
             }
 
             NumberFormatStyle.SCIENTIFIC -> {
-                DecimalFormat("0.######E0", usSymbols).format(cleaned)
+                scientificFormat.get()!!.format(cleaned)
             }
         }
     }
@@ -72,8 +82,7 @@ object NumberFormatter {
 
     private fun formatPartialTypingWithCommas(raw: String): String {
         // Only apply thousands commas if raw is purely an optional minus + digits + optional decimal part
-        val regex = Regex("""^(-?)(\d+)(\.\d*)?$""")
-        val match = regex.matchEntire(raw) ?: return raw
+        val match = PARTIAL_TYPING_REGEX.matchEntire(raw) ?: return raw
         val sign = match.groupValues[1]
         val intPart = match.groupValues[2]
         val fracPart = match.groupValues[3]

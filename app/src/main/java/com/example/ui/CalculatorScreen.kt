@@ -145,6 +145,7 @@ import com.example.ui.theme.MulishFontFamily
 import com.example.ui.theme.calqChassisTextFieldColors
 import com.example.ui.theme.rememberReducedMotion
 import com.example.viewmodel.CalculatorMode
+import com.example.viewmodel.CalculatorSessionState
 import com.example.viewmodel.CalculatorUiState
 import com.example.viewmodel.CalculatorViewModel
 import kotlinx.coroutines.coroutineScope
@@ -153,16 +154,28 @@ import kotlinx.coroutines.launch
 import kotlin.math.PI
 import kotlin.math.sin
 
-internal fun buildShareCalculationText(uiState: CalculatorUiState): String {
-    if (uiState.isResultErrorState) return ""
-    val expr = uiState.expression.trim()
-    val result = uiState.primaryResultText.trim()
+internal fun buildShareCalculationText(
+    expression: String,
+    primaryResult: String,
+    isResultErrorState: Boolean
+): String {
+    if (isResultErrorState) return ""
+    val expr = expression.trim()
+    val result = primaryResult.trim()
     return when {
         expr.isNotEmpty() && result.isNotEmpty() && expr != result -> "$expr = $result"
         result.isNotEmpty() && result != "0" -> result
         expr.isNotEmpty() -> expr
         else -> ""
     }
+}
+
+internal fun buildShareCalculationText(uiState: CalculatorUiState): String {
+    return buildShareCalculationText(
+        expression = uiState.expression,
+        primaryResult = uiState.primaryResultText,
+        isResultErrorState = uiState.isResultErrorState
+    )
 }
 
 internal fun createShareCalculationIntent(shareText: String): Intent {
@@ -184,7 +197,8 @@ fun CalculatorScreen(
     onShowMessage: ((String) -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
-    val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    val sessionState by viewModel.sessionState.collectAsStateWithLifecycle()
+    val hasHistory by viewModel.hasHistory.collectAsStateWithLifecycle()
     val colors = LocalCalqColors.current
     val context = LocalContext.current
     val view = LocalView.current
@@ -194,12 +208,18 @@ fun CalculatorScreen(
     var saveTitle by remember { mutableStateOf("") }
     var showQuickHistory by remember { mutableStateOf(false) }
 
-    val canSave = uiState.canSaveCalculation
-    val shareText = remember(uiState.expression, uiState.primaryResultText, uiState.isResultErrorState) {
-        buildShareCalculationText(uiState)
+    val canSave = sessionState.canSaveCalculation
+    val primaryResultText = sessionState.primaryResultText
+    val isResultErrorState = sessionState.isResultErrorState
+    val shareText = remember(sessionState.expression, primaryResultText, isResultErrorState) {
+        buildShareCalculationText(
+            expression = sessionState.expression,
+            primaryResult = primaryResultText,
+            isResultErrorState = isResultErrorState
+        )
     }
     val canShare = shareText.isNotEmpty()
-    val isScientific = uiState.mode == CalculatorMode.SCIENTIFIC
+    val isScientific = sessionState.mode == CalculatorMode.SCIENTIFIC
 
     val sciToggleBg by animateColorAsState(
         targetValue = if (isScientific) colors.primaryContainer else Color.Transparent,
@@ -240,7 +260,8 @@ fun CalculatorScreen(
 
         if (isLandscapeLayout) {
             LandscapeCalculatorLayout(
-                uiState = uiState,
+                sessionState = sessionState,
+                hasHistory = hasHistory,
                 viewModel = viewModel,
                 soundManager = soundManager,
                 canSave = canSave,
@@ -395,20 +416,20 @@ fun CalculatorScreen(
 
                 // 2. Dotted Rounded Display Card (Angle + History + Copy on Left, Editable Expression/Result on Right)
                 StitchCalculatorDisplay(
-                    expression = uiState.expression,
-                    cursorIndex = uiState.cursorIndex,
-                    showExpressionCursor = !uiState.isNewCalculation && uiState.expression.isNotEmpty() && !uiState.isResultErrorState,
-                    primaryResult = uiState.primaryResultText,
-                    angleUnit = uiState.angleUnit,
-                    isErrorState = uiState.isResultErrorState,
-                    supportingErrorText = uiState.primaryResultSupportingText,
-                    evaluationEventId = uiState.evaluationEventId,
-                    errorEventId = uiState.errorEventId,
-                    clearEventId = uiState.clearEventId,
-                    lastClearHadContent = uiState.lastClearHadContent,
+                    expression = sessionState.expression,
+                    cursorIndex = sessionState.cursorIndex,
+                    showExpressionCursor = !sessionState.isNewCalculation && sessionState.expression.isNotEmpty() && !isResultErrorState,
+                    primaryResult = primaryResultText,
+                    angleUnit = sessionState.angleUnit,
+                    isErrorState = isResultErrorState,
+                    supportingErrorText = sessionState.primaryResultSupportingText,
+                    evaluationEventId = sessionState.evaluationEventId,
+                    errorEventId = sessionState.errorEventId,
+                    clearEventId = sessionState.clearEventId,
+                    lastClearHadContent = sessionState.lastClearHadContent,
                     compact = isScientific || isCompactPortrait,
                     reducedMotion = reducedMotion,
-                    hasHistory = uiState.persistedHistory.isNotEmpty(),
+                    hasHistory = hasHistory,
                     soundManager = soundManager,
                     onToggleAngleUnit = {
                         soundManager.performHaptic(view, HapticType.TOGGLE)
@@ -454,17 +475,17 @@ fun CalculatorScreen(
                         ) {
                             val invDuration = if (reducedMotion) 0 else CalqMotion.exitDurationMs
                             val invBg by animateColorAsState(
-                                targetValue = if (uiState.isInverse) colors.primary else colors.surfaceContainerLow,
+                                targetValue = if (sessionState.isInverse) colors.primary else colors.surfaceContainerLow,
                                 animationSpec = tween(invDuration),
                                 label = "invBg"
                             )
                             val invBorder by animateColorAsState(
-                                targetValue = if (uiState.isInverse) colors.primary else colors.outlineVariant,
+                                targetValue = if (sessionState.isInverse) colors.primary else colors.outlineVariant,
                                 animationSpec = tween(invDuration),
                                 label = "invBorder"
                             )
                             val invFg by animateColorAsState(
-                                targetValue = if (uiState.isInverse) colors.onPrimary else colors.onSurface,
+                                targetValue = if (sessionState.isInverse) colors.onPrimary else colors.onSurface,
                                 animationSpec = tween(invDuration),
                                 label = "invFg"
                             )
@@ -478,7 +499,7 @@ fun CalculatorScreen(
                                     }
                                     .testTag("key_inverse")
                                     .semantics {
-                                        contentDescription = if (uiState.isInverse) "Inverse functions active" else "Enable inverse functions"
+                                        contentDescription = if (sessionState.isInverse) "Inverse functions active" else "Enable inverse functions"
                                     },
                                 contentAlignment = Alignment.Center
                             ) {
@@ -499,7 +520,7 @@ fun CalculatorScreen(
                         }
 
                         ScientificKeypad(
-                            uiState = uiState,
+                            isInverse = sessionState.isInverse,
                             soundManager = soundManager,
                             viewModel = viewModel
                         )
@@ -508,7 +529,7 @@ fun CalculatorScreen(
 
                 // 4. Rounded 4x5 Standard Keypad (preserving Backspace and all existing operations)
                 StandardKeypad(
-                    uiState = uiState,
+                    isClearAll = sessionState.isClearAll,
                     soundManager = soundManager,
                     viewModel = viewModel,
                     rowHeight = keypadRowHeight,
@@ -526,7 +547,7 @@ fun CalculatorScreen(
     }
 
     if (showSaveDialog) {
-        val validation = uiState.saveValidation
+        val validation = sessionState.saveValidation
         val validPayload = validation as? SaveValidationResult.Valid
         CalqDialog(
             title = "Save Calculation",
@@ -606,9 +627,11 @@ fun CalculatorScreen(
     }
 
     if (showQuickHistory) {
+        val recentHistory by viewModel.historyEntries.collectAsStateWithLifecycle()
+        val recentEntries = remember(recentHistory) { recentHistory.take(8) }
         QuickHistoryDialog(
-            entries = uiState.persistedHistory.take(8),
-            numberFormat = uiState.numberFormat,
+            entries = recentEntries,
+            numberFormat = sessionState.numberFormat,
             soundManager = soundManager,
             onRecallEntry = { entry ->
                 viewModel.recallCalculation(entry)
@@ -1725,8 +1748,29 @@ fun StandardKeypad(
     keySpacing: Dp = 8.dp,
     modifier: Modifier = Modifier
 ) {
+    StandardKeypad(
+        isClearAll = uiState.expression.isEmpty() && uiState.displayValue == "0",
+        soundManager = soundManager,
+        viewModel = viewModel,
+        rowHeight = rowHeight,
+        roundedStyle = roundedStyle,
+        keySpacing = keySpacing,
+        modifier = modifier
+    )
+}
+
+@Composable
+internal fun StandardKeypad(
+    isClearAll: Boolean,
+    soundManager: TactileFeedbackManager,
+    viewModel: CalculatorViewModel,
+    rowHeight: Dp = 68.dp,
+    roundedStyle: Boolean = true,
+    keySpacing: Dp = 8.dp,
+    modifier: Modifier = Modifier
+) {
     val colors = LocalCalqColors.current
-    val clearLabel = if (uiState.expression.isEmpty() && uiState.displayValue == "0") "AC" else "C"
+    val clearLabel = if (isClearAll) "AC" else "C"
 
     val cellShape = if (roundedStyle) CalqShapes.md else CalqShapes.none
     val spacing = if (roundedStyle) keySpacing else CalqSpacing.divider
@@ -2020,6 +2064,21 @@ fun ScientificKeypad(
     viewModel: CalculatorViewModel,
     modifier: Modifier = Modifier
 ) {
+    ScientificKeypad(
+        isInverse = uiState.isInverse,
+        soundManager = soundManager,
+        viewModel = viewModel,
+        modifier = modifier
+    )
+}
+
+@Composable
+internal fun ScientificKeypad(
+    isInverse: Boolean,
+    soundManager: TactileFeedbackManager,
+    viewModel: CalculatorViewModel,
+    modifier: Modifier = Modifier
+) {
     Column(
         modifier = modifier
             .fillMaxWidth()
@@ -2032,40 +2091,40 @@ fun ScientificKeypad(
             horizontalArrangement = Arrangement.spacedBy(CalqSpacing.xs)
         ) {
             CalqScientificKey(
-                label = if (uiState.isInverse) "sin⁻¹" else "sin",
-                contentDescriptionText = if (uiState.isInverse) "Inverse Sine" else "Sine",
+                label = if (isInverse) "sin⁻¹" else "sin",
+                contentDescriptionText = if (isInverse) "Inverse Sine" else "Sine",
                 soundManager = soundManager,
                 testTag = "key_sin",
                 modifier = Modifier.weight(1f),
                 onClick = { viewModel.onScientificFunction("sin") }
             )
             CalqScientificKey(
-                label = if (uiState.isInverse) "cos⁻¹" else "cos",
-                contentDescriptionText = if (uiState.isInverse) "Inverse Cosine" else "Cosine",
+                label = if (isInverse) "cos⁻¹" else "cos",
+                contentDescriptionText = if (isInverse) "Inverse Cosine" else "Cosine",
                 soundManager = soundManager,
                 testTag = "key_cos",
                 modifier = Modifier.weight(1f),
                 onClick = { viewModel.onScientificFunction("cos") }
             )
             CalqScientificKey(
-                label = if (uiState.isInverse) "tan⁻¹" else "tan",
-                contentDescriptionText = if (uiState.isInverse) "Inverse Tangent" else "Tangent",
+                label = if (isInverse) "tan⁻¹" else "tan",
+                contentDescriptionText = if (isInverse) "Inverse Tangent" else "Tangent",
                 soundManager = soundManager,
                 testTag = "key_tan",
                 modifier = Modifier.weight(1f),
                 onClick = { viewModel.onScientificFunction("tan") }
             )
             CalqScientificKey(
-                label = if (uiState.isInverse) "10ˣ" else "log",
-                contentDescriptionText = if (uiState.isInverse) "Ten to the power of x" else "Base 10 Logarithm",
+                label = if (isInverse) "10ˣ" else "log",
+                contentDescriptionText = if (isInverse) "Ten to the power of x" else "Base 10 Logarithm",
                 soundManager = soundManager,
                 testTag = "key_log",
                 modifier = Modifier.weight(1f),
                 onClick = { viewModel.onScientificFunction("log") }
             )
             CalqScientificKey(
-                label = if (uiState.isInverse) "eˣ" else "ln",
-                contentDescriptionText = if (uiState.isInverse) "Euler number to the power of x" else "Natural Logarithm",
+                label = if (isInverse) "eˣ" else "ln",
+                contentDescriptionText = if (isInverse) "Euler number to the power of x" else "Natural Logarithm",
                 soundManager = soundManager,
                 testTag = "key_ln",
                 modifier = Modifier.weight(1f),
@@ -2221,7 +2280,8 @@ private fun AngleUnitBadgePill(
  */
 @Composable
 private fun LandscapeCalculatorLayout(
-    uiState: CalculatorUiState,
+    sessionState: CalculatorSessionState,
+    hasHistory: Boolean,
     viewModel: CalculatorViewModel,
     soundManager: TactileFeedbackManager,
     canSave: Boolean,
@@ -2237,7 +2297,7 @@ private fun LandscapeCalculatorLayout(
     val colors = LocalCalqColors.current
     val view = LocalView.current
     val isDrawerOpen = LocalIsDrawerOpen.current
-    val clearLabel = if (uiState.expression.isEmpty() && uiState.displayValue == "0") "AC" else "C"
+    val clearLabel = if (sessionState.isClearAll) "AC" else "C"
     val topBandHeight = when {
         availableHeight < 380.dp -> 80.dp
         availableHeight < 460.dp -> 90.dp
@@ -2337,21 +2397,21 @@ private fun LandscapeCalculatorLayout(
 
             // Spacious 2-Row Display on Right (with inline DEG/RAD, History & Copy)
             StitchCalculatorDisplay(
-                expression = uiState.expression,
-                cursorIndex = uiState.cursorIndex,
-                showExpressionCursor = !uiState.isNewCalculation && uiState.expression.isNotEmpty() && !uiState.isResultErrorState,
-                primaryResult = uiState.primaryResultText,
-                angleUnit = uiState.angleUnit,
-                isErrorState = uiState.isResultErrorState,
-                supportingErrorText = uiState.primaryResultSupportingText,
-                evaluationEventId = uiState.evaluationEventId,
-                errorEventId = uiState.errorEventId,
-                clearEventId = uiState.clearEventId,
-                lastClearHadContent = uiState.lastClearHadContent,
+                expression = sessionState.expression,
+                cursorIndex = sessionState.cursorIndex,
+                showExpressionCursor = !sessionState.isNewCalculation && sessionState.expression.isNotEmpty() && !sessionState.isResultErrorState,
+                primaryResult = sessionState.primaryResultText,
+                angleUnit = sessionState.angleUnit,
+                isErrorState = sessionState.isResultErrorState,
+                supportingErrorText = sessionState.primaryResultSupportingText,
+                evaluationEventId = sessionState.evaluationEventId,
+                errorEventId = sessionState.errorEventId,
+                clearEventId = sessionState.clearEventId,
+                lastClearHadContent = sessionState.lastClearHadContent,
                 compact = true,
                 isLandscape = true,
                 reducedMotion = reducedMotion,
-                hasHistory = uiState.persistedHistory.isNotEmpty(),
+                hasHistory = hasHistory,
                 soundManager = soundManager,
                 onToggleAngleUnit = {
                     soundManager.performHaptic(view, HapticType.TOGGLE)
@@ -2391,11 +2451,11 @@ private fun LandscapeCalculatorLayout(
                 ) {
                     CalqKeypadCell(
                         label = "2nd",
-                        backgroundColor = if (uiState.isInverse) colors.primary else colors.surfaceContainerLow,
-                        pressedBackgroundColor = if (uiState.isInverse) colors.primary.copy(alpha = 0.85f) else colors.surfaceContainerHigh,
-                        contentColor = if (uiState.isInverse) colors.onPrimary else colors.primary,
+                        backgroundColor = if (sessionState.isInverse) colors.primary else colors.surfaceContainerLow,
+                        pressedBackgroundColor = if (sessionState.isInverse) colors.primary.copy(alpha = 0.85f) else colors.surfaceContainerHigh,
+                        contentColor = if (sessionState.isInverse) colors.onPrimary else colors.primary,
                         textStyle = keySciStyle.copy(fontWeight = FontWeight.SemiBold),
-                        contentDescriptionText = if (uiState.isInverse) "Inverse functions active" else "Enable inverse functions",
+                        contentDescriptionText = if (sessionState.isInverse) "Inverse functions active" else "Enable inverse functions",
                         keyType = SoundKeyType.UTILITY,
                         hapticType = HapticType.TOGGLE,
                         soundManager = soundManager,
@@ -2404,8 +2464,8 @@ private fun LandscapeCalculatorLayout(
                         onClick = { viewModel.toggleInverse() }
                     )
                     LandscapeSciCell(
-                        label = if (uiState.isInverse) "sin⁻¹" else "sin",
-                        contentDescriptionText = if (uiState.isInverse) "Inverse Sine" else "Sine",
+                        label = if (sessionState.isInverse) "sin⁻¹" else "sin",
+                        contentDescriptionText = if (sessionState.isInverse) "Inverse Sine" else "Sine",
                         textStyle = keySciStyle,
                         soundManager = soundManager,
                         testTag = "key_sin",
@@ -2413,8 +2473,8 @@ private fun LandscapeCalculatorLayout(
                         onClick = { viewModel.onScientificFunction("sin") }
                     )
                     LandscapeSciCell(
-                        label = if (uiState.isInverse) "cos⁻¹" else "cos",
-                        contentDescriptionText = if (uiState.isInverse) "Inverse Cosine" else "Cosine",
+                        label = if (sessionState.isInverse) "cos⁻¹" else "cos",
+                        contentDescriptionText = if (sessionState.isInverse) "Inverse Cosine" else "Cosine",
                         textStyle = keySciStyle,
                         soundManager = soundManager,
                         testTag = "key_cos",
@@ -2422,8 +2482,8 @@ private fun LandscapeCalculatorLayout(
                         onClick = { viewModel.onScientificFunction("cos") }
                     )
                     LandscapeSciCell(
-                        label = if (uiState.isInverse) "tan⁻¹" else "tan",
-                        contentDescriptionText = if (uiState.isInverse) "Inverse Tangent" else "Tangent",
+                        label = if (sessionState.isInverse) "tan⁻¹" else "tan",
+                        contentDescriptionText = if (sessionState.isInverse) "Inverse Tangent" else "Tangent",
                         textStyle = keySciStyle,
                         soundManager = soundManager,
                         testTag = "key_tan",
@@ -2438,8 +2498,8 @@ private fun LandscapeCalculatorLayout(
                     horizontalArrangement = Arrangement.spacedBy(CalqSpacing.divider)
                 ) {
                     LandscapeSciCell(
-                        label = if (uiState.isInverse) "10ˣ" else "log",
-                        contentDescriptionText = if (uiState.isInverse) "Ten to the power of x" else "Base 10 Logarithm",
+                        label = if (sessionState.isInverse) "10ˣ" else "log",
+                        contentDescriptionText = if (sessionState.isInverse) "Ten to the power of x" else "Base 10 Logarithm",
                         textStyle = keySciStyle,
                         soundManager = soundManager,
                         testTag = "key_log",
@@ -2447,8 +2507,8 @@ private fun LandscapeCalculatorLayout(
                         onClick = { viewModel.onScientificFunction("log") }
                     )
                     LandscapeSciCell(
-                        label = if (uiState.isInverse) "eˣ" else "ln",
-                        contentDescriptionText = if (uiState.isInverse) "Euler number to the power of x" else "Natural Logarithm",
+                        label = if (sessionState.isInverse) "eˣ" else "ln",
+                        contentDescriptionText = if (sessionState.isInverse) "Euler number to the power of x" else "Natural Logarithm",
                         textStyle = keySciStyle,
                         soundManager = soundManager,
                         testTag = "key_ln",

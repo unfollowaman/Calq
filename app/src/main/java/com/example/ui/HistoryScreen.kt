@@ -143,7 +143,8 @@ fun HistoryScreen(
     onShowMessage: ((String) -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
-    val uiState by calculatorViewModel.uiState.collectAsStateWithLifecycle()
+    val historyEntries by calculatorViewModel.historyEntries.collectAsStateWithLifecycle()
+    val numberFormat by calculatorViewModel.numberFormat.collectAsStateWithLifecycle()
     val colors = LocalCalqColors.current
     val tactile = LocalTactileFeedback.current
     val view = LocalView.current
@@ -152,8 +153,8 @@ fun HistoryScreen(
     val timeFormatter = remember { SimpleDateFormat("HH:mm", Locale.getDefault()) }
 
     var searchQuery by rememberSaveable { mutableStateOf("") }
-    val filteredHistory = remember(uiState.persistedHistory, searchQuery) {
-        filterHistoryEntries(uiState.persistedHistory, searchQuery)
+    val filteredHistory = remember(historyEntries, searchQuery) {
+        filterHistoryEntries(historyEntries, searchQuery)
     }
     val dateGroups = remember(filteredHistory) {
         groupHistoryByDate(filteredHistory)
@@ -178,7 +179,7 @@ fun HistoryScreen(
             onNavigateBack = onNavigateBack,
             strongDivider = false,
             actions = {
-                if (uiState.persistedHistory.isNotEmpty()) {
+                if (historyEntries.isNotEmpty()) {
                     IconButton(
                         onClick = { showClearConfirm = true },
                         modifier = Modifier
@@ -196,7 +197,7 @@ fun HistoryScreen(
             }
         )
 
-        if (uiState.persistedHistory.isNotEmpty() || searchQuery.isNotBlank()) {
+        if (historyEntries.isNotEmpty() || searchQuery.isNotBlank()) {
             OutlinedTextField(
                 value = searchQuery,
                 onValueChange = { searchQuery = it },
@@ -248,7 +249,7 @@ fun HistoryScreen(
             HorizontalDivider(thickness = CalqSpacing.divider, color = colors.gridBorder)
         }
 
-        if (uiState.persistedHistory.isEmpty()) {
+        if (historyEntries.isEmpty()) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -328,7 +329,7 @@ fun HistoryScreen(
                         Column(modifier = Modifier.animateItem()) {
                             HistoryRedesignedRow(
                                 item = item,
-                                numberFormat = uiState.numberFormat,
+                                numberFormat = numberFormat,
                                 timeText = timeFormatter.format(Date(item.timestamp)),
                                 onRecall = {
                                     if (item.expression.isNotBlank() && item.result.isNotBlank()) {

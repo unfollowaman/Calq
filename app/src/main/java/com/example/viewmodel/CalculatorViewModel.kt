@@ -1,5 +1,6 @@
 package com.example.viewmodel
 
+import androidx.compose.runtime.Immutable
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.data.CalculationEntity
@@ -15,12 +16,134 @@ import com.example.math.SaveValidationResult
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
 enum class CalculatorMode {
     STANDARD,
     SCIENTIFIC
+}
+
+@Immutable
+data class CalculatorSessionState(
+    val expression: String = "",
+    val displayValue: String = "0",
+    val liveResultPreview: String? = null,
+    val livePreviewError: String? = null,
+    val livePreviewErrorDetail: String? = null,
+    val mode: CalculatorMode = CalculatorMode.STANDARD,
+    val angleUnit: AngleUnit = AngleUnit.DEG,
+    val numberFormat: NumberFormatStyle = NumberFormatStyle.STANDARD,
+    val accentColor: AccentColorPreset = AccentColorPreset.CORAL_SLATE,
+    val isInverse: Boolean = false,
+    val isDarkTheme: Boolean = false,
+    val isSoundEnabled: Boolean = false,
+    val isHapticsEnabled: Boolean = true,
+    val isNewCalculation: Boolean = true,
+    val hasError: Boolean = false,
+    val errorMessage: String? = null,
+    val evaluationEventId: Long = 0L,
+    val errorEventId: Long = 0L,
+    val clearEventId: Long = 0L,
+    val lastClearHadContent: Boolean = false,
+    val cursorIndex: Int = 0
+) {
+    /** True when the Clear button should display AC (All Clear) instead of C. */
+    val isClearAll: Boolean
+        get() = expression.isEmpty() && displayValue == "0"
+
+    /** True when the primary result slot is presenting an error or undefined mathematical state. */
+    val isResultErrorState: Boolean
+        get() = hasError || (!isNewCalculation && livePreviewError != null)
+
+    /** Presentation-only formatted display text; cached per immutable state instance. */
+    val formattedDisplayValue: String by lazy(LazyThreadSafetyMode.PUBLICATION) {
+        if (hasError) {
+            displayValue.ifBlank { "Error" }
+        } else {
+            NumberFormatter.formatRawString(
+                rawValue = displayValue,
+                style = numberFormat,
+                isTypingInProgress = !isNewCalculation
+            )
+        }
+    }
+
+    /** Presentation-only formatted live preview text; cached per immutable state instance. */
+    val formattedLivePreview: String? by lazy(LazyThreadSafetyMode.PUBLICATION) {
+        liveResultPreview?.let { raw ->
+            NumberFormatter.formatRawString(
+                rawValue = raw,
+                style = numberFormat,
+                isTypingInProgress = false
+            )
+        }
+    }
+
+    /** Authoritative 2-row primary result output; cached per immutable state instance. */
+    val primaryResultText: String by lazy(LazyThreadSafetyMode.PUBLICATION) {
+        when {
+            hasError -> displayValue.ifBlank { "Error" }
+            isNewCalculation -> formattedDisplayValue
+            liveResultPreview != null -> formattedLivePreview ?: ""
+            livePreviewError != null -> livePreviewError
+            expression.isBlank() -> formattedDisplayValue
+            !CalculatorUiState.hasExpressionOperatorOrFunction(expression) -> formattedDisplayValue
+            else -> ""
+        }
+    }
+
+    /** Optional restrained supporting caption for error/undefined states. */
+    val primaryResultSupportingText: String?
+        get() {
+            val detail = when {
+                hasError -> errorMessage
+                !isNewCalculation && livePreviewError != null -> livePreviewErrorDetail
+                else -> null
+            }
+            return detail?.takeIf { it.isNotBlank() && !it.equals(primaryResultText, ignoreCase = true) }
+        }
+
+    /** Fresh mathematical validation of the current calculator expression/result for saving. */
+    val saveValidation: SaveValidationResult by lazy(LazyThreadSafetyMode.PUBLICATION) {
+        if (hasError) {
+            SaveValidationResult.Invalid(errorMessage ?: "Cannot save an error state.")
+        } else {
+            val candidateExpr = expression.ifBlank {
+                if (displayValue.isNotBlank() && displayValue != "0") displayValue else ""
+            }
+            MathEngine.validateForSaving(candidateExpr, angleUnit)
+        }
+    }
+
+    val canSaveCalculation: Boolean
+        get() = saveValidation is SaveValidationResult.Valid
+
+    internal fun toUiState(persistedHistory: List<CalculationEntity>): CalculatorUiState {
+        return CalculatorUiState(
+            expression = expression,
+            displayValue = displayValue,
+            liveResultPreview = liveResultPreview,
+            livePreviewError = livePreviewError,
+            livePreviewErrorDetail = livePreviewErrorDetail,
+            mode = mode,
+            angleUnit = angleUnit,
+            numberFormat = numberFormat,
+            accentColor = accentColor,
+            isInverse = isInverse,
+            isDarkTheme = isDarkTheme,
+            isSoundEnabled = isSoundEnabled,
+            isHapticsEnabled = isHapticsEnabled,
+            isNewCalculation = isNewCalculation,
+            hasError = hasError,
+            errorMessage = errorMessage,
+            evaluationEventId = evaluationEventId,
+            errorEventId = errorEventId,
+            clearEventId = clearEventId,
+            lastClearHadContent = lastClearHadContent,
+            cursorIndex = cursorIndex,
+            persistedHistory = persistedHistory
+        )
+    }
 }
 
 data class CalculatorUiState(
@@ -48,8 +171,8 @@ data class CalculatorUiState(
     val persistedHistory: List<CalculationEntity> = emptyList()
 ) {
     /** Presentation-only formatted display text; internal state always stays raw/unformatted. */
-    val formattedDisplayValue: String
-        get() = if (hasError) {
+    val formattedDisplayValue: String by lazy(LazyThreadSafetyMode.PUBLICATION) {
+        if (hasError) {
             displayValue.ifBlank { "Error" }
         } else {
             NumberFormatter.formatRawString(
@@ -58,16 +181,18 @@ data class CalculatorUiState(
                 isTypingInProgress = !isNewCalculation
             )
         }
+    }
 
     /** Presentation-only formatted live preview text. */
-    val formattedLivePreview: String?
-        get() = liveResultPreview?.let { raw ->
+    val formattedLivePreview: String? by lazy(LazyThreadSafetyMode.PUBLICATION) {
+        liveResultPreview?.let { raw ->
             NumberFormatter.formatRawString(
                 rawValue = raw,
                 style = numberFormat,
                 isTypingInProgress = false
             )
         }
+    }
 
     /** True when the primary result slot is presenting an error or undefined mathematical state. */
     val isResultErrorState: Boolean
@@ -82,8 +207,8 @@ data class CalculatorUiState(
      * - Single plain number without operators -> formatted number
      * - Incomplete expression (e.g. "25 × ", "sin(") -> blank neutral preview
      */
-    val primaryResultText: String
-        get() = when {
+    val primaryResultText: String by lazy(LazyThreadSafetyMode.PUBLICATION) {
+        when {
             hasError -> displayValue.ifBlank { "Error" }
             isNewCalculation -> formattedDisplayValue
             liveResultPreview != null -> formattedLivePreview ?: ""
@@ -92,6 +217,7 @@ data class CalculatorUiState(
             !hasExpressionOperatorOrFunction(expression) -> formattedDisplayValue
             else -> ""
         }
+    }
 
     /** Optional restrained supporting caption for error/undefined states (e.g. "Not defined in real arithmetic"). */
     val primaryResultSupportingText: String?
@@ -108,16 +234,16 @@ data class CalculatorUiState(
      * Fresh mathematical validation of the current calculator expression/result for saving.
      * Never trusts stale preview values and rejects incomplete/invalid/error states.
      */
-    val saveValidation: SaveValidationResult
-        get() {
-            if (hasError) {
-                return SaveValidationResult.Invalid(errorMessage ?: "Cannot save an error state.")
-            }
+    val saveValidation: SaveValidationResult by lazy(LazyThreadSafetyMode.PUBLICATION) {
+        if (hasError) {
+            SaveValidationResult.Invalid(errorMessage ?: "Cannot save an error state.")
+        } else {
             val candidateExpr = expression.ifBlank {
                 if (displayValue.isNotBlank() && displayValue != "0") displayValue else ""
             }
-            return MathEngine.validateForSaving(candidateExpr, angleUnit)
+            MathEngine.validateForSaving(candidateExpr, angleUnit)
         }
+    }
 
     val canSaveCalculation: Boolean
         get() = saveValidation is SaveValidationResult.Valid
@@ -141,21 +267,63 @@ class CalculatorViewModel(
     private val preferencesRepository: PreferencesRepository? = null
 ) : ViewModel() {
 
+    private val stateLock = Any()
+
+    private val _sessionState = MutableStateFlow(CalculatorSessionState())
+    val sessionState: StateFlow<CalculatorSessionState> = _sessionState.asStateFlow()
+
+    private val _historyEntries = MutableStateFlow<List<CalculationEntity>>(emptyList())
+    val historyEntries: StateFlow<List<CalculationEntity>> = _historyEntries.asStateFlow()
+
+    private val _hasHistory = MutableStateFlow(false)
+    val hasHistory: StateFlow<Boolean> = _hasHistory.asStateFlow()
+
+    private val _mode = MutableStateFlow(CalculatorMode.STANDARD)
+    val mode: StateFlow<CalculatorMode> = _mode.asStateFlow()
+
+    private val _numberFormat = MutableStateFlow(NumberFormatStyle.STANDARD)
+    val numberFormat: StateFlow<NumberFormatStyle> = _numberFormat.asStateFlow()
+
     private val _uiState = MutableStateFlow(CalculatorUiState())
     val uiState: StateFlow<CalculatorUiState> = _uiState.asStateFlow()
+
+    private inline fun updateSession(
+        crossinline transform: (CalculatorSessionState) -> CalculatorSessionState
+    ) {
+        synchronized(stateLock) {
+            val current = _sessionState.value
+            val next = transform(current)
+            if (next != current) {
+                _sessionState.value = next
+                _mode.value = next.mode
+                _numberFormat.value = next.numberFormat
+                _uiState.value = next.toUiState(_historyEntries.value)
+            }
+        }
+    }
+
+    private fun updateHistory(list: List<CalculationEntity>) {
+        synchronized(stateLock) {
+            if (_historyEntries.value != list) {
+                _historyEntries.value = list
+                _hasHistory.value = list.isNotEmpty()
+                _uiState.value = _sessionState.value.toUiState(list)
+            }
+        }
+    }
 
     init {
         repository?.let { repo ->
             viewModelScope.launch {
                 repo.recentCalculations.collect { list ->
-                    _uiState.update { it.copy(persistedHistory = list) }
+                    updateHistory(list)
                 }
             }
         }
         preferencesRepository?.let { prefsRepo ->
             viewModelScope.launch {
                 prefsRepo.userPreferences.collect { prefs ->
-                    _uiState.update { state ->
+                    updateSession { state ->
                         val recomputedLive = if (state.expression.isNotEmpty() && !state.isNewCalculation) {
                             computeLiveEvaluation(state.expression, prefs.angleUnit)
                         } else {
@@ -184,9 +352,9 @@ class CalculatorViewModel(
     }
 
     fun setCursorIndex(index: Int) {
-        _uiState.update { state ->
+        updateSession { state ->
             if (state.hasError || state.expression.isEmpty()) {
-                return@update state.copy(cursorIndex = 0)
+                return@updateSession state.copy(cursorIndex = 0)
             }
             val clamped = index.coerceIn(0, state.expression.length)
             if (state.isNewCalculation) {
@@ -208,7 +376,7 @@ class CalculatorViewModel(
     }
 
     fun onDigit(digit: String) {
-        _uiState.update { state ->
+        updateSession { state ->
             val newIsNewCalc = false
             val newExpr: String
             val newCursor: Int
@@ -247,7 +415,7 @@ class CalculatorViewModel(
     }
 
     fun onDecimal() {
-        _uiState.update { state ->
+        updateSession { state ->
             if (state.hasError || state.isNewCalculation) {
                 val newExpr = "0."
                 state.copy(
@@ -305,8 +473,8 @@ class CalculatorViewModel(
             else -> op
         }
 
-        _uiState.update { state ->
-            if (state.hasError) return@update state
+        updateSession { state ->
+            if (state.hasError) return@updateSession state
 
             val isFresh = state.isNewCalculation || state.expression.isEmpty()
             val expr = if (isFresh) state.displayValue else state.expression
@@ -367,8 +535,8 @@ class CalculatorViewModel(
     }
 
     fun onPercentage() {
-        _uiState.update { state ->
-            if (state.hasError || state.expression.isEmpty()) return@update state
+        updateSession { state ->
+            if (state.hasError || state.expression.isEmpty()) return@updateSession state
             val cursor = if (state.isNewCalculation) {
                 state.expression.length
             } else {
@@ -390,12 +558,12 @@ class CalculatorViewModel(
     }
 
     fun onNegate() {
-        _uiState.update { state ->
-            if (state.hasError) return@update state
+        updateSession { state ->
+            if (state.hasError) return@updateSession state
             val expr = state.expression
             if (expr.isEmpty() || state.isNewCalculation) {
                 val v = state.displayValue
-                if (v == "0") return@update state
+                if (v == "0") return@updateSession state
                 val toggled = if (v.startsWith("-")) v.removePrefix("-") else "-$v"
                 val live = computeLiveEvaluation(toggled, state.angleUnit)
                 state.copy(
@@ -505,7 +673,7 @@ class CalculatorViewModel(
     }
 
     fun onParenthesis(open: Boolean) {
-        _uiState.update { state ->
+        updateSession { state ->
             val paren = if (open) "(" else ")"
             val (newExpr, newCursor) = if (state.isNewCalculation || state.hasError) {
                 paren to paren.length
@@ -529,7 +697,7 @@ class CalculatorViewModel(
     }
 
     fun onScientificFunction(fnName: String) {
-        _uiState.update { state ->
+        updateSession { state ->
             val resolvedFn = when {
                 state.isInverse && fnName == "sin" -> "asin"
                 state.isInverse && fnName == "cos" -> "acos"
@@ -586,7 +754,7 @@ class CalculatorViewModel(
     }
 
     fun onConstant(constant: String) {
-        _uiState.update { state ->
+        updateSession { state ->
             val (newExpr, newCursor) = if (state.isNewCalculation || state.hasError) {
                 constant to constant.length
             } else {
@@ -611,10 +779,10 @@ class CalculatorViewModel(
 
     fun onEquals() {
         var pendingSave: Pair<String, String>? = null
-        _uiState.update { state ->
+        updateSession { state ->
             pendingSave = null
             val exprToEval = if (state.expression.isEmpty()) state.displayValue else state.expression
-            if (exprToEval.isEmpty() || exprToEval == "0") return@update state
+            if (exprToEval.isEmpty() || exprToEval == "0") return@updateSession state
 
             val result = MathEngine.evaluate(exprToEval, state.angleUnit)
             if (result.isError) {
@@ -653,7 +821,7 @@ class CalculatorViewModel(
     }
 
     fun onClear() {
-        _uiState.update { state ->
+        updateSession { state ->
             val hadContent = state.expression.isNotEmpty() ||
                 state.displayValue != "0" ||
                 state.hasError ||
@@ -675,9 +843,9 @@ class CalculatorViewModel(
     }
 
     fun onBackspace() {
-        _uiState.update { state ->
+        updateSession { state ->
             if (state.hasError || state.expression.isEmpty()) {
-                return@update state.copy(
+                return@updateSession state.copy(
                     displayValue = "0",
                     expression = "",
                     cursorIndex = 0,
@@ -691,7 +859,7 @@ class CalculatorViewModel(
             }
 
             val cursor = state.cursorIndex.coerceIn(0, state.expression.length)
-            if (cursor == 0) return@update state
+            if (cursor == 0) return@updateSession state
 
             val before = state.expression.substring(0, cursor)
             val after = state.expression.substring(cursor)
@@ -728,35 +896,42 @@ class CalculatorViewModel(
     }
 
     fun toggleTheme() {
-        val next = !_uiState.value.isDarkTheme
-        _uiState.update { it.copy(isDarkTheme = next) }
+        var next = false
+        updateSession { state ->
+            next = !state.isDarkTheme
+            state.copy(isDarkTheme = next)
+        }
         preferencesRepository?.let { repo ->
             viewModelScope.launch { repo.setDarkTheme(next) }
         }
     }
 
     fun setMode(mode: CalculatorMode) {
-        _uiState.update { it.copy(mode = mode) }
+        updateSession { it.copy(mode = mode) }
         preferencesRepository?.let { repo ->
             viewModelScope.launch { repo.setScientificMode(mode == CalculatorMode.SCIENTIFIC) }
         }
     }
 
     fun toggleMode() {
-        val next = if (_uiState.value.mode == CalculatorMode.STANDARD) {
-            CalculatorMode.SCIENTIFIC
-        } else {
-            CalculatorMode.STANDARD
+        var next = CalculatorMode.STANDARD
+        updateSession { state ->
+            next = if (state.mode == CalculatorMode.STANDARD) {
+                CalculatorMode.SCIENTIFIC
+            } else {
+                CalculatorMode.STANDARD
+            }
+            state.copy(mode = next)
         }
-        _uiState.update { it.copy(mode = next) }
         preferencesRepository?.let { repo ->
             viewModelScope.launch { repo.setScientificMode(next == CalculatorMode.SCIENTIFIC) }
         }
     }
 
     fun toggleAngleUnit() {
-        val nextUnit = if (_uiState.value.angleUnit == AngleUnit.DEG) AngleUnit.RAD else AngleUnit.DEG
-        _uiState.update { state ->
+        var nextUnit = AngleUnit.DEG
+        updateSession { state ->
+            nextUnit = if (state.angleUnit == AngleUnit.DEG) AngleUnit.RAD else AngleUnit.DEG
             val live = if (state.expression.isNotEmpty() && !state.isNewCalculation) {
                 computeLiveEvaluation(state.expression, nextUnit)
             } else {
@@ -775,27 +950,33 @@ class CalculatorViewModel(
     }
 
     fun toggleInverse() {
-        _uiState.update { it.copy(isInverse = !it.isInverse) }
+        updateSession { it.copy(isInverse = !it.isInverse) }
     }
 
     fun toggleSound() {
-        val next = !_uiState.value.isSoundEnabled
-        _uiState.update { it.copy(isSoundEnabled = next) }
+        var next = false
+        updateSession { state ->
+            next = !state.isSoundEnabled
+            state.copy(isSoundEnabled = next)
+        }
         preferencesRepository?.let { repo ->
             viewModelScope.launch { repo.setSoundEnabled(next) }
         }
     }
 
     fun toggleHaptics() {
-        val next = !_uiState.value.isHapticsEnabled
-        _uiState.update { it.copy(isHapticsEnabled = next) }
+        var next = true
+        updateSession { state ->
+            next = !state.isHapticsEnabled
+            state.copy(isHapticsEnabled = next)
+        }
         preferencesRepository?.let { repo ->
             viewModelScope.launch { repo.setHapticsEnabled(next) }
         }
     }
 
     fun recallCalculation(entity: CalculationEntity) {
-        _uiState.update {
+        updateSession {
             it.copy(
                 expression = entity.expression,
                 cursorIndex = entity.expression.length,
@@ -811,7 +992,7 @@ class CalculatorViewModel(
     }
 
     fun recallSavedCalculation(entity: SavedCalculationEntity) {
-        _uiState.update {
+        updateSession {
             it.copy(
                 expression = entity.expression,
                 cursorIndex = entity.expression.length,

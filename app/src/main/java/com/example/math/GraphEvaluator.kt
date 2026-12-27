@@ -22,12 +22,103 @@ data class CompiledGraphFunction(
     val sourceExpression: String,
     val rpn: List<GraphToken>
 ) {
+    internal val opcodes: IntArray = IntArray(rpn.size)
+    internal val constants: DoubleArray = DoubleArray(rpn.size)
+    internal val requiredScratchSize: Int = (rpn.size + 4).coerceAtLeast(16)
+
+    init {
+        for (i in rpn.indices) {
+            when (val token = rpn[i]) {
+                is GraphToken.Number -> {
+                    opcodes[i] = OP_NUMBER
+                    constants[i] = token.value
+                }
+                GraphToken.VariableX -> opcodes[i] = OP_VAR_X
+                GraphToken.UnaryNeg -> opcodes[i] = OP_UNARY_NEG
+                is GraphToken.BinaryOp -> opcodes[i] = when (token.symbol) {
+                    "+" -> OP_ADD
+                    "-" -> OP_SUB
+                    "*" -> OP_MUL
+                    "/" -> OP_DIV
+                    "^" -> OP_POW
+                    else -> OP_INVALID
+                }
+                is GraphToken.Func -> opcodes[i] = when (token.name) {
+                    "sin" -> OP_SIN
+                    "cos" -> OP_COS
+                    "tan" -> OP_TAN
+                    "asin" -> OP_ASIN
+                    "acos" -> OP_ACOS
+                    "atan" -> OP_ATAN
+                    "ln" -> OP_LN
+                    "log" -> OP_LOG
+                    "sqrt" -> OP_SQRT
+                    "cbrt" -> OP_CBRT
+                    "abs" -> OP_ABS
+                    "exp" -> OP_EXP
+                    else -> OP_INVALID
+                }
+                else -> opcodes[i] = OP_NOOP
+            }
+        }
+    }
+
+    /**
+     * Evaluates the pre-compiled bytecode at the given [x] using the provided [stackScratch] buffer
+     * with zero heap allocations.
+     */
+    internal fun evaluateAt(
+        x: Double,
+        angleUnit: AngleUnit,
+        stackScratch: DoubleArray
+    ): Double {
+        return GraphEvaluator.evaluateCompiled(
+            opcodes = opcodes,
+            constants = constants,
+            x = x,
+            angleUnit = angleUnit,
+            stack = stackScratch
+        )
+    }
+
     /**
      * Evaluates the pre-compiled RPN at the given [x] without re-parsing.
      * Returns [Double.NaN] on domain errors, division by zero, or non-finite values.
      */
     fun evaluateAt(x: Double, angleUnit: AngleUnit = AngleUnit.RAD): Double {
-        return GraphEvaluator.evaluateRpn(rpn, x, angleUnit)
+        val scratch = GraphEvaluator.obtainThreadScratch(requiredScratchSize)
+        return GraphEvaluator.evaluateCompiled(
+            opcodes = opcodes,
+            constants = constants,
+            x = x,
+            angleUnit = angleUnit,
+            stack = scratch
+        )
+    }
+
+    internal companion object {
+        const val OP_NOOP = 0
+        const val OP_NUMBER = 1
+        const val OP_VAR_X = 2
+        const val OP_UNARY_NEG = 3
+        const val OP_ADD = 4
+        const val OP_SUB = 5
+        const val OP_MUL = 6
+        const val OP_DIV = 7
+        const val OP_POW = 8
+        const val OP_SIN = 9
+        const val OP_COS = 10
+        const val OP_TAN = 11
+        const val OP_ASIN = 12
+        const val OP_ACOS = 13
+        const val OP_ATAN = 14
+        const val OP_LN = 15
+        const val OP_LOG = 16
+        const val OP_SQRT = 17
+        const val OP_CBRT = 18
+        const val OP_ABS = 19
+        const val OP_EXP = 20
+        const val OP_INVALID = 21
     }
 }
 
@@ -52,6 +143,18 @@ object GraphEvaluator {
     )
 
     private const val UNARY_NEG_PRECEDENCE = 3
+
+    private val threadScratch = object : ThreadLocal<DoubleArray>() {
+        override fun initialValue(): DoubleArray = DoubleArray(64)
+    }
+
+    internal fun obtainThreadScratch(minSize: Int): DoubleArray {
+        val current = threadScratch.get()!!
+        if (current.size >= minSize) return current
+        val resized = DoubleArray(minSize)
+        threadScratch.set(resized)
+        return resized
+    }
 
     fun compile(rawExpression: String): GraphCompileResult {
         val cleaned = rawExpression
@@ -344,6 +447,164 @@ object GraphEvaluator {
         return if (depth == 1) null else "Incomplete or malformed expression"
     }
 
+    internal fun evaluateCompiled(
+        opcodes: IntArray,
+        constants: DoubleArray,
+        x: Double,
+        angleUnit: AngleUnit,
+        stack: DoubleArray
+    ): Double {
+        var sp = 0
+        val isDeg = angleUnit == AngleUnit.DEG
+
+        for (i in opcodes.indices) {
+            when (opcodes[i]) {
+                CompiledGraphFunction.OP_NUMBER -> stack[sp++] = constants[i]
+                CompiledGraphFunction.OP_VAR_X -> stack[sp++] = x
+                CompiledGraphFunction.OP_UNARY_NEG -> {
+                    if (sp < 1) return Double.NaN
+                    stack[sp - 1] = -stack[sp - 1]
+                }
+                CompiledGraphFunction.OP_ADD -> {
+                    if (sp < 2) return Double.NaN
+                    val b = stack[--sp]
+                    val a = stack[--sp]
+                    val res = a + b
+                    if (!res.isFinite()) return Double.NaN
+                    stack[sp++] = res
+                }
+                CompiledGraphFunction.OP_SUB -> {
+                    if (sp < 2) return Double.NaN
+                    val b = stack[--sp]
+                    val a = stack[--sp]
+                    val res = a - b
+                    if (!res.isFinite()) return Double.NaN
+                    stack[sp++] = res
+                }
+                CompiledGraphFunction.OP_MUL -> {
+                    if (sp < 2) return Double.NaN
+                    val b = stack[--sp]
+                    val a = stack[--sp]
+                    val res = a * b
+                    if (!res.isFinite()) return Double.NaN
+                    stack[sp++] = res
+                }
+                CompiledGraphFunction.OP_DIV -> {
+                    if (sp < 2) return Double.NaN
+                    val b = stack[--sp]
+                    val a = stack[--sp]
+                    val res = if (abs(b) < 1e-12) Double.NaN else a / b
+                    if (!res.isFinite()) return Double.NaN
+                    stack[sp++] = res
+                }
+                CompiledGraphFunction.OP_POW -> {
+                    if (sp < 2) return Double.NaN
+                    val b = stack[--sp]
+                    val a = stack[--sp]
+                    val res = a.pow(b)
+                    if (!res.isFinite()) return Double.NaN
+                    stack[sp++] = res
+                }
+                CompiledGraphFunction.OP_SIN -> {
+                    if (sp < 1) return Double.NaN
+                    val a = stack[--sp]
+                    val res = sin(if (isDeg) Math.toRadians(a) else a)
+                    if (!res.isFinite()) return Double.NaN
+                    stack[sp++] = res
+                }
+                CompiledGraphFunction.OP_COS -> {
+                    if (sp < 1) return Double.NaN
+                    val a = stack[--sp]
+                    val res = cos(if (isDeg) Math.toRadians(a) else a)
+                    if (!res.isFinite()) return Double.NaN
+                    stack[sp++] = res
+                }
+                CompiledGraphFunction.OP_TAN -> {
+                    if (sp < 1) return Double.NaN
+                    val a = stack[--sp]
+                    val rad = if (isDeg) Math.toRadians(a) else a
+                    val res = if (abs(cos(rad)) < 1e-6) Double.NaN else tan(rad)
+                    if (!res.isFinite()) return Double.NaN
+                    stack[sp++] = res
+                }
+                CompiledGraphFunction.OP_ASIN -> {
+                    if (sp < 1) return Double.NaN
+                    val a = stack[--sp]
+                    val res = if (a < -1.0 || a > 1.0) Double.NaN else {
+                        val r = asin(a)
+                        if (isDeg) Math.toDegrees(r) else r
+                    }
+                    if (!res.isFinite()) return Double.NaN
+                    stack[sp++] = res
+                }
+                CompiledGraphFunction.OP_ACOS -> {
+                    if (sp < 1) return Double.NaN
+                    val a = stack[--sp]
+                    val res = if (a < -1.0 || a > 1.0) Double.NaN else {
+                        val r = acos(a)
+                        if (isDeg) Math.toDegrees(r) else r
+                    }
+                    if (!res.isFinite()) return Double.NaN
+                    stack[sp++] = res
+                }
+                CompiledGraphFunction.OP_ATAN -> {
+                    if (sp < 1) return Double.NaN
+                    val a = stack[--sp]
+                    val r = atan(a)
+                    val res = if (isDeg) Math.toDegrees(r) else r
+                    if (!res.isFinite()) return Double.NaN
+                    stack[sp++] = res
+                }
+                CompiledGraphFunction.OP_LN -> {
+                    if (sp < 1) return Double.NaN
+                    val a = stack[--sp]
+                    val res = if (a <= 0.0) Double.NaN else ln(a)
+                    if (!res.isFinite()) return Double.NaN
+                    stack[sp++] = res
+                }
+                CompiledGraphFunction.OP_LOG -> {
+                    if (sp < 1) return Double.NaN
+                    val a = stack[--sp]
+                    val res = if (a <= 0.0) Double.NaN else log10(a)
+                    if (!res.isFinite()) return Double.NaN
+                    stack[sp++] = res
+                }
+                CompiledGraphFunction.OP_SQRT -> {
+                    if (sp < 1) return Double.NaN
+                    val a = stack[--sp]
+                    val res = if (a < 0.0) Double.NaN else sqrt(a)
+                    if (!res.isFinite()) return Double.NaN
+                    stack[sp++] = res
+                }
+                CompiledGraphFunction.OP_CBRT -> {
+                    if (sp < 1) return Double.NaN
+                    val a = stack[--sp]
+                    val res = cbrt(a)
+                    if (!res.isFinite()) return Double.NaN
+                    stack[sp++] = res
+                }
+                CompiledGraphFunction.OP_ABS -> {
+                    if (sp < 1) return Double.NaN
+                    val a = stack[--sp]
+                    val res = abs(a)
+                    if (!res.isFinite()) return Double.NaN
+                    stack[sp++] = res
+                }
+                CompiledGraphFunction.OP_EXP -> {
+                    if (sp < 1) return Double.NaN
+                    val a = stack[--sp]
+                    val res = exp(a)
+                    if (!res.isFinite()) return Double.NaN
+                    stack[sp++] = res
+                }
+                CompiledGraphFunction.OP_NOOP -> Unit
+                else -> return Double.NaN
+            }
+        }
+
+        return if (sp == 1 && stack[0].isFinite()) stack[0] else Double.NaN
+    }
+
     internal fun evaluateRpn(
         rpn: List<GraphToken>,
         x: Double,
@@ -432,6 +693,28 @@ object GraphEvaluator {
         ySpan: Double,
         angleUnit: AngleUnit
     ): Boolean {
+        return hasDiscontinuityBetween(
+            compiled = compiled,
+            xPrev = xPrev,
+            yPrev = yPrev,
+            xCurr = xCurr,
+            yCurr = yCurr,
+            ySpan = ySpan,
+            angleUnit = angleUnit,
+            stackScratch = obtainThreadScratch(compiled.requiredScratchSize)
+        )
+    }
+
+    internal fun hasDiscontinuityBetween(
+        compiled: CompiledGraphFunction,
+        xPrev: Double,
+        yPrev: Double,
+        xCurr: Double,
+        yCurr: Double,
+        ySpan: Double,
+        angleUnit: AngleUnit,
+        stackScratch: DoubleArray
+    ): Boolean {
         if (!yPrev.isFinite() || !yCurr.isFinite()) return true
 
         val jump = abs(yCurr - yPrev)
@@ -446,7 +729,7 @@ object GraphEvaluator {
             var yHi = yCurr
             repeat(4) {
                 val mid = (lo + hi) * 0.5
-                val yMid = compiled.evaluateAt(mid, angleUnit)
+                val yMid = compiled.evaluateAt(mid, angleUnit, stackScratch)
                 val edgeMax = max(abs(yLo), abs(yHi))
                 if (!yMid.isFinite() || abs(yMid) > edgeMax * 1.25) {
                     return true

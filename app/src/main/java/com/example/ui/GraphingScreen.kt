@@ -151,6 +151,10 @@ import kotlin.math.floor
 import kotlin.math.log10
 import kotlin.math.pow
 
+private val GRAPH_SNIPPETS = listOf("x", "^2", "sin(", "cos(", "tan(", "sqrt(", "ln(", "abs(", "pi")
+private val GRAPH_CURVE_STROKE = Stroke(width = 4.5f, cap = StrokeCap.Round, join = StrokeJoin.Round)
+private val GRAPH_TRACE_DASH_EFFECT = PathEffect.dashPathEffect(floatArrayOf(10f, 8f), 0f)
+
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun GraphingScreen(
@@ -392,16 +396,28 @@ fun GraphingScreen(
                         .background(colors.surfaceContainerLowest)
                         .testTag("graph_canvas_container")
                 ) {
+            val onPan = remember(viewModel) {
+                { dx: Double, dy: Double -> viewModel.pan(dx, dy) }
+            }
+            val onZoomAt = remember(viewModel) {
+                { factor: Double, anchorX: Double, anchorY: Double ->
+                    viewModel.zoomAt(factor, anchorX, anchorY)
+                }
+            }
+            val onTapTrace = remember(viewModel) {
+                { worldX: Double, worldY: Double, unitsPerPx: Double, maxSnapPx: Float ->
+                    viewModel.traceAt(worldX, worldY, unitsPerPx, maxSnapPx)
+                }
+            }
+
             CartesianGraphCanvas(
                 functions = uiState.functions,
                 viewport = uiState.viewport,
                 angleUnit = uiState.angleUnit,
                 tracePoint = uiState.tracePoint,
-                onPan = { dx, dy -> viewModel.pan(dx, dy) },
-                onZoomAt = { factor, anchorX, anchorY -> viewModel.zoomAt(factor, anchorX, anchorY) },
-                onTapTrace = { worldX, worldY, unitsPerPx, maxSnapPx ->
-                    viewModel.traceAt(worldX, worldY, unitsPerPx, maxSnapPx)
-                },
+                onPan = onPan,
+                onZoomAt = onZoomAt,
+                onTapTrace = onTapTrace,
                 modifier = Modifier
                     .fillMaxSize()
                     .clipToBounds()
@@ -599,7 +615,6 @@ fun GraphingScreen(
             Spacer(modifier = Modifier.height(6.dp))
 
             // Quick math helper chips (>= 48dp accessible touch targets, cursor-aware)
-            val snippets = listOf("x", "^2", "sin(", "cos(", "tan(", "sqrt(", "ln(", "abs(", "pi")
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -607,7 +622,7 @@ fun GraphingScreen(
                     .horizontalScroll(rememberScrollState()),
                 horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
-                snippets.forEach { snippet ->
+                GRAPH_SNIPPETS.forEach { snippet ->
                     Box(
                         modifier = Modifier
                             .defaultMinSize(minWidth = CalqSpacing.touchTarget, minHeight = CalqSpacing.touchTarget)
@@ -914,6 +929,210 @@ private fun PlottedFunctionRow(
     }
 }
 
+private class GraphCanvasRenderCache {
+    private var gridViewport: GraphViewport? = null
+    private var gridWidth: Float = -1f
+    private var gridHeight: Float = -1f
+
+    val vGridCount get() = _vGridCount
+    private var _vGridCount = 0
+    val vGridX = FloatArray(100)
+    val vTickLabels = arrayOfNulls<String>(100)
+    var axisYScreen: Float = 0f
+        private set
+
+    val hGridCount get() = _hGridCount
+    private var _hGridCount = 0
+    val hGridY = FloatArray(100)
+    val hTickLabels = arrayOfNulls<String>(100)
+    var axisXScreen: Float = 0f
+        private set
+
+    var hasZeroYAxis: Boolean = false
+        private set
+    var zeroYScreen: Float = 0f
+        private set
+    var hasZeroXAxis: Boolean = false
+        private set
+    var zeroXScreen: Float = 0f
+        private set
+
+    private var curveFunctions: List<PlottedFunction>? = null
+    private var curveViewport: GraphViewport? = null
+    private var curveAngleUnit: AngleUnit? = null
+    private var curveWidth: Float = -1f
+    private var curveHeight: Float = -1f
+
+    private val pathPool = ArrayList<Path>()
+    private val curveColors = ArrayList<Color>()
+    private var activeCurveCount = 0
+    private var rpnScratch = DoubleArray(64)
+
+    fun ensureGridAndAxes(
+        viewport: GraphViewport,
+        w: Float,
+        h: Float,
+        xMin: Double,
+        xMax: Double,
+        yMin: Double,
+        yMax: Double,
+        xSpan: Double,
+        ySpan: Double,
+        labelFormatter: DecimalFormat
+    ) {
+        if (gridViewport == viewport && gridWidth == w && gridHeight == h) {
+            return
+        }
+        gridViewport = viewport
+        gridWidth = w
+        gridHeight = h
+
+        val gridStep = niceGridStep(xSpan / 7.0)
+
+        val rawAxisY = ((yMax - 0.0) / ySpan * h).toFloat()
+        axisYScreen = rawAxisY.coerceIn(28f, h - 22f)
+        val firstX = ceil(xMin / gridStep) * gridStep
+        var gx = firstX
+        var vCount = 0
+        while (gx <= xMax && vCount < 100) {
+            vGridX[vCount] = ((gx - xMin) / xSpan * w).toFloat()
+            vTickLabels[vCount] = if (abs(gx) > gridStep * 0.01) {
+                formatTick(gx, labelFormatter)
+            } else {
+                null
+            }
+            vCount++
+            gx += gridStep
+        }
+        _vGridCount = vCount
+
+        val rawAxisX = ((0.0 - xMin) / xSpan * w).toFloat()
+        axisXScreen = rawAxisX.coerceIn(8f, w - 54f)
+        val firstY = ceil(yMin / gridStep) * gridStep
+        var gy = firstY
+        var hCount = 0
+        while (gy <= yMax && hCount < 100) {
+            hGridY[hCount] = ((yMax - gy) / ySpan * h).toFloat()
+            hTickLabels[hCount] = if (abs(gy) > gridStep * 0.01) {
+                formatTick(gy, labelFormatter)
+            } else {
+                null
+            }
+            hCount++
+            gy += gridStep
+        }
+        _hGridCount = hCount
+
+        hasZeroYAxis = yMin <= 0.0 && yMax >= 0.0
+        zeroYScreen = if (hasZeroYAxis) rawAxisY else 0f
+        hasZeroXAxis = xMin <= 0.0 && xMax >= 0.0
+        zeroXScreen = if (hasZeroXAxis) rawAxisX else 0f
+    }
+
+    fun ensureCurves(
+        functions: List<PlottedFunction>,
+        viewport: GraphViewport,
+        angleUnit: AngleUnit,
+        w: Float,
+        h: Float,
+        xMin: Double,
+        xSpan: Double,
+        ySpan: Double,
+        yMax: Double
+    ) {
+        val sameFunctions = curveFunctions === functions || curveFunctions == functions
+        if (sameFunctions &&
+            curveViewport == viewport &&
+            curveAngleUnit == angleUnit &&
+            curveWidth == w &&
+            curveHeight == h
+        ) {
+            return
+        }
+
+        curveFunctions = functions.toList()
+        curveViewport = viewport
+        curveAngleUnit = angleUnit
+        curveWidth = w
+        curveHeight = h
+
+        val samples = (w / 2f).toInt().coerceIn(240, 640)
+        val dx = xSpan / samples.toDouble()
+        val yRenderLimit = ySpan * 4.0
+        val yLimit = yRenderLimit.coerceAtLeast(1e6)
+
+        var outIndex = 0
+        for (fn in functions) {
+            if (!fn.isEnabled) continue
+            val compiled = fn.compiled ?: continue
+
+            if (rpnScratch.size < compiled.requiredScratchSize) {
+                rpnScratch = DoubleArray(compiled.requiredScratchSize)
+            }
+
+            val path = if (outIndex < pathPool.size) {
+                pathPool[outIndex].apply { rewind() }
+            } else {
+                Path().also { pathPool.add(it) }
+            }
+            val curveColor = Color(fn.colorArgb)
+            if (outIndex < curveColors.size) {
+                curveColors[outIndex] = curveColor
+            } else {
+                curveColors.add(curveColor)
+            }
+
+            var hasActiveSegment = false
+            var prevMathX = 0.0
+            var prevMathY = 0.0
+
+            for (i in 0..samples) {
+                val x = xMin + i * dx
+                val y = compiled.evaluateAt(x, angleUnit, rpnScratch)
+                if (!y.isFinite() || abs(y - viewport.centerY) > yLimit) {
+                    hasActiveSegment = false
+                    continue
+                }
+
+                val sx = ((x - xMin) / xSpan * w).toFloat()
+                val sy = ((yMax - y) / ySpan * h).toFloat()
+                if (!sx.isFinite() || !sy.isFinite()) {
+                    hasActiveSegment = false
+                    continue
+                }
+
+                if (!hasActiveSegment) {
+                    path.moveTo(sx, sy)
+                    hasActiveSegment = true
+                } else if (GraphEvaluator.hasDiscontinuityBetween(
+                        compiled = compiled,
+                        xPrev = prevMathX,
+                        yPrev = prevMathY,
+                        xCurr = x,
+                        yCurr = y,
+                        ySpan = ySpan,
+                        angleUnit = angleUnit,
+                        stackScratch = rpnScratch
+                    )
+                ) {
+                    path.moveTo(sx, sy)
+                } else {
+                    path.lineTo(sx, sy)
+                }
+                prevMathX = x
+                prevMathY = y
+            }
+
+            outIndex++
+        }
+        activeCurveCount = outIndex
+    }
+
+    fun curveCount(): Int = activeCurveCount
+    fun curvePathAt(index: Int): Path = pathPool[index]
+    fun curveColorAt(index: Int): Color = curveColors[index]
+}
+
 @Composable
 private fun CartesianGraphCanvas(
     functions: List<PlottedFunction>,
@@ -928,6 +1147,7 @@ private fun CartesianGraphCanvas(
     val colors = LocalCalqColors.current
     val currentViewport by rememberUpdatedState(viewport)
     val labelFormatter = remember { DecimalFormat("#.##") }
+    val renderCache = remember { GraphCanvasRenderCache() }
 
     val textPaint = remember(colors.onSurfaceVariant) {
         Paint().apply {
@@ -989,141 +1209,97 @@ private fun CartesianGraphCanvas(
         val yMin = viewport.centerY - ySpan / 2.0
         val yMax = viewport.centerY + ySpan / 2.0
 
-        fun toScreenX(x: Double): Float = ((x - xMin) / xSpan * w).toFloat()
-        fun toScreenY(y: Double): Float = ((yMax - y) / ySpan * h).toFloat()
-
-        val gridStep = niceGridStep(xSpan / 7.0)
         val gridColor = colors.outlineVariant
         val axisColor = colors.outline
 
+        renderCache.ensureGridAndAxes(
+            viewport = viewport,
+            w = w,
+            h = h,
+            xMin = xMin,
+            xMax = xMax,
+            yMin = yMin,
+            yMax = yMax,
+            xSpan = xSpan,
+            ySpan = ySpan,
+            labelFormatter = labelFormatter
+        )
+        renderCache.ensureCurves(
+            functions = functions,
+            viewport = viewport,
+            angleUnit = angleUnit,
+            w = w,
+            h = h,
+            xMin = xMin,
+            xSpan = xSpan,
+            ySpan = ySpan,
+            yMax = yMax
+        )
+
         // Strictly clip all grid, axis, tick labels, and function curves to the exact plot rectangle
         clipRect(left = 0f, top = 0f, right = w, bottom = h) {
+            val nativeCanvas = drawContext.canvas.nativeCanvas
+
             // Vertical grid lines & X ticks
-            val firstX = ceil(xMin / gridStep) * gridStep
-            val axisYScreen = toScreenY(0.0).coerceIn(28f, h - 22f)
-            var gx = firstX
-            var guard = 0
-            while (gx <= xMax && guard < 100) {
-                val sx = toScreenX(gx)
+            val axisYScreen = renderCache.axisYScreen
+            for (i in 0 until renderCache.vGridCount) {
+                val sx = renderCache.vGridX[i]
                 drawLine(gridColor, Offset(sx, 0f), Offset(sx, h), strokeWidth = 1f)
-                if (abs(gx) > gridStep * 0.01) {
-                    drawContext.canvas.nativeCanvas.drawText(
-                        formatTick(gx, labelFormatter),
-                        sx + 4f,
-                        axisYScreen - 6f,
-                        textPaint
-                    )
+                val label = renderCache.vTickLabels[i]
+                if (label != null) {
+                    nativeCanvas.drawText(label, sx + 4f, axisYScreen - 6f, textPaint)
                 }
-                gx += gridStep
-                guard++
             }
 
             // Horizontal grid lines & Y ticks
-            val firstY = ceil(yMin / gridStep) * gridStep
-            val axisXScreen = toScreenX(0.0).coerceIn(8f, w - 54f)
-            var gy = firstY
-            guard = 0
-            while (gy <= yMax && guard < 100) {
-                val sy = toScreenY(gy)
+            val axisXScreen = renderCache.axisXScreen
+            for (i in 0 until renderCache.hGridCount) {
+                val sy = renderCache.hGridY[i]
                 drawLine(gridColor, Offset(0f, sy), Offset(w, sy), strokeWidth = 1f)
-                if (abs(gy) > gridStep * 0.01) {
-                    drawContext.canvas.nativeCanvas.drawText(
-                        formatTick(gy, labelFormatter),
-                        axisXScreen + 6f,
-                        sy - 4f,
-                        textPaint
-                    )
+                val label = renderCache.hTickLabels[i]
+                if (label != null) {
+                    nativeCanvas.drawText(label, axisXScreen + 6f, sy - 4f, textPaint)
                 }
-                gy += gridStep
-                guard++
             }
 
             // Primary Coordinate Axes
-            if (yMin <= 0.0 && yMax >= 0.0) {
-                val sy0 = toScreenY(0.0)
+            if (renderCache.hasZeroYAxis) {
+                val sy0 = renderCache.zeroYScreen
                 drawLine(axisColor, Offset(0f, sy0), Offset(w, sy0), strokeWidth = 2.2f)
             }
-            if (xMin <= 0.0 && xMax >= 0.0) {
-                val sx0 = toScreenX(0.0)
+            if (renderCache.hasZeroXAxis) {
+                val sx0 = renderCache.zeroXScreen
                 drawLine(axisColor, Offset(sx0, 0f), Offset(sx0, h), strokeWidth = 2.2f)
             }
 
-            // Plot each enabled function strictly inside the clipped plot rectangle
-            val samples = (w / 2f).toInt().coerceIn(240, 640)
-            val dx = xSpan / samples.toDouble()
-            val yRenderLimit = ySpan * 4.0
-
-            for (fn in functions) {
-                if (!fn.isEnabled) continue
-                val compiled = fn.compiled ?: continue
-                val path = Path()
-                var hasActiveSegment = false
-                var prevMathX = 0.0
-                var prevMathY = 0.0
-
-                for (i in 0..samples) {
-                    val x = xMin + i * dx
-                    val y = compiled.evaluateAt(x, angleUnit)
-                    if (!y.isFinite() || abs(y - viewport.centerY) > yRenderLimit.coerceAtLeast(1e6)) {
-                        hasActiveSegment = false
-                        continue
-                    }
-
-                    val sx = toScreenX(x)
-                    val sy = toScreenY(y)
-                    if (!sx.isFinite() || !sy.isFinite()) {
-                        hasActiveSegment = false
-                        continue
-                    }
-
-                    if (!hasActiveSegment) {
-                        path.moveTo(sx, sy)
-                        hasActiveSegment = true
-                    } else if (GraphEvaluator.hasDiscontinuityBetween(
-                            compiled = compiled,
-                            xPrev = prevMathX,
-                            yPrev = prevMathY,
-                            xCurr = x,
-                            yCurr = y,
-                            ySpan = ySpan,
-                            angleUnit = angleUnit
-                        )
-                    ) {
-                        path.moveTo(sx, sy)
-                    } else {
-                        path.lineTo(sx, sy)
-                    }
-                    prevMathX = x
-                    prevMathY = y
-                }
-
+            // Plot cached curve paths strictly inside the clipped plot rectangle
+            for (i in 0 until renderCache.curveCount()) {
                 drawPath(
-                    path = path,
-                    color = Color(fn.colorArgb),
-                    style = Stroke(width = 4.5f, cap = StrokeCap.Round, join = StrokeJoin.Round)
+                    path = renderCache.curvePathAt(i),
+                    color = renderCache.curveColorAt(i),
+                    style = GRAPH_CURVE_STROKE
                 )
             }
 
             // Trace crosshair + coordinate dot
             if (tracePoint != null && tracePoint.x in xMin..xMax && tracePoint.y in yMin..yMax) {
-                val sx = toScreenX(tracePoint.x)
-                val sy = toScreenY(tracePoint.y)
+                val sx = ((tracePoint.x - xMin) / xSpan * w).toFloat()
+                val sy = ((yMax - tracePoint.y) / ySpan * h).toFloat()
                 if (sx.isFinite() && sy.isFinite()) {
                     val traceColor = Color(tracePoint.colorArgb)
-                    val dashEffect = PathEffect.dashPathEffect(floatArrayOf(10f, 8f), 0f)
                     drawLine(
                         color = traceColor.copy(alpha = 0.45f),
                         start = Offset(sx, 0f),
                         end = Offset(sx, h),
                         strokeWidth = 2f,
-                        pathEffect = dashEffect
+                        pathEffect = GRAPH_TRACE_DASH_EFFECT
                     )
                     drawLine(
                         color = traceColor.copy(alpha = 0.45f),
                         start = Offset(0f, sy),
                         end = Offset(w, sy),
                         strokeWidth = 2f,
-                        pathEffect = dashEffect
+                        pathEffect = GRAPH_TRACE_DASH_EFFECT
                     )
                     drawCircle(
                         color = colors.surfaceContainerLowest,

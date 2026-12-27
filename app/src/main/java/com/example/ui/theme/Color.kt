@@ -139,27 +139,40 @@ object CalqMotion {
 }
 
 /**
- * Returns true when Android system animations are disabled (e.g. "Remove animations" accessibility setting).
- * Re-checks on lifecycle resume so toggling the system setting takes effect cleanly when returning to CALQ.
+ * Root-provided reduced motion flag so screens and keypad components avoid registering
+ * duplicate LifecycleEventObservers when hosted inside ThemeWipeHost or CalqTheme.
  */
+val LocalReducedMotion = staticCompositionLocalOf<Boolean?> { null }
+
 @androidx.compose.runtime.Composable
-fun rememberReducedMotion(): Boolean {
-    val context = androidx.compose.ui.platform.LocalContext.current
+internal fun rememberObservedReducedMotion(): Boolean {
     val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
-    val readSetting: () -> Boolean = {
-        !android.animation.ValueAnimator.areAnimatorsEnabled()
+    val reduced = androidx.compose.runtime.remember {
+        androidx.compose.runtime.mutableStateOf(!android.animation.ValueAnimator.areAnimatorsEnabled())
     }
-    val reduced = androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(readSetting()) }
-    androidx.compose.runtime.DisposableEffect(lifecycleOwner, context) {
+    androidx.compose.runtime.DisposableEffect(lifecycleOwner) {
         val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
             if (event == androidx.lifecycle.Lifecycle.Event.ON_RESUME) {
-                reduced.value = readSetting()
+                val latest = !android.animation.ValueAnimator.areAnimatorsEnabled()
+                if (reduced.value != latest) {
+                    reduced.value = latest
+                }
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
     return reduced.value
+}
+
+/**
+ * Returns true when Android system animations are disabled (e.g. "Remove animations" accessibility setting).
+ * Reads the centralized [LocalReducedMotion] provider when present, falling back to lifecycle observation.
+ */
+@androidx.compose.runtime.Composable
+fun rememberReducedMotion(): Boolean {
+    val provided = LocalReducedMotion.current
+    return provided ?: rememberObservedReducedMotion()
 }
 
 // -----------------------------------------------------------------------------

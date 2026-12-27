@@ -324,9 +324,12 @@ fun CalqTheme(
         buildCalqMaterialColorScheme(calqColors)
     }
 
+    val reducedMotion = LocalReducedMotion.current ?: rememberObservedReducedMotion()
+
     @OptIn(ExperimentalFoundationApi::class)
     CompositionLocalProvider(
         LocalCalqColors provides calqColors,
+        LocalReducedMotion provides reducedMotion,
         LocalOverscrollConfiguration provides null
     ) {
         MaterialTheme(
