@@ -127,7 +127,6 @@ fun CalqAppShell(
 
     val prefs by settingsViewModel.preferences.collectAsStateWithLifecycle()
     val calcState by calculatorViewModel.uiState.collectAsStateWithLifecycle()
-    val formulaState by formulaLibraryViewModel.uiState.collectAsStateWithLifecycle()
     val backStackEntry by navController.currentBackStackEntryAsState()
     val currentRoute = backStackEntry?.destination?.route
     val activeDestination = DrawerDestination.fromRoute(currentRoute)
@@ -250,10 +249,6 @@ fun CalqAppShell(
     }
 
     val isDrawerOpen = drawerState.targetValue == DrawerValue.Open
-    val isChildSubScreen = currentRoute == CalqRoutes.GRAPHING ||
-        currentRoute == CalqRoutes.MATRIX ||
-        currentRoute == CalqRoutes.CONVERSION_DETAIL ||
-        (currentRoute == CalqRoutes.FORMULA_LIBRARY && formulaState.selectedFormula != null)
 
     CompositionLocalProvider(
         LocalTactileFeedback provides soundManager,
@@ -261,7 +256,7 @@ fun CalqAppShell(
     ) {
         ModalNavigationDrawer(
             drawerState = drawerState,
-            gesturesEnabled = !isChildSubScreen,
+            gesturesEnabled = drawerState.isOpen || isDrawerOpen,
             scrimColor = Color.Black.copy(alpha = 0.44f),
             drawerContent = {
                 ModalDrawerSheet(

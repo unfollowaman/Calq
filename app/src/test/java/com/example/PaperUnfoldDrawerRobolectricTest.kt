@@ -14,6 +14,7 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeLeft
+import androidx.compose.ui.test.swipeRight
 import androidx.compose.ui.unit.dp
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
@@ -169,6 +170,59 @@ class PaperUnfoldDrawerRobolectricTest {
             composeTestRule.onNodeWithTag("drawer_close_button").performClick()
             composeTestRule.waitForIdle()
             composeTestRule.onNodeWithTag("navigation_drawer_sheet").assertIsNotDisplayed()
+        } finally {
+            db.close()
+        }
+    }
+
+    @Test
+    fun appShell_leftEdgeSwipeDoesNotOpenDrawer_onlyHamburgerTapOpensIt() {
+        val db = Room.inMemoryDatabaseBuilder(context, CalqDatabase::class.java)
+            .allowMainThreadQueries()
+            .setQueryExecutor { it.run() }
+            .setTransactionExecutor { it.run() }
+            .build()
+        val prefsRepo = InMemoryPreferencesRepository()
+        val calcVm = CalculatorViewModel(CalculationRepository(db.calculationDao()), prefsRepo)
+        val settingsVm = SettingsViewModel(prefsRepo)
+        val savedVm = SavedCalculationsViewModel(SavedCalculationRepository(db.savedCalculationDao()))
+        val converterVm = UnitConverterViewModel()
+        val formulaVm = FormulaLibraryViewModel(FormulaBookmarkRepository(db.formulaBookmarkDao()))
+        val graphVm = GraphingViewModel(prefsRepo)
+        val matrixVm = MatrixViewModel()
+
+        try {
+            composeTestRule.setContent {
+                CalqTheme {
+                    Box(modifier = Modifier.width(412.dp).height(915.dp)) {
+                        CalqAppShell(
+                            calculatorViewModel = calcVm,
+                            settingsViewModel = settingsVm,
+                            savedCalculationsViewModel = savedVm,
+                            unitConverterViewModel = converterVm,
+                            formulaLibraryViewModel = formulaVm,
+                            graphingViewModel = graphVm,
+                            matrixViewModel = matrixVm
+                        )
+                    }
+                }
+            }
+            composeTestRule.waitForIdle()
+
+            composeTestRule.onNodeWithTag("navigation_drawer_sheet").assertIsNotDisplayed()
+
+            // Swipe right starting from the left edge over the calculator screen
+            composeTestRule.onNodeWithTag("calculator_portrait_layout").performTouchInput {
+                swipeRight(startX = 2f, endX = 450f)
+            }
+            composeTestRule.waitForIdle()
+
+            composeTestRule.onNodeWithTag("navigation_drawer_sheet").assertIsNotDisplayed()
+
+            // Explicit tap on the hamburger icon opens the drawer
+            composeTestRule.onNodeWithTag("hamburger_menu_button").performClick()
+            composeTestRule.waitForIdle()
+            composeTestRule.onNodeWithTag("navigation_drawer_sheet").assertIsDisplayed()
         } finally {
             db.close()
         }
