@@ -3,6 +3,8 @@ package com.example
 import android.content.Context
 import android.graphics.Color as AndroidColor
 import android.os.Bundle
+import android.view.View
+import android.view.ViewTreeObserver
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
@@ -10,8 +12,11 @@ import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.lifecycle.SAVED_STATE_REGISTRY_OWNER_KEY
 import androidx.lifecycle.VIEW_MODEL_STORE_OWNER_KEY
@@ -99,12 +104,39 @@ class MainActivity : ComponentActivity() {
     private val calculatorViewModel: CalculatorViewModel by viewModels { calqFactory }
     private val settingsViewModel: SettingsViewModel by viewModels { calqFactory }
 
+    private var isFirstThemedContentComposed = false
+    private var startupPreDrawListener: ViewTreeObserver.OnPreDrawListener? = null
+    private var startupContentView: View? = null
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
 
+        // Eagerly touch settingsViewModel before setContent so DataStore starts
+        // loading theme/accent preferences in parallel with Activity/Compose setup.
+        if (!settingsViewModel.startupState.value.isLoaded) {
+            val contentView = findViewById<View>(android.R.id.content)
+            startupContentView = contentView
+            val listener = object : ViewTreeObserver.OnPreDrawListener {
+                override fun onPreDraw(): Boolean {
+                    if (settingsViewModel.startupState.value.isLoaded && isFirstThemedContentComposed) {
+                        clearStartupPreDrawListener()
+                        return true
+                    }
+                    return false
+                }
+            }
+            startupPreDrawListener = listener
+            contentView.viewTreeObserver.addOnPreDrawListener(listener)
+        }
+
         setContent {
-            val prefs by settingsViewModel.preferences.collectAsStateWithLifecycle()
+            val startupState by settingsViewModel.startupState.collectAsStateWithLifecycle()
+            if (!startupState.isLoaded) {
+                return@setContent
+            }
+
+            val prefs = startupState.preferences
             val systemInDarkTheme = isSystemInDarkTheme()
             val effectiveDarkTheme = prefs.themeMode.resolveDarkTheme(systemInDarkTheme)
 
@@ -113,16 +145,21 @@ class MainActivity : ComponentActivity() {
                 accentPreset = prefs.accentColor,
                 modifier = Modifier.fillMaxSize()
             ) { displayedDarkTheme ->
-                LaunchedEffect(displayedDarkTheme) {
-                    val barStyle = if (displayedDarkTheme) {
-                        SystemBarStyle.dark(AndroidColor.TRANSPARENT)
-                    } else {
-                        SystemBarStyle.light(AndroidColor.TRANSPARENT, AndroidColor.TRANSPARENT)
+                var lastAppliedBarDarkTheme by remember { mutableStateOf<Boolean?>(null) }
+                SideEffect {
+                    isFirstThemedContentComposed = true
+                    if (lastAppliedBarDarkTheme != displayedDarkTheme) {
+                        lastAppliedBarDarkTheme = displayedDarkTheme
+                        val barStyle = if (displayedDarkTheme) {
+                            SystemBarStyle.dark(AndroidColor.TRANSPARENT)
+                        } else {
+                            SystemBarStyle.light(AndroidColor.TRANSPARENT, AndroidColor.TRANSPARENT)
+                        }
+                        enableEdgeToEdge(
+                            statusBarStyle = barStyle,
+                            navigationBarStyle = barStyle
+                        )
                     }
-                    enableEdgeToEdge(
-                        statusBarStyle = barStyle,
-                        navigationBarStyle = barStyle
-                    )
                 }
 
                 CalqTheme(
@@ -139,5 +176,20 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }
+    }
+
+    override fun onDestroy() {
+        clearStartupPreDrawListener()
+        super.onDestroy()
+    }
+
+    private fun clearStartupPreDrawListener() {
+        val listener = startupPreDrawListener
+        val view = startupContentView
+        if (listener != null && view != null && view.viewTreeObserver.isAlive) {
+            view.viewTreeObserver.removeOnPreDrawListener(listener)
+        }
+        startupPreDrawListener = null
+        startupContentView = null
     }
 }
