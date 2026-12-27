@@ -1,145 +1,173 @@
 # CALQ — Question 3: Lazy ViewModel Initialization & State Preservation Report
 
 **Task Scope:** Question 3 (ViewModel Lifetime and Memory Management)  
-**Sequence Position:** Step 2 of 5 (Question 5 Complete → **Question 3 Complete** → Question 1 Pending → Question 2 Pending → Question 4 Pending)
+**Sequence Position:** Step 2 of 5 (Question 5 Complete → **Question 3 Complete** → Question 1 Pending → Question 2 Pending → Question 4 Pending)  
+**Build Verification:** `compile_applet` succeeded after all edits; full unit/Robolectric test execution intentionally deferred per the agreed consolidated testing policy.
 
 ---
 
-## 1. Executive Summary
+## 1. Previous ViewModel Initialization Architecture
 
-CALQ previously instantiated all seven ViewModels eagerly during `MainActivity.onCreate()` via `setContent`, forcing users who only launched the Standard Calculator to pay the initialization and memory cost of Graphing, Matrix, Formula Library, Unit Converter, and Saved Calculations up front.
+Previously, `app/src/main/java/com/example/MainActivity.kt` declared seven `by viewModels { calqFactory }` delegates directly on `MainActivity`:
+- `calculatorViewModel`
+- `settingsViewModel`
+- `savedCalculationsViewModel`
+- `unitConverterViewModel`
+- `formulaLibraryViewModel`
+- `graphingViewModel`
+- `matrixViewModel`
 
-Question 3 refactors ViewModel creation and ownership so that:
-1. Only `CalculatorViewModel` and `SettingsViewModel` are initialized on cold startup.
-2. Secondary tool ViewModels (`GraphingViewModel`, `MatrixViewModel`, `FormulaLibraryViewModel`, `UnitConverterViewModel`, and `SavedCalculationsViewModel`) are lazily instantiated in `MainActivity`'s `ViewModelStore` only when their destination or action is first opened/invoked.
-3. Navigating away from a tool (including `NavHost` `popUpTo(CALCULATOR)` backstack pops) disposes the screen's UI composition while keeping its `ViewModel` alive in Activity scope, preserving inputs, viewport, formulas, matrices, and converter selections across screen switches and configuration changes.
-4. `UnitConverterViewModel`, `MatrixViewModel`, `GraphingViewModel`, and `FormulaLibraryViewModel` also support lightweight `SavedStateHandle` restoration so active inputs and selections survive process recreation without persisting transient render objects or introducing unnecessary database writes.
+Inside `MainActivity.onCreate()` → `setContent`, all seven properties were passed directly into `CalqAppShell(...)`, forcing Kotlin's lazy `by viewModels` delegates to resolve **every** ViewModel during cold startup before the first frame of the Standard Calculator finished composing.
 
----
-
-## 2. Previous Eager Initialization Path
-
-Before this change, `app/src/main/java/com/example/MainActivity.kt` declared seven `by viewModels { calqFactory }` delegates directly on `MainActivity` (`calculatorViewModel`, `settingsViewModel`, `savedCalculationsViewModel`, `unitConverterViewModel`, `formulaLibraryViewModel`, `graphingViewModel`, `matrixViewModel`) and passed all seven directly into `CalqAppShell(...)` inside `setContent`.
-
-Because Kotlin delegated properties evaluate as soon as they are referenced as function arguments to `CalqAppShell(...)`:
-- `FormulaLibraryViewModel` immediately loaded `FormulaCatalog.allFormulas` and `FormulaCatalog.nonEmptyCategories` (forcing initialization of `CoreMathFormulas`, `GeometryAndTrigFormulas`, `AdvancedAndAppliedFormulas`, ID/category maps, and sorting) and started collecting `FormulaBookmarkRepository.bookmarkedFormulaIds`.
-- `GraphingViewModel` immediately compiled the default functions (`sin(x)` and `0.2x^2 - 2`) via `GraphEvaluator.compile(...)` and started collecting `PreferencesRepository.userPreferences`.
-- `MatrixViewModel` immediately allocated default 2×2 matrix editor states.
-- `UnitConverterViewModel` immediately ran initial `UnitConverterEngine` unit list resolution and conversion evaluation.
-- `SavedCalculationsViewModel` immediately accessed `CalqDatabase.savedCalculationDao()` and created a `SharingStarted.WhileSubscribed(5_000)` `StateFlow`.
-- The anonymous `calqFactory` object inside `MainActivity` also held an implicit `this@MainActivity` reference.
+Consequences on startup:
+- `FormulaLibraryViewModel` eagerly initialized `FormulaLibraryUiState()`, triggering `FormulaCatalog.allFormulas`, `FormulaCatalog.nonEmptyCategories`, formula sorting/lookup maps, and a Room coroutine collecting `FormulaBookmarkRepository.bookmarkedFormulaIds`.
+- `GraphingViewModel` eagerly compiled default equations (`sin(x)`, `0.2x^2 - 2`) via `GraphEvaluator.compile(...)` and launched a `PreferencesRepository.userPreferences` collector.
+- `MatrixViewModel`, `UnitConverterViewModel`, and `SavedCalculationsViewModel` eagerly initialized their states, default unit conversion evaluation, and DAO bindings (`savedCalculationDao()`).
+- The anonymous `calqFactory` object declared inside `MainActivity` also carried an implicit `this@MainActivity` reference.
 
 ---
 
-## 3. New Lazy ViewModel Architecture
+## 2. Files Inspected and Modified
 
-### A. Context-Safe `CalqViewModelFactory` & Minimal `MainActivity` Startup (`app/src/main/java/com/example/MainActivity.kt`)
-- Extracted `private class CalqViewModelFactory(appContext: Context) : ViewModelProvider.Factory` outside `MainActivity`, storing only `appContext.applicationContext` and lazy synchronized repository/database providers.
-- Implemented `create(modelClass: Class<T>, extras: CreationExtras)` to derive a `SavedStateHandle` via `extras.createSavedStateHandle()` (guarded by `SAVED_STATE_REGISTRY_OWNER_KEY` and `VIEW_MODEL_STORE_OWNER_KEY` checks) and pass it into secondary ViewModels.
-- Reduced `MainActivity`'s eager `by viewModels` delegates from 7 to 2 (`calculatorViewModel` and `settingsViewModel`, both required immediately for theme setup and the `CALCULATOR` start destination).
-- `MainActivity.setContent` now passes `viewModelFactory = calqFactory` and `viewModelStoreOwner = this@MainActivity` into `CalqAppShell(...)`.
+### Modified Files
+- `app/src/main/java/com/example/MainActivity.kt`
+- `app/src/main/java/com/example/ui/CalqAppShell.kt`
+- `app/src/main/java/com/example/viewmodel/GraphingViewModel.kt`
+- `app/src/main/java/com/example/viewmodel/MatrixViewModel.kt`
+- `app/src/main/java/com/example/viewmodel/FormulaLibraryViewModel.kt`
+- `app/src/main/java/com/example/viewmodel/UnitConverterViewModel.kt`
+- `app/src/main/java/com/example/ui/FormulaLibraryScreen.kt`
+- `CALQ_QUESTION_3_VIEWMODEL_LIFECYCLE_REPORT.md`
 
-### B. Lazy Destination & Action Resolution (`app/src/main/java/com/example/ui/CalqAppShell.kt`)
-- Added the production `CalqAppShell(calculatorViewModel, settingsViewModel, viewModelFactory, viewModelStoreOwner, modifier)` overload, which creates `ViewModelProvider(viewModelStoreOwner, viewModelFactory)` inside `remember` without instantiating any secondary ViewModels.
-- Preserved the existing 7-ViewModel `CalqAppShell(...)` signature as a delegating overload so existing Robolectric test callers remain source-compatible with zero test edits.
-- Both overloads delegate to `CalqAppShellContent(...)`, which accepts lazy resolver lambdas (`() -> XxxViewModel`):
-  - `composable(CalqRoutes.GRAPHING)` resolves `GraphingViewModel` via `remember(resolveGraphingViewModel) { resolveGraphingViewModel() }` only when Graphing is opened.
-  - `composable(CalqRoutes.MATRIX)` resolves `MatrixViewModel` via `remember(resolveMatrixViewModel) { resolveMatrixViewModel() }` only when Matrix is opened.
-  - `composable(CalqRoutes.FORMULA_LIBRARY)` resolves `FormulaLibraryViewModel` via `remember(resolveFormulaLibraryViewModel) { resolveFormulaLibraryViewModel() }` only when Formula Library is opened.
-  - `composable(CalqRoutes.CONVERSIONS)` renders `UnitConverterCategoryScreen` without instantiating `UnitConverterViewModel` on grid entry; `UnitConverterViewModel` is resolved only when a category is tapped (`onSelectCategory`) or `CONVERSION_DETAIL` composes.
-  - `composable(CalqRoutes.SAVED)` resolves `SavedCalculationsViewModel` only when the Saved screen opens, and `saveCalculationAndNotify` / `onDeleteSavedWithUndo` invoke `resolveSavedCalculationsViewModel()` lazily inside click callbacks rather than during top-level shell composition.
-
----
-
-## 4. ViewModel Ownership & Lifecycle Analysis
-
-| ViewModel | Initialization Trigger | `ViewModelStoreOwner` | Survives Screen Switches | Survives Config Changes | Cleared On |
-|---|---|---|---|---|---|
-| `SettingsViewModel` | App launch (`MainActivity.setContent`) | `MainActivity` | Yes | Yes | `MainActivity` finish |
-| `CalculatorViewModel` | App launch (`CALCULATOR` start route) | `MainActivity` | Yes | Yes | `MainActivity` finish |
-| `GraphingViewModel` | First entry to `CalqRoutes.GRAPHING` | `MainActivity` | Yes | Yes | `MainActivity` finish |
-| `MatrixViewModel` | First entry to `CalqRoutes.MATRIX` | `MainActivity` | Yes | Yes | `MainActivity` finish |
-| `FormulaLibraryViewModel` | First entry to `CalqRoutes.FORMULA_LIBRARY` | `MainActivity` | Yes | Yes | `MainActivity` finish |
-| `UnitConverterViewModel` | Category tap on `CONVERSIONS` or `CONVERSION_DETAIL` entry | `MainActivity` | Yes | Yes | `MainActivity` finish |
-| `SavedCalculationsViewModel` | First entry to `SAVED` or first Save action | `MainActivity` | Yes | Yes | `MainActivity` finish |
-
-**Why Activity-scoped `ViewModelStoreOwner` with lazy resolution:**
-Top-level drawer navigation in `CalqAppShellContent` uses `popUpTo(CalqRoutes.CALCULATOR) { inclusive = false }` and `popBackStack(CalqRoutes.CALCULATOR, inclusive = false)`. Scoping secondary ViewModels to `NavBackStackEntry` would destroy user inputs every time the user switches tools via the navigation drawer. Resolving them lazily against `MainActivity`'s `ViewModelStore` keeps the UI composition disposed when off-screen while retaining the `ViewModel` instance across screen switches and configuration changes, and automatically invokes `onCleared()` (canceling `viewModelScope`) when `MainActivity` finishes. No static ViewModel singletons or Activity references exist.
-
----
-
-## 5. State Preservation Matrix
-
-| Tool / ViewModel | Screen Switch Retention (In-Session) | Configuration Change Retention | Process Recreation Mechanism | Excluded Transient Objects (Not Persisted) |
-|---|---|---|---|---|
-| `GraphingViewModel` | Activity-scoped `ViewModelStore` | Activity-scoped `ViewModelStore` | `SavedStateHandle` (expressions, IDs, colors, enabled flags, `colorCursor`, input text/selection, `editingFunctionId`, `centerX`, `centerY`, `xSpan`) + DataStore (`angleUnit`) | `CompiledGraphFunction` ASTs (recompiled on restore), sampled points, `Path`, `tracePoint`, event counters |
-| `MatrixViewModel` | Activity-scoped `ViewModelStore` | Activity-scoped `ViewModelStore` | `SavedStateHandle` (operation, scalar text, A/B dimensions & flattened cell strings, `hasResult` flag) | `MatrixResult` object (recomputed from restored inputs if `hasResult` was true), `computeEventId` |
-| `FormulaLibraryViewModel` | Activity-scoped `ViewModelStore` | Activity-scoped `ViewModelStore` | `SavedStateHandle` (search query, category ID, `bookmarkedOnly`, selected formula ID, mode ID, angle unit, scalar/list/paired inputs, in/out units, examples UI flags) + Room (`formula_bookmarks`) | `FormulaEntry`/`FormulaCalculationSpec` graphs (resolved via `FormulaCatalog` / `FormulaSolverRegistry`), `FormulaCalculationResult` (re-evaluated if needed) |
-| `UnitConverterViewModel` | Activity-scoped `ViewModelStore` | Activity-scoped `ViewModelStore` | `SavedStateHandle` (category, source/target unit IDs, raw `inputText`) | `ConversionUnit` objects & `availableUnits` (looked up via `UnitConverterEngine`), `outputRaw` (recomputed), `errorEventId` |
-| `SavedCalculationsViewModel` | Activity-scoped `ViewModelStore` | Activity-scoped `ViewModelStore` | Room (`saved_calculations` table) + Compose `rememberSaveable` for search query | Transient edit/create dialog visibility state |
-| `CalculatorViewModel` | Activity-scoped `ViewModelStore` | Activity-scoped `ViewModelStore` | Room (`calculations` history) + DataStore (mode, angle unit, formatting, theme, audio/haptics, accent) | Transient UI preview / event counters |
-| `SettingsViewModel` | Activity-scoped `ViewModelStore` | Activity-scoped `ViewModelStore` | DataStore (`user_preferences`) | None |
+### Inspected (Verified Without Modification)
+- `app/src/main/java/com/example/viewmodel/CalculatorViewModel.kt`
+- `app/src/main/java/com/example/viewmodel/SettingsViewModel.kt`
+- `app/src/main/java/com/example/viewmodel/SavedCalculationsViewModel.kt`
+- `app/src/main/java/com/example/viewmodel/FormulaCalculatorState.kt`
+- `app/src/main/java/com/example/navigation/CalqDestination.kt`
+- `app/src/main/java/com/example/ui/GraphingScreen.kt`
+- `app/src/main/java/com/example/ui/MatrixScreen.kt`
+- `app/src/main/java/com/example/ui/UnitConverterScreen.kt`
+- `app/src/main/java/com/example/ui/UnitConverterCategoryScreen.kt`
+- `app/src/main/java/com/example/ui/SavedCalculationsScreen.kt`
+- `app/src/main/java/com/example/ui/ModesScreen.kt`
+- `app/src/main/java/com/example/data/CalqDatabase.kt`
+- `app/src/main/java/com/example/data/FormulaCatalog.kt`
+- `app/src/main/java/com/example/data/FormulaBookmarkRepository.kt`
+- `app/src/main/java/com/example/data/SavedCalculationRepository.kt`
+- `app/src/main/java/com/example/data/FormulaModels.kt`
+- `app/src/main/java/com/example/math/UnitConverterEngine.kt`
+- `app/src/main/java/com/example/math/MatrixEngine.kt`
+- `app/build.gradle.kts`, `gradle/libs.versions.toml`
+- `app/src/test/java/com/example/*` (checked all `CalqAppShell(...)` and ViewModel call sites; no test files were modified)
 
 ---
 
-## 6. Per-Tool Implementation Details
+## 3. Which ViewModels Are Now Initialized Lazily
 
-1. **`app/src/main/java/com/example/viewmodel/GraphingViewModel.kt`**
-   - Added optional `savedStateHandle: SavedStateHandle? = null` constructor parameter (backward-compatible with existing tests).
-   - Split persistence helpers into `persistFunctionsState`, `persistInputState`, and `persistViewportState` so pan/zoom gestures update only the three viewport `Double` entries in `SavedStateHandle` without rewriting function arrays.
-   - `restoreInitialState()` restores persisted expressions and recompiles them with `GraphEvaluator.compile(...)`, falling back to default `sin(x)` and `0.2x^2 - 2` only when no saved state exists.
+### Startup-Immediate ViewModels (2)
+1. **`SettingsViewModel`**: Required immediately in `MainActivity.setContent` for `ThemeWipeHost`, `CalqTheme`, `SystemBarStyle`, and `CalqAppShell`'s `TactileFeedbackManager` configuration.
+2. **`CalculatorViewModel`**: Required immediately because `CalqRoutes.CALCULATOR` is the `NavHost` start destination and `CalqAppShell` observes `calculatorViewModel.mode`.
 
-2. **`app/src/main/java/com/example/viewmodel/MatrixViewModel.kt`**
-   - Added optional `savedStateHandle: SavedStateHandle? = null` constructor parameter.
-   - Extracted `evaluateState(...)` and `updateAndPersist(...)` so matrix dimensions, cells, scalar text, operation, and `hasResult` flag persist cleanly using primitive and `ArrayList<String>` keys, recomputing `MatrixResult` on process restoration without storing result objects or incrementing `computeEventId`.
-
-3. **`app/src/main/java/com/example/viewmodel/FormulaLibraryViewModel.kt`**
-   - Added optional `savedStateHandle: SavedStateHandle? = null` constructor parameter.
-   - Persists filter criteria separately (`persistFilterState`) from detail/calculator state (`persistDetailState`), clearing detail keys when `closeFormulaDetail()` is called.
-   - Stores scalar, list, paired `(x, y)` rows (encoded as separate `_x` and `_y` string lists so arbitrary characters never collide), and unit selections in lightweight `Bundle` entries inside `SavedStateHandle`, rehydrating via `FormulaCatalog.findById` and `FormulaCalculatorState.forFormula` + `switchMode`.
-
-4. **`app/src/main/java/com/example/viewmodel/UnitConverterViewModel.kt`**
-   - Added optional `savedStateHandle: SavedStateHandle? = null` constructor parameter.
-   - Persists `selectedCategory`, `sourceUnit.id`, `targetUnit.id`, and `inputText` across every state mutation via `updateAndPersist(...)`, and restores + recomputes on init.
-   - Works together with `UnitConverterViewModel.selectCategory(category)`'s early-return guard (`if (state.selectedCategory == category) return`), ensuring revisiting the active category preserves units and input text.
+### Lazily Initialized Secondary Tool ViewModels (5)
+1. **`GraphingViewModel`**: Instantiated only when `composable(CalqRoutes.GRAPHING)` is first composed (not on launch, and not when opening `MODES`).
+2. **`MatrixViewModel`**: Instantiated only when `composable(CalqRoutes.MATRIX)` is first composed (not on launch, and not when opening `MODES`).
+3. **`FormulaLibraryViewModel`**: Instantiated only when `composable(CalqRoutes.FORMULA_LIBRARY)` is first composed (deferring `FormulaCatalog`, `WorkedExampleCatalog`, `FormulaSearchEngine`, and `formulaBookmarkDao()` until Formula Library opens).
+4. **`UnitConverterViewModel`**: Instantiated only when a category card is tapped on `CONVERSIONS` or when `composable(CalqRoutes.CONVERSION_DETAIL)` is composed (opening the `CONVERSIONS` category grid alone does not instantiate `UnitConverterViewModel`).
+5. **`SavedCalculationsViewModel`**: Instantiated only when `composable(CalqRoutes.SAVED)` is first composed, or when the user triggers Save (`saveCalculationAndNotify`) or Undo/Delete (`onDeleteSavedWithUndo`).
 
 ---
 
-## 7. Startup & Memory Impact Assessment
+## 4. Exact Lifecycle Ownership Strategy Used
 
-- **Cold Startup Path (`MainActivity` → `CALCULATOR`):**
-  - Only `CalculatorViewModel` and `SettingsViewModel` are constructed at launch.
-  - `GraphingViewModel`, `MatrixViewModel`, `FormulaLibraryViewModel`, `UnitConverterViewModel`, and `SavedCalculationsViewModel` are no longer instantiated during `MainActivity.onCreate()`.
-  - Opening the app to the calculator also defers `FormulaCatalog` static initialization, `WorkedExampleCatalog` initialization, `GraphEvaluator` default expression compilation, `UnitConverterEngine` initialization, and `savedCalculationDao()` / `formulaBookmarkDao()` creation until first tool access.
-- **Off-Screen Memory Behavior:**
-  - Leaving a secondary tool pops its `NavBackStackEntry` and disposes its Compose UI hierarchy (Canvas buffers, scroll states, text field controllers), while retaining only the compact ViewModel state in `MainActivity.viewModelStore`.
-- **Measurement Caveat:**
-  - No runtime memory profiler or cold-start benchmark numbers are reported here because unit/Robolectric and runtime checks are deferred until after all five approved optimization passes are completed.
-
----
-
-## 8. Edge Cases & Lifecycle Safeguards
-
-- **Leak Prevention:** `CalqViewModelFactory` is a standalone private class holding `appContext.applicationContext` only. Neither the factory, repositories, nor any ViewModel references `MainActivity`, views, or window objects.
-- **Re-entry After Backstack Pop:** Returning to Graphing, Matrix, Formula Library, or Unit Converter detail after switching to Calculator via the drawer resolves the exact same `ViewModel` instance from `MainActivity`'s `ViewModelStore`.
-- **Unit Converter Category Grid (`CONVERSIONS`):** Viewing the category selection grid does not instantiate `UnitConverterViewModel`; creation occurs only when a category card is tapped or when `CONVERSION_DETAIL` opens directly (e.g., process recreation onto `conversions/{category}`).
-- **Saved Calculations from Calculator/History:** Clicking Save on `CalculatorScreen` or `HistoryScreen` resolves `SavedCalculationsViewModel` lazily at click time and dispatches `saveCalculation(...)`, avoiding startup initialization when the user only performs calculations.
-- **SavedStateHandle Compatibility Guard:** `CalqViewModelFactory.create(modelClass, extras)` verifies both `SAVED_STATE_REGISTRY_OWNER_KEY` and `VIEW_MODEL_STORE_OWNER_KEY` before calling `extras.createSavedStateHandle()`, falling back to `null` if invoked in a minimal host without a `SavedStateRegistryOwner`.
-- **Paired List Row ID Continuity:** On restoration in `FormulaLibraryViewModel`, `nextRowId` advances past restored row IDs so adding new `(x, y)` rows after process death never creates duplicate Compose keys.
+- **Activity-Scoped `ViewModelStoreOwner` with Lazy Lookup (`CalqAppShell.kt` & `MainActivity.kt`):**
+  - `MainActivity` provides `calqFactory: CalqViewModelFactory` and `viewModelStoreOwner = this@MainActivity` to the production `CalqAppShell` overload.
+  - Inside `CalqAppShell`, a `ViewModelProvider(viewModelStoreOwner, viewModelFactory)` is remembered without accessing any secondary ViewModel class.
+  - Individual destination `composable(...)` blocks and action callbacks invoke `resolveXxxViewModel()` (`viewModelProvider[XxxViewModel::class.java]`) only when entered/invoked.
+  - Because `CalqRoutes` top-level drawer navigation uses `popUpTo(CalqRoutes.CALCULATOR) { inclusive = false }` and `popBackStack(CalqRoutes.CALCULATOR, inclusive = false)`, scoping ViewModels to `NavBackStackEntry` would destroy user state on every drawer switch. Storing them lazily in `MainActivity`'s `ViewModelStore` keeps each ViewModel alive across screen switches and configuration changes, while `NavHost` disposes the off-screen Compose UI tree.
+- **No Static Containers or Activity Leaks:**
+  - `CalqViewModelFactory` is a standalone top-level `private class` in `MainActivity.kt` holding `appContext.applicationContext` only, with synchronized lazy database and repository properties. Neither the factory, repositories, nor any ViewModel stores an `Activity`, `View`, or UI reference.
+  - When `MainActivity` finishes, Android clears `MainActivity.viewModelStore`, invoking `ViewModel.onCleared()` and canceling `viewModelScope` for every ViewModel that was actually created.
+- **Test Compatibility Overload:**
+  - Retained the 7-ViewModel `CalqAppShell(...)` signature as a delegating overload into `private fun CalqAppShellContent(...)`, keeping all existing Robolectric tests source-compatible without modifying test code.
+- **Lifecycle-Aware Flow Collection:**
+  - All screen composables continue collecting `StateFlow` via `collectAsStateWithLifecycle()`. Secondary ViewModel `init` collectors (`GraphingViewModel`, `FormulaLibraryViewModel`) live inside `viewModelScope`, and `SavedCalculationsViewModel` uses `SharingStarted.WhileSubscribed(5_000)`.
 
 ---
 
-## 9. Verification Status
+## 5. How State Is Retained When Navigating Between Tools
 
-- **Gradle Compilation (`compile_applet`):** **Passed** after all Question 3 edits (`MainActivity.kt`, `CalqAppShell.kt`, `GraphingViewModel.kt`, `MatrixViewModel.kt`, `FormulaLibraryViewModel.kt`, `UnitConverterViewModel.kt`).
-- **Unit / Robolectric Test Execution:** **Intentionally deferred** per the agreed sequential workflow (comprehensive testing and regression review will run only after Questions 5, 3, 1, 2, and 4 are all implemented). Existing test files were not modified.
+| Tool | State Retained Across Screen Switches | Mechanism |
+|---|---|---|
+| **Graphing** (`GraphingViewModel`) | All plotted functions (expressions, colors, enabled toggles, compiled evaluators), input expression, cursor selection range, `editingFunctionId`, viewport (`centerX`, `centerY`, `xSpan`), `angleUnit` (DataStore-backed), `tracePoint`, `colorCursor` | Retained in `MainActivity.viewModelStore` when leaving `GRAPHING` for `MODES` or `CALCULATOR`; reopening `GRAPHING` reuses the existing `GraphingViewModel` instance. |
+| **Matrix** (`MatrixViewModel`) | Matrix A & Matrix B dimensions (`rows`, `cols`) and all cell text values, `scalarText`, `selectedOperation`, and `result` | Retained in `MainActivity.viewModelStore`; reopening `MATRIX` returns to the exact matrices, operation, and result. |
+| **Formula Library** (`FormulaLibraryViewModel` + `FormulaLibraryScreen`) | `searchQuery`, `selectedCategory`, `showBookmarkedOnly`, `bookmarkedIds` (Room-backed), `selectedFormula`, `calculatorState` (mode, angle unit, scalar/list/paired inputs, input/output units, calculated result), `isExamplesExpanded`, `selectedExampleId`, `lastLoadedExampleId`, and list scroll position (`savedListScrollIndex`, `savedListScrollOffset`) | ViewModel stays in `MainActivity.viewModelStore`. `FormulaLibraryScreen` initializes `rememberLazyListState` from ViewModel scroll coordinates and syncs scroll position when scrolling settles (`snapshotFlow`) and in `DisposableEffect.onDispose`. |
+| **Unit Converter** (`UnitConverterViewModel`) | `selectedCategory`, `availableUnits`, `sourceUnit`, `targetUnit`, `inputText`, `outputRaw`, `errorMessage` | Retained in `MainActivity.viewModelStore`. When returning to `CONVERSIONS` → active category, `UnitConverterViewModel.selectCategory` sees `state.selectedCategory == category` and exits early without resetting units or `inputText`. |
+| **Saved Calculations** (`SavedCalculationsViewModel`) | Saved calculation records (`Room` + `savedCalculations` `StateFlow`) | Retained in `MainActivity.viewModelStore` after first access; records also persist durably in Room. |
 
 ---
 
-## 10. Scope Boundaries & Remaining Sequence
+## 6. How Configuration Changes and Process Recreation Are Handled
 
-- **Completed:** Question 5 (Surgical Hot-Path Optimization), Question 3 (Lazy ViewModel Initialization & State Preservation).
-- **Untouched / Awaiting Separate Authorization:**
-  - Question 1 — Startup theme accuracy
-  - Question 2 — GPU effects and rendering efficiency
-  - Question 4 — Dynamic graph sampling during gestures
+### Configuration Changes (Rotation / Locale / Density / Multi-Window)
+- `MainActivity` retains its `ViewModelStore` across configuration changes, so any already-created ViewModel (and all in-memory state listed in Section 5) survives automatically without re-instantiation, while never-opened secondary ViewModels remain uncreated.
+- Screen-level UI states using `rememberSaveable` (e.g., `UnitConverterScreen`'s `cursorIndex` and `lastHandledErrorEventId`, `GraphingScreen`'s `lastHandledAddSuccessEventId` / `lastHandledErrorEventId`, `MatrixScreen`'s `lastHandledComputeEventId`, `SavedCalculationsScreen`'s `searchQuery`) also survive configuration changes and prevent re-triggering stale haptics or result auto-scrolls.
+
+### Process Recreation
+- `CalqViewModelFactory` derives a `SavedStateHandle` from `CreationExtras.createSavedStateHandle()` (guarded by `SAVED_STATE_REGISTRY_OWNER_KEY` and `VIEW_MODEL_STORE_OWNER_KEY` checks) and passes it to `UnitConverterViewModel`, `MatrixViewModel`, `GraphingViewModel`, and `FormulaLibraryViewModel`.
+- Note on lazy restoration: Because `ComponentActivity` registers `SavedStateHandlesProvider` during `onCreate()`, state saved for any previously opened `ViewModel` remains available until that destination composes after process death and lazily retrieves its `ViewModel` via `MainActivity`'s `ViewModelStoreOwner`.
+- **Per-VM SavedStateHandle Persistence (Bundle-safe primitives only, no heavy render objects or unnecessary DB writes):**
+  - **`UnitConverterViewModel`**: Persists `uc_category`, `uc_source_unit_id`, `uc_target_unit_id`, `uc_input_text`; recomputes `outputRaw` / validation on restore.
+  - **`MatrixViewModel`**: Persists `mx_op`, `mx_scalar`, `mx_a_rows`/`cols`/`cells`, `mx_b_rows`/`cols`/`cells`, and `mx_has_result` (`Boolean`); recomputes `MatrixResult` on restore when `mx_has_result == true` without incrementing `computeEventId`.
+  - **`GraphingViewModel`**: Persists `gr_ids`, `gr_exprs`, `gr_colors`, `gr_enabled`, `gr_color_cursor`, `gr_input_expr`, `gr_input_sel_start`/`end`, `gr_editing_id`, and viewport (`gr_center_x`, `gr_center_y`, `gr_x_span`). Recompiles expressions cleanly with `GraphEvaluator.compile(...)` on restore. `angleUnit` remains durably persisted in DataStore.
+  - **`FormulaLibraryViewModel`**: Persists `fl_search_query`, `fl_selected_category`, `fl_bookmarked_only`, `fl_list_scroll_index`, `fl_list_scroll_offset`, and (when a formula detail is open) `fl_selected_formula_id`, `fl_calc_mode_id`, `fl_calc_angle_unit`, `Bundle` maps for scalars/lists/paired rows/input units/output units, `fl_calc_has_result`, `fl_examples_expanded`, `fl_selected_example_id`, `fl_last_loaded_example_id`. Reconstructs `FormulaEntry` / `FormulaCalculationSpec` via `FormulaCatalog` and re-evaluates result if `fl_calc_has_result == true`. Bookmarks remain durably persisted in Room.
+
+---
+
+## 7. Any State Intentionally Not Persisted
+
+The following state is intentionally session-only (or purely transient/derived) and is **not** written to `SavedStateHandle`, Room, or DataStore:
+- **Transient Compiled/Render Objects:** `CompiledGraphFunction` ASTs, sampled canvas curve points, Compose `Path` objects, and `GraphTracePoint` crosshair coordinates (`GraphingViewModel` / `GraphingScreen`).
+- **One-Shot UI Event Counters & Ephemeral Dialog/Focus State:** `evaluationEventId`, `errorEventId`, `clearEventId`, `addSuccessEventId`, `computeEventId`, share export loading/feedback banners (`GraphingScreen`), focus requesters (`MatrixScreen`, `UnitConverterScreen`), and transient create/rename dialog drafts (`SavedCalculationsScreen`).
+- **Matrix / Graphing / Formula Scroll Offsets outside Formula List:** `GraphingScreen` `outerScrollState` and `MatrixScreen` `scrollState` remain local composition scroll states (reset when `NavHost` pops the destination).
+- **Uncommitted Standard Calculator Expression Draft (`CalculatorViewModel`):** Committed calculations persist in Room and settings persist in DataStore, while an uncommitted in-progress expression on `CalculatorScreen` remains session-only (`CalculatorViewModel` was kept untouched per Question 3 scope).
+- **Separate Per-Category History in `UnitConverterViewModel`:** `UnitConverterViewModel` retains only the active category's units and input; switching to a different category still resets to that category's default unit pair per existing engine behavior.
+- **Pending Snackbar Undo Batches (`historyUndoBatch`, `savedUndoBatch` in `CalqAppShell`):** Ephemeral snackbar undo buffers do not outlive process death.
+
+---
+
+## 8. Potential Memory Leaks, Lifecycle Risks, or Unresolved Concerns
+
+- **Verified Safe:**
+  - `CalqViewModelFactory` holds only `applicationContext`, removing the prior implicit `MainActivity` outer-class capture from the ViewModel factory.
+  - No static ViewModel references, global caches, or `Activity`/`View` handles are stored in ViewModels or repositories.
+  - Re-entering a screen after `popUpTo(CALCULATOR)` returns the same Activity-scoped ViewModel without spawning duplicate collectors.
+- **Lifecycle Risks / Caveats Noted for Review:**
+  1. **Activity-Scoped Retention Until App Exit:** Once a user opens Graphing, Matrix, Formula Library, Unit Converter, or Saved Calculations, that ViewModel remains in `MainActivity.viewModelStore` for the lifetime of the Activity (until `MainActivity` finishes), rather than being freed immediately on navigating away. This is intentional to preserve inputs across drawer navigation; the heavy Compose UI / Canvas allocations are still disposed when off-screen, and the retained ViewModel states are small.
+  2. **Rapid Gesture `SavedStateHandle` Writes in `GraphingViewModel`:** `pan()` and `zoomAt()` update three `Double` entries in `SavedStateHandle`'s in-memory map on gesture steps. `SavedStateHandle` only bundles to IPC on `onSaveInstanceState()`, so there is no disk I/O during gestures, though throttling or on-stop persistence could be verified if profiling ever flags map writes.
+  3. **`SavedStateHandle` Paired Row & List Limits in `FormulaLibraryViewModel`:** If a user pasted thousands of list/paired rows into a formula and backgrounded the app, `Bundle` transaction size limits could apply (`TransactionTooLargeException` risk for extreme outliers), though normal interactive usage is small.
+  4. **`CalculatorViewModel` Startup Load Untouched:** `CalculatorViewModel` still initializes its Room `recentCalculations` and DataStore `userPreferences` collectors at startup; startup theme delay belongs to Question 1.
+  5. **No Runtime Measurements Taken:** Expected startup/memory reductions are inferred from static inspection of deferred initialization paths; actual memory deltas and cold-start timings remain unmeasured pending consolidated testing.
+
+---
+
+## 9. Scenarios Reserved for the Final Regression-Testing Cycle
+
+1. **Cold Launch Lazy Verification:** Launch `MainActivity` to `CALCULATOR` and verify via `ViewModelStore` inspection/debug hooks that `GraphingViewModel`, `MatrixViewModel`, `FormulaLibraryViewModel`, `UnitConverterViewModel`, and `SavedCalculationsViewModel` are not instantiated on startup, nor when opening Drawer or `MODES` or `CONVERSIONS` (category grid).
+2. **Graphing Navigation Retention:** Open `MODES` → `Graphing`, add a custom function (`cos(2x)`), toggle a curve, pan/zoom the viewport, navigate back to `Calculator` via drawer, perform a calculation, return to `Graphing`, and assert all functions, enabled states, and viewport bounds remain intact with no duplicate collectors.
+3. **Matrix Navigation Retention:** Open `MODES` → `Matrix`, change dimensions (e.g., 3×3), edit cells, pick `Multiply` or `Scalar Multiply`, compute result, switch to `History` / `Calculator`, return to `Matrix`, and assert dimensions, cell values, scalar, operation, and result persist.
+4. **Formula Library Navigation & Scroll Retention:** Open `Formula Library`, enter a search query and category/bookmark filter, scroll down, open a formula detail, enter inputs, switch mode/units, calculate, switch to `Calculator` via drawer, return to `Formula Library`, and assert detail/inputs/results persist; close detail and verify search filter and scroll position remain preserved.
+5. **Unit Converter Retention:** Open `Conversions` → pick `Temperature`, enter `-40`, swap units, navigate back to `Conversions` → `Calculator` → `Conversions` → `Temperature`, and assert `-40` and swapped units are preserved.
+6. **Saved Calculations Lazy Trigger:** From `Calculator` on fresh launch, verify `SavedCalculationsViewModel` initializes on first Save button tap and saves cleanly to Room, and undo-delete works when visiting `Saved`.
+7. **Configuration Change & Process Recreation:** Verify rotation and `Activity` recreation (including Robolectric / simulated `Bundle` save+restore on `MainActivity` with `onSaveInstanceState`) restore `GraphingViewModel`, `MatrixViewModel`, `FormulaLibraryViewModel`, and `UnitConverterViewModel` state cleanly without re-triggering stale event haptics or crashing on `CONVERSION_DETAIL` deep restore.
+8. **Leak & Cleanup Verification:** Finish `MainActivity` and verify `ViewModel.onCleared()` runs for all initialized ViewModels and no `MainActivity` instance is retained by `CalqViewModelFactory` or repositories.
+9. **Existing Test Suite Regression:** Re-run the full existing unit and Robolectric suite (including all 7 `CalqAppShell` tests) once Questions 1, 2, and 4 are also completed.
+
+---
+
+## 10. Confirmation That Questions 1, 2, and 4 Remain Untouched
+
+- **Question 1 (Zero-Latency Startup vs. First-Frame Theme Accuracy):** Not modified (`SplashScreen`, DataStore preloading, and startup theme resolution in `MainActivity` / `Theme` are untouched).
+- **Question 2 (GPU Effects & Rendering Efficiency):** Not modified (`ThemeWipeHost`, blur/graphicsLayer/caret effects are untouched).
+- **Question 4 (Dynamic Graph Sampling During Gestures):** Not modified (`GraphingScreen` curve sampling density and gesture resolution logic are untouched).
+- **Question 5 (Surgical Hot-Path Optimization):** Previously completed and preserved without regression.

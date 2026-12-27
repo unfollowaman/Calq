@@ -64,12 +64,14 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.foundation.text.KeyboardActions
@@ -131,8 +133,31 @@ fun FormulaLibraryScreen(
     val tactile = LocalTactileFeedback.current
     val view = LocalView.current
     val reducedMotion = rememberReducedMotion()
-    // Hoisted above AnimatedContent so returning from formula detail preserves exact scroll offset.
-    val listState = rememberLazyListState()
+    // Hoisted above AnimatedContent and synced to ViewModel so both detail toggles and
+    // top-level drawer switches preserve the exact list scroll offset.
+    val listState = rememberLazyListState(
+        initialFirstVisibleItemIndex = viewModel.savedListScrollIndex,
+        initialFirstVisibleItemScrollOffset = viewModel.savedListScrollOffset
+    )
+    LaunchedEffect(listState, viewModel) {
+        snapshotFlow { listState.isScrollInProgress }
+            .collect { scrolling ->
+                if (!scrolling) {
+                    viewModel.saveListScrollPosition(
+                        index = listState.firstVisibleItemIndex,
+                        offset = listState.firstVisibleItemScrollOffset
+                    )
+                }
+            }
+    }
+    DisposableEffect(listState, viewModel) {
+        onDispose {
+            viewModel.saveListScrollPosition(
+                index = listState.firstVisibleItemIndex,
+                offset = listState.firstVisibleItemScrollOffset
+            )
+        }
+    }
 
     val selectedFormula = uiState.selectedFormula
 

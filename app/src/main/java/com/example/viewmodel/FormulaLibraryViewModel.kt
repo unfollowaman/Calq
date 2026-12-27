@@ -47,6 +47,23 @@ class FormulaLibraryViewModel(
     private val _uiState = MutableStateFlow(restoreInitialState())
     val uiState: StateFlow<FormulaLibraryUiState> = _uiState.asStateFlow()
 
+    var savedListScrollIndex: Int = (savedStateHandle?.get<Int>(KEY_LIST_SCROLL_INDEX) ?: 0).coerceAtLeast(0)
+        private set
+    var savedListScrollOffset: Int = (savedStateHandle?.get<Int>(KEY_LIST_SCROLL_OFFSET) ?: 0).coerceAtLeast(0)
+        private set
+
+    fun saveListScrollPosition(index: Int, offset: Int) {
+        val safeIndex = index.coerceAtLeast(0)
+        val safeOffset = offset.coerceAtLeast(0)
+        if (savedListScrollIndex == safeIndex && savedListScrollOffset == safeOffset) return
+        savedListScrollIndex = safeIndex
+        savedListScrollOffset = safeOffset
+        savedStateHandle?.let { handle ->
+            handle[KEY_LIST_SCROLL_INDEX] = safeIndex
+            handle[KEY_LIST_SCROLL_OFFSET] = safeOffset
+        }
+    }
+
     init {
         bookmarkRepository?.let { repo ->
             viewModelScope.launch {
@@ -81,9 +98,11 @@ class FormulaLibraryViewModel(
     }
 
     fun onSearchQueryChanged(query: String) {
+        val changed = _uiState.value.searchQuery != query
         _uiState.update { state ->
             applySearch(state.copy(searchQuery = query))
         }
+        if (changed) saveListScrollPosition(0, 0)
         persistFilterState(_uiState.value)
     }
 
@@ -96,9 +115,11 @@ class FormulaLibraryViewModel(
     }
 
     fun selectCategory(category: FormulaCategory?) {
+        val changed = _uiState.value.selectedCategory != category
         _uiState.update { state ->
             applySearch(state.copy(selectedCategory = category))
         }
+        if (changed) saveListScrollPosition(0, 0)
         persistFilterState(_uiState.value)
     }
 
@@ -106,6 +127,7 @@ class FormulaLibraryViewModel(
         _uiState.update { state ->
             applySearch(state.copy(showBookmarkedOnly = !state.showBookmarkedOnly))
         }
+        saveListScrollPosition(0, 0)
         persistFilterState(_uiState.value)
     }
 
@@ -647,5 +669,7 @@ class FormulaLibraryViewModel(
         private const val KEY_EXAMPLES_EXPANDED = "fl_examples_expanded"
         private const val KEY_SELECTED_EXAMPLE_ID = "fl_selected_example_id"
         private const val KEY_LAST_LOADED_EXAMPLE_ID = "fl_last_loaded_example_id"
+        private const val KEY_LIST_SCROLL_INDEX = "fl_list_scroll_index"
+        private const val KEY_LIST_SCROLL_OFFSET = "fl_list_scroll_offset"
     }
 }
