@@ -1,5 +1,6 @@
 package com.example.viewmodel
 
+import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import com.example.math.ConversionCategory
 import com.example.math.ConversionResult
@@ -21,14 +22,16 @@ data class UnitConverterUiState(
     val errorEventId: Long = 0L
 )
 
-class UnitConverterViewModel : ViewModel() {
+class UnitConverterViewModel(
+    private val savedStateHandle: SavedStateHandle? = null
+) : ViewModel() {
 
-    private val _uiState = MutableStateFlow(recompute(UnitConverterUiState()))
+    private val _uiState = MutableStateFlow(recompute(restoreInitialState()))
     val uiState: StateFlow<UnitConverterUiState> = _uiState.asStateFlow()
 
     fun selectCategory(category: ConversionCategory) {
-        _uiState.update { state ->
-            if (state.selectedCategory == category) return@update state
+        updateAndPersist { state ->
+            if (state.selectedCategory == category) return@updateAndPersist state
             val units = UnitConverterEngine.unitsForCategory(category)
             val (defaultFrom, defaultTo) = UnitConverterEngine.defaultPair(category)
             recompute(
@@ -43,19 +46,19 @@ class UnitConverterViewModel : ViewModel() {
     }
 
     fun selectSourceUnit(unit: ConversionUnit) {
-        _uiState.update { state ->
+        updateAndPersist { state ->
             recompute(state.copy(sourceUnit = unit))
         }
     }
 
     fun selectTargetUnit(unit: ConversionUnit) {
-        _uiState.update { state ->
+        updateAndPersist { state ->
             recompute(state.copy(targetUnit = unit))
         }
     }
 
     fun swapUnits() {
-        _uiState.update { state ->
+        updateAndPersist { state ->
             recompute(
                 state.copy(
                     sourceUnit = state.targetUnit,
@@ -68,7 +71,7 @@ class UnitConverterViewModel : ViewModel() {
     fun onInputChanged(newText: String) {
         val cleaned = newText.trim().replace('−', '-')
         if (cleaned.isEmpty()) {
-            _uiState.update {
+            updateAndPersist {
                 it.copy(
                     inputText = "",
                     outputRaw = "",
@@ -78,7 +81,7 @@ class UnitConverterViewModel : ViewModel() {
             return
         }
         if (cleaned == "-" || cleaned == "." || cleaned == "-.") {
-            _uiState.update { state ->
+            updateAndPersist { state ->
                 val negErr = if (cleaned.startsWith("-") && state.selectedCategory != ConversionCategory.TEMPERATURE) {
                     "${state.selectedCategory.displayName} cannot be negative"
                 } else {
@@ -98,13 +101,13 @@ class UnitConverterViewModel : ViewModel() {
             }
             return
         }
-        _uiState.update { state ->
+        updateAndPersist { state ->
             recompute(state.copy(inputText = cleaned))
         }
     }
 
     fun toggleSign() {
-        _uiState.update { state ->
+        updateAndPersist { state ->
             val current = state.inputText
             val next = when {
                 current.isEmpty() -> "-"
@@ -135,9 +138,50 @@ class UnitConverterViewModel : ViewModel() {
     }
 
     fun clearInput() {
-        _uiState.update { state ->
+        updateAndPersist { state ->
             recompute(state.copy(inputText = ""))
         }
+    }
+
+    private inline fun updateAndPersist(
+        crossinline transform: (UnitConverterUiState) -> UnitConverterUiState
+    ) {
+        var latest: UnitConverterUiState? = null
+        _uiState.update { current ->
+            val next = transform(current)
+            latest = next
+            next
+        }
+        latest?.let(::persistState)
+    }
+
+    private fun restoreInitialState(): UnitConverterUiState {
+        val handle = savedStateHandle ?: return UnitConverterUiState()
+        val categoryName = handle.get<String>(KEY_CATEGORY) ?: return UnitConverterUiState()
+        val category = ConversionCategory.entries.firstOrNull { it.name == categoryName }
+            ?: ConversionCategory.LENGTH
+        val units = UnitConverterEngine.unitsForCategory(category)
+        val (defaultFrom, defaultTo) = UnitConverterEngine.defaultPair(category)
+        val sourceId = handle.get<String>(KEY_SOURCE_UNIT_ID)
+        val targetId = handle.get<String>(KEY_TARGET_UNIT_ID)
+        val sourceUnit = units.firstOrNull { it.id == sourceId } ?: defaultFrom
+        val targetUnit = units.firstOrNull { it.id == targetId } ?: defaultTo
+        val inputText = handle.get<String>(KEY_INPUT_TEXT) ?: "1"
+        return UnitConverterUiState(
+            selectedCategory = category,
+            availableUnits = units,
+            sourceUnit = sourceUnit,
+            targetUnit = targetUnit,
+            inputText = inputText
+        )
+    }
+
+    private fun persistState(state: UnitConverterUiState) {
+        val handle = savedStateHandle ?: return
+        handle[KEY_CATEGORY] = state.selectedCategory.name
+        handle[KEY_SOURCE_UNIT_ID] = state.sourceUnit.id
+        handle[KEY_TARGET_UNIT_ID] = state.targetUnit.id
+        handle[KEY_INPUT_TEXT] = state.inputText
     }
 
     private fun recompute(state: UnitConverterUiState): UnitConverterUiState {
@@ -163,5 +207,12 @@ class UnitConverterViewModel : ViewModel() {
                 )
             }
         }
+    }
+
+    companion object {
+        private const val KEY_CATEGORY = "uc_category"
+        private const val KEY_SOURCE_UNIT_ID = "uc_source_unit_id"
+        private const val KEY_TARGET_UNIT_ID = "uc_target_unit_id"
+        private const val KEY_INPUT_TEXT = "uc_input_text"
     }
 }

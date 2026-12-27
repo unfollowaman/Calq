@@ -1,5 +1,6 @@
 package com.example
 
+import android.content.Context
 import android.graphics.Color as AndroidColor
 import android.os.Bundle
 import androidx.activity.ComponentActivity
@@ -12,9 +13,13 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
+import androidx.lifecycle.SAVED_STATE_REGISTRY_OWNER_KEY
+import androidx.lifecycle.VIEW_MODEL_STORE_OWNER_KEY
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.createSavedStateHandle
+import androidx.lifecycle.viewmodel.CreationExtras
 import com.example.data.CalculationRepository
 import com.example.data.CalqDatabase
 import com.example.data.FormulaBookmarkRepository
@@ -31,44 +36,68 @@ import com.example.viewmodel.SavedCalculationsViewModel
 import com.example.viewmodel.SettingsViewModel
 import com.example.viewmodel.UnitConverterViewModel
 
-class MainActivity : ComponentActivity() {
-
-    private val database by lazy { CalqDatabase.getDatabase(applicationContext) }
-    private val preferencesRepository by lazy { DataStorePreferencesRepository(applicationContext) }
-    private val calculationRepository by lazy { CalculationRepository(database.calculationDao()) }
-    private val savedCalculationRepository by lazy { SavedCalculationRepository(database.savedCalculationDao()) }
-    private val formulaBookmarkRepository by lazy { FormulaBookmarkRepository(database.formulaBookmarkDao()) }
-
-    private val calqFactory = object : ViewModelProvider.Factory {
-        @Suppress("UNCHECKED_CAST")
-        override fun <T : ViewModel> create(modelClass: Class<T>): T {
-            return when {
-                modelClass.isAssignableFrom(CalculatorViewModel::class.java) ->
-                    CalculatorViewModel(calculationRepository, preferencesRepository) as T
-                modelClass.isAssignableFrom(SettingsViewModel::class.java) ->
-                    SettingsViewModel(preferencesRepository) as T
-                modelClass.isAssignableFrom(SavedCalculationsViewModel::class.java) ->
-                    SavedCalculationsViewModel(savedCalculationRepository) as T
-                modelClass.isAssignableFrom(UnitConverterViewModel::class.java) ->
-                    UnitConverterViewModel() as T
-                modelClass.isAssignableFrom(FormulaLibraryViewModel::class.java) ->
-                    FormulaLibraryViewModel(formulaBookmarkRepository) as T
-                modelClass.isAssignableFrom(GraphingViewModel::class.java) ->
-                    GraphingViewModel(preferencesRepository) as T
-                modelClass.isAssignableFrom(MatrixViewModel::class.java) ->
-                    MatrixViewModel() as T
-                else -> throw IllegalArgumentException("Unknown ViewModel class: ${modelClass.name}")
-            }
-        }
+/**
+ * Application-context-backed ViewModel factory so neither the factory nor any
+ * repository or ViewModel retains an implicit reference to MainActivity.
+ */
+private class CalqViewModelFactory(appContext: Context) : ViewModelProvider.Factory {
+    private val context = appContext.applicationContext
+    private val database by lazy(LazyThreadSafetyMode.SYNCHRONIZED) { CalqDatabase.getDatabase(context) }
+    private val preferencesRepository by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
+        DataStorePreferencesRepository(context)
+    }
+    private val calculationRepository by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
+        CalculationRepository(database.calculationDao())
+    }
+    private val savedCalculationRepository by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
+        SavedCalculationRepository(database.savedCalculationDao())
+    }
+    private val formulaBookmarkRepository by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
+        FormulaBookmarkRepository(database.formulaBookmarkDao())
     }
 
+    override fun <T : ViewModel> create(modelClass: Class<T>): T {
+        return create(modelClass, CreationExtras.Empty)
+    }
+
+    @Suppress("UNCHECKED_CAST")
+    override fun <T : ViewModel> create(modelClass: Class<T>, extras: CreationExtras): T {
+        val savedStateHandle = if (
+            extras[SAVED_STATE_REGISTRY_OWNER_KEY] != null &&
+            extras[VIEW_MODEL_STORE_OWNER_KEY] != null
+        ) {
+            runCatching { extras.createSavedStateHandle() }.getOrNull()
+        } else {
+            null
+        }
+        return when {
+            modelClass.isAssignableFrom(CalculatorViewModel::class.java) ->
+                CalculatorViewModel(calculationRepository, preferencesRepository) as T
+            modelClass.isAssignableFrom(SettingsViewModel::class.java) ->
+                SettingsViewModel(preferencesRepository) as T
+            modelClass.isAssignableFrom(SavedCalculationsViewModel::class.java) ->
+                SavedCalculationsViewModel(savedCalculationRepository) as T
+            modelClass.isAssignableFrom(UnitConverterViewModel::class.java) ->
+                UnitConverterViewModel(savedStateHandle) as T
+            modelClass.isAssignableFrom(FormulaLibraryViewModel::class.java) ->
+                FormulaLibraryViewModel(formulaBookmarkRepository, savedStateHandle) as T
+            modelClass.isAssignableFrom(GraphingViewModel::class.java) ->
+                GraphingViewModel(preferencesRepository, savedStateHandle) as T
+            modelClass.isAssignableFrom(MatrixViewModel::class.java) ->
+                MatrixViewModel(savedStateHandle) as T
+            else -> throw IllegalArgumentException("Unknown ViewModel class: ${modelClass.name}")
+        }
+    }
+}
+
+class MainActivity : ComponentActivity() {
+
+    private val calqFactory by lazy { CalqViewModelFactory(applicationContext) }
+
+    // Only startup-critical ViewModels are resolved on launch; secondary tool
+    // ViewModels are lazily instantiated on first navigation via MainActivity's ViewModelStore.
     private val calculatorViewModel: CalculatorViewModel by viewModels { calqFactory }
     private val settingsViewModel: SettingsViewModel by viewModels { calqFactory }
-    private val savedCalculationsViewModel: SavedCalculationsViewModel by viewModels { calqFactory }
-    private val unitConverterViewModel: UnitConverterViewModel by viewModels { calqFactory }
-    private val formulaLibraryViewModel: FormulaLibraryViewModel by viewModels { calqFactory }
-    private val graphingViewModel: GraphingViewModel by viewModels { calqFactory }
-    private val matrixViewModel: MatrixViewModel by viewModels { calqFactory }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -103,11 +132,8 @@ class MainActivity : ComponentActivity() {
                     CalqAppShell(
                         calculatorViewModel = calculatorViewModel,
                         settingsViewModel = settingsViewModel,
-                        savedCalculationsViewModel = savedCalculationsViewModel,
-                        unitConverterViewModel = unitConverterViewModel,
-                        formulaLibraryViewModel = formulaLibraryViewModel,
-                        graphingViewModel = graphingViewModel,
-                        matrixViewModel = matrixViewModel,
+                        viewModelFactory = calqFactory,
+                        viewModelStoreOwner = this@MainActivity,
                         modifier = Modifier.fillMaxSize()
                     )
                 }

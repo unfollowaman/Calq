@@ -1,5 +1,6 @@
 package com.example.viewmodel
 
+import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.data.preferences.PreferencesRepository
@@ -54,7 +55,8 @@ data class GraphingUiState(
 )
 
 class GraphingViewModel(
-    private val preferencesRepository: PreferencesRepository? = null
+    private val preferencesRepository: PreferencesRepository? = null,
+    private val savedStateHandle: SavedStateHandle? = null
 ) : ViewModel() {
 
     private val palette = listOf(
@@ -67,14 +69,7 @@ class GraphingViewModel(
     )
     private var colorCursor = 0
 
-    private val _uiState = MutableStateFlow(
-        GraphingUiState(
-            functions = listOf(
-                createPlottedFunction("sin(x)"),
-                createPlottedFunction("0.2x^2 - 2")
-            )
-        )
-    )
+    private val _uiState = MutableStateFlow(restoreInitialState())
     val uiState: StateFlow<GraphingUiState> = _uiState.asStateFlow()
 
     init {
@@ -105,6 +100,7 @@ class GraphingViewModel(
                 inputError = null
             )
         }
+        persistInputState(_uiState.value)
     }
 
     fun insertSnippet(snippet: String) {
@@ -121,6 +117,7 @@ class GraphingViewModel(
                 inputError = null
             )
         }
+        persistInputState(_uiState.value)
     }
 
     fun appendSnippet(snippet: String) {
@@ -139,6 +136,7 @@ class GraphingViewModel(
                 inputError = null
             )
         }
+        persistInputState(_uiState.value)
     }
 
     fun cancelEditingOrClearInput() {
@@ -151,6 +149,7 @@ class GraphingViewModel(
                 inputError = null
             )
         }
+        persistInputState(_uiState.value)
     }
 
     fun addFunction() {
@@ -197,6 +196,9 @@ class GraphingViewModel(
                         addSuccessEventId = state.addSuccessEventId + 1L
                     )
                 }
+                val latest = _uiState.value
+                persistFunctionsState(latest.functions)
+                persistInputState(latest)
             }
             is GraphCompileResult.Error -> {
                 _uiState.update {
@@ -219,6 +221,7 @@ class GraphingViewModel(
             }
             state.copy(functions = updated, tracePoint = nextTrace)
         }
+        persistFunctionsState(_uiState.value.functions)
     }
 
     fun removeFunction(id: String) {
@@ -233,6 +236,9 @@ class GraphingViewModel(
                 tracePoint = state.tracePoint?.takeIf { it.functionId != id }
             )
         }
+        val latest = _uiState.value
+        persistFunctionsState(latest.functions)
+        persistInputState(latest)
     }
 
     fun traceAt(worldX: Double, worldY: Double, unitsPerPx: Double, maxSnapPx: Float = 96f) {
@@ -271,6 +277,7 @@ class GraphingViewModel(
             val newSpan = (state.viewport.xSpan * factor).coerceIn(0.2, 2000.0)
             state.copy(viewport = state.viewport.copy(xSpan = newSpan))
         }
+        persistViewportState(_uiState.value.viewport)
     }
 
     /**
@@ -295,6 +302,7 @@ class GraphingViewModel(
                 )
             )
         }
+        persistViewportState(_uiState.value.viewport)
     }
 
     fun pan(deltaXUnits: Double, deltaYUnits: Double) {
@@ -306,10 +314,12 @@ class GraphingViewModel(
                 )
             )
         }
+        persistViewportState(_uiState.value.viewport)
     }
 
     fun resetViewport() {
         _uiState.update { it.copy(viewport = GraphViewport(), tracePoint = null) }
+        persistViewportState(_uiState.value.viewport)
     }
 
     fun toggleAngleUnit() {
@@ -323,6 +333,91 @@ class GraphingViewModel(
                 repo.setAngleUnit(nextUnit)
             }
         }
+    }
+
+    private fun restoreInitialState(): GraphingUiState {
+        val handle = savedStateHandle
+        if (handle == null || !handle.contains(KEY_EXPRS)) {
+            return GraphingUiState(
+                functions = listOf(
+                    createPlottedFunction("sin(x)"),
+                    createPlottedFunction("0.2x^2 - 2")
+                )
+            )
+        }
+
+        val exprs = handle.get<ArrayList<String>>(KEY_EXPRS).orEmpty()
+        val ids = handle.get<ArrayList<String>>(KEY_IDS).orEmpty()
+        val colors = handle.get<LongArray>(KEY_COLORS)
+        val enabled = handle.get<BooleanArray>(KEY_ENABLED)
+        colorCursor = (handle.get<Int>(KEY_COLOR_CURSOR) ?: exprs.size).coerceAtLeast(0)
+
+        val restoredFunctions = exprs.mapIndexed { idx, expr ->
+            val id = ids.getOrNull(idx)?.takeIf { it.isNotBlank() } ?: UUID.randomUUID().toString()
+            val color = colors?.getOrNull(idx) ?: palette[idx % palette.size]
+            val isEnabled = enabled?.getOrNull(idx) ?: true
+            when (val compileResult = GraphEvaluator.compile(expr)) {
+                is GraphCompileResult.Success -> PlottedFunction(
+                    id = id,
+                    expression = compileResult.compiled.sourceExpression,
+                    colorArgb = color,
+                    isEnabled = isEnabled,
+                    compiled = compileResult.compiled
+                )
+                is GraphCompileResult.Error -> PlottedFunction(
+                    id = id,
+                    expression = expr,
+                    colorArgb = color,
+                    isEnabled = false,
+                    error = compileResult.message
+                )
+            }
+        }
+
+        val inputExpression = handle.get<String>(KEY_INPUT_EXPR) ?: ""
+        val selStart = (handle.get<Int>(KEY_INPUT_SEL_START) ?: inputExpression.length)
+            .coerceIn(0, inputExpression.length)
+        val selEnd = (handle.get<Int>(KEY_INPUT_SEL_END) ?: selStart)
+            .coerceIn(selStart, inputExpression.length)
+        val editingId = handle.get<String>(KEY_EDITING_ID)
+        val centerX = (handle.get<Double>(KEY_CENTER_X) ?: 0.0).let { if (it.isFinite()) it else 0.0 }
+        val centerY = (handle.get<Double>(KEY_CENTER_Y) ?: 0.0).let { if (it.isFinite()) it else 0.0 }
+        val xSpan = (handle.get<Double>(KEY_X_SPAN) ?: 20.0).let {
+            if (it.isFinite()) it.coerceIn(0.2, 2000.0) else 20.0
+        }
+
+        return GraphingUiState(
+            functions = restoredFunctions,
+            inputExpression = inputExpression,
+            inputSelectionStart = selStart,
+            inputSelectionEnd = selEnd,
+            editingFunctionId = editingId,
+            viewport = GraphViewport(centerX = centerX, centerY = centerY, xSpan = xSpan)
+        )
+    }
+
+    private fun persistFunctionsState(functions: List<PlottedFunction>) {
+        val handle = savedStateHandle ?: return
+        handle[KEY_IDS] = ArrayList(functions.map { it.id })
+        handle[KEY_EXPRS] = ArrayList(functions.map { it.expression })
+        handle[KEY_COLORS] = LongArray(functions.size) { functions[it].colorArgb }
+        handle[KEY_ENABLED] = BooleanArray(functions.size) { functions[it].isEnabled }
+        handle[KEY_COLOR_CURSOR] = colorCursor
+    }
+
+    private fun persistInputState(state: GraphingUiState) {
+        val handle = savedStateHandle ?: return
+        handle[KEY_INPUT_EXPR] = state.inputExpression
+        handle[KEY_INPUT_SEL_START] = state.inputSelectionStart
+        handle[KEY_INPUT_SEL_END] = state.inputSelectionEnd
+        handle[KEY_EDITING_ID] = state.editingFunctionId
+    }
+
+    private fun persistViewportState(viewport: GraphViewport) {
+        val handle = savedStateHandle ?: return
+        handle[KEY_CENTER_X] = viewport.centerX
+        handle[KEY_CENTER_Y] = viewport.centerY
+        handle[KEY_X_SPAN] = viewport.xSpan
     }
 
     private fun refreshTraceForAngleUnit(
@@ -363,5 +458,20 @@ class GraphingViewModel(
         val color = palette[colorCursor % palette.size]
         colorCursor++
         return color
+    }
+
+    companion object {
+        private const val KEY_IDS = "gr_ids"
+        private const val KEY_EXPRS = "gr_exprs"
+        private const val KEY_COLORS = "gr_colors"
+        private const val KEY_ENABLED = "gr_enabled"
+        private const val KEY_COLOR_CURSOR = "gr_color_cursor"
+        private const val KEY_INPUT_EXPR = "gr_input_expr"
+        private const val KEY_INPUT_SEL_START = "gr_input_sel_start"
+        private const val KEY_INPUT_SEL_END = "gr_input_sel_end"
+        private const val KEY_EDITING_ID = "gr_editing_id"
+        private const val KEY_CENTER_X = "gr_center_x"
+        private const val KEY_CENTER_Y = "gr_center_y"
+        private const val KEY_X_SPAN = "gr_x_span"
     }
 }

@@ -66,7 +66,10 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.ViewModelStoreOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.compose.LocalViewModelStoreOwner
 import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
@@ -108,11 +111,79 @@ import kotlinx.coroutines.launch
 fun CalqAppShell(
     calculatorViewModel: CalculatorViewModel,
     settingsViewModel: SettingsViewModel,
+    viewModelFactory: ViewModelProvider.Factory,
+    viewModelStoreOwner: ViewModelStoreOwner = checkNotNull(LocalViewModelStoreOwner.current) {
+        "No ViewModelStoreOwner was provided via LocalViewModelStoreOwner"
+    },
+    modifier: Modifier = Modifier
+) {
+    val viewModelProvider = remember(viewModelStoreOwner, viewModelFactory) {
+        ViewModelProvider(viewModelStoreOwner, viewModelFactory)
+    }
+    CalqAppShellContent(
+        calculatorViewModel = calculatorViewModel,
+        settingsViewModel = settingsViewModel,
+        resolveSavedCalculationsViewModel = remember(viewModelProvider) {
+            { viewModelProvider[SavedCalculationsViewModel::class.java] }
+        },
+        resolveUnitConverterViewModel = remember(viewModelProvider) {
+            { viewModelProvider[UnitConverterViewModel::class.java] }
+        },
+        resolveFormulaLibraryViewModel = remember(viewModelProvider) {
+            { viewModelProvider[FormulaLibraryViewModel::class.java] }
+        },
+        resolveGraphingViewModel = remember(viewModelProvider) {
+            { viewModelProvider[GraphingViewModel::class.java] }
+        },
+        resolveMatrixViewModel = remember(viewModelProvider) {
+            { viewModelProvider[MatrixViewModel::class.java] }
+        },
+        modifier = modifier
+    )
+}
+
+@Composable
+fun CalqAppShell(
+    calculatorViewModel: CalculatorViewModel,
+    settingsViewModel: SettingsViewModel,
     savedCalculationsViewModel: SavedCalculationsViewModel,
     unitConverterViewModel: UnitConverterViewModel,
     formulaLibraryViewModel: FormulaLibraryViewModel,
     graphingViewModel: GraphingViewModel,
     matrixViewModel: MatrixViewModel,
+    modifier: Modifier = Modifier
+) {
+    CalqAppShellContent(
+        calculatorViewModel = calculatorViewModel,
+        settingsViewModel = settingsViewModel,
+        resolveSavedCalculationsViewModel = remember(savedCalculationsViewModel) {
+            { savedCalculationsViewModel }
+        },
+        resolveUnitConverterViewModel = remember(unitConverterViewModel) {
+            { unitConverterViewModel }
+        },
+        resolveFormulaLibraryViewModel = remember(formulaLibraryViewModel) {
+            { formulaLibraryViewModel }
+        },
+        resolveGraphingViewModel = remember(graphingViewModel) {
+            { graphingViewModel }
+        },
+        resolveMatrixViewModel = remember(matrixViewModel) {
+            { matrixViewModel }
+        },
+        modifier = modifier
+    )
+}
+
+@Composable
+private fun CalqAppShellContent(
+    calculatorViewModel: CalculatorViewModel,
+    settingsViewModel: SettingsViewModel,
+    resolveSavedCalculationsViewModel: () -> SavedCalculationsViewModel,
+    resolveUnitConverterViewModel: () -> UnitConverterViewModel,
+    resolveFormulaLibraryViewModel: () -> FormulaLibraryViewModel,
+    resolveGraphingViewModel: () -> GraphingViewModel,
+    resolveMatrixViewModel: () -> MatrixViewModel,
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -212,7 +283,7 @@ fun CalqAppShell(
     }
 
     val onDeleteSavedWithUndo: (SavedCalculationEntity) -> Unit = remember(
-        savedCalculationsViewModel,
+        resolveSavedCalculationsViewModel,
         savedUndoBatch,
         scope,
         snackbarHostState,
@@ -220,7 +291,8 @@ fun CalqAppShell(
         view
     ) {
         { item ->
-            savedCalculationsViewModel.deleteSavedCalculation(item.id)
+            val savedVm = resolveSavedCalculationsViewModel()
+            savedVm.deleteSavedCalculation(item.id)
             val snapshot = savedUndoBatch.recordDeletion(item)
             scope.launch {
                 snackbarHostState.currentSnackbarData?.dismiss()
@@ -239,7 +311,7 @@ fun CalqAppShell(
                     SnackbarResult.ActionPerformed -> {
                         val toRestore = savedUndoBatch.consumeForUndo()
                         if (toRestore.isNotEmpty()) {
-                            savedCalculationsViewModel.restoreSavedCalculations(toRestore)
+                            savedVm.restoreSavedCalculations(toRestore)
                             soundManager.performHaptic(view, HapticType.CONFIRM)
                         }
                     }
@@ -278,13 +350,13 @@ fun CalqAppShell(
     }
 
     val saveCalculationAndNotify: (String, String, String) -> Unit = remember(
-        savedCalculationsViewModel,
+        resolveSavedCalculationsViewModel,
         soundManager,
         view,
         showStatusSnackbar
     ) {
         { expr, res, title ->
-            savedCalculationsViewModel.saveCalculation(expr, res, title)
+            resolveSavedCalculationsViewModel().saveCalculation(expr, res, title)
             soundManager.performHaptic(view, HapticType.CONFIRM)
             showStatusSnackbar("Saved calculation")
         }
@@ -426,7 +498,7 @@ fun CalqAppShell(
                     composable(CalqRoutes.CONVERSIONS) {
                         UnitConverterCategoryScreen(
                             onSelectCategory = { category ->
-                                unitConverterViewModel.selectCategory(category)
+                                resolveUnitConverterViewModel().selectCategory(category)
                                 navController.navigate(CalqRoutes.conversionDetailRoute(category)) {
                                     launchSingleTop = true
                                 }
@@ -444,11 +516,14 @@ fun CalqAppShell(
                             }
                         )
                     ) { backStackEntry ->
+                        val unitConverterViewModel = remember(resolveUnitConverterViewModel) {
+                            resolveUnitConverterViewModel()
+                        }
                         val categoryArg = backStackEntry.arguments?.getString(CalqRoutes.CONVERSION_CATEGORY_ARG)
                         val selectedCategory = categoryArg?.let { name ->
                             ConversionCategory.entries.firstOrNull { it.name == name }
                         } ?: ConversionCategory.LENGTH
-                        LaunchedEffect(selectedCategory) {
+                        LaunchedEffect(unitConverterViewModel, selectedCategory) {
                             unitConverterViewModel.selectCategory(selectedCategory)
                         }
                         UnitConverterScreen(
@@ -460,6 +535,9 @@ fun CalqAppShell(
                     }
 
                     composable(CalqRoutes.SAVED) {
+                        val savedCalculationsViewModel = remember(resolveSavedCalculationsViewModel) {
+                            resolveSavedCalculationsViewModel()
+                        }
                         SavedCalculationsScreen(
                             viewModel = savedCalculationsViewModel,
                             numberFormat = prefs.numberFormat,
@@ -476,6 +554,9 @@ fun CalqAppShell(
                     }
 
                     composable(CalqRoutes.FORMULA_LIBRARY) {
+                        val formulaLibraryViewModel = remember(resolveFormulaLibraryViewModel) {
+                            resolveFormulaLibraryViewModel()
+                        }
                         FormulaLibraryScreen(
                             viewModel = formulaLibraryViewModel,
                             onOpenMenu = openDrawer,
@@ -501,6 +582,9 @@ fun CalqAppShell(
                     }
 
                     composable(CalqRoutes.GRAPHING) {
+                        val graphingViewModel = remember(resolveGraphingViewModel) {
+                            resolveGraphingViewModel()
+                        }
                         GraphingScreen(
                             viewModel = graphingViewModel,
                             onOpenMenu = null,
@@ -509,6 +593,9 @@ fun CalqAppShell(
                     }
 
                     composable(CalqRoutes.MATRIX) {
+                        val matrixViewModel = remember(resolveMatrixViewModel) {
+                            resolveMatrixViewModel()
+                        }
                         MatrixScreen(
                             viewModel = matrixViewModel,
                             numberFormat = prefs.numberFormat,

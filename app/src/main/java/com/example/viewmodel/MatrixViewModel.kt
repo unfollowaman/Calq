@@ -1,5 +1,6 @@
 package com.example.viewmodel
 
+import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import com.example.math.MatrixData
 import com.example.math.MatrixEngine
@@ -72,17 +73,19 @@ data class MatrixUiState(
     val computeEventId: Long = 0L
 )
 
-class MatrixViewModel : ViewModel() {
+class MatrixViewModel(
+    private val savedStateHandle: SavedStateHandle? = null
+) : ViewModel() {
 
-    private val _uiState = MutableStateFlow(MatrixUiState())
+    private val _uiState = MutableStateFlow(restoreInitialState())
     val uiState: StateFlow<MatrixUiState> = _uiState.asStateFlow()
 
     fun selectOperation(operation: MatrixOperation) {
-        _uiState.update { it.copy(selectedOperation = operation, result = null) }
+        updateAndPersist { it.copy(selectedOperation = operation, result = null) }
     }
 
     fun setDimensions(isMatrixA: Boolean, rows: Int, cols: Int) {
-        _uiState.update { state ->
+        updateAndPersist { state ->
             if (isMatrixA) {
                 state.copy(matrixA = state.matrixA.resized(rows, cols), result = null)
             } else {
@@ -92,7 +95,7 @@ class MatrixViewModel : ViewModel() {
     }
 
     fun updateCell(isMatrixA: Boolean, row: Int, col: Int, value: String) {
-        _uiState.update { state ->
+        updateAndPersist { state ->
             if (isMatrixA) {
                 state.copy(matrixA = state.matrixA.updateCell(row, col, value), result = null)
             } else {
@@ -102,11 +105,11 @@ class MatrixViewModel : ViewModel() {
     }
 
     fun onScalarChanged(text: String) {
-        _uiState.update { it.copy(scalarText = text, result = null) }
+        updateAndPersist { it.copy(scalarText = text, result = null) }
     }
 
     fun clearMatrix(isMatrixA: Boolean) {
-        _uiState.update { state ->
+        updateAndPersist { state ->
             if (isMatrixA) {
                 state.copy(matrixA = state.matrixA.cleared(), result = null)
             } else {
@@ -116,7 +119,7 @@ class MatrixViewModel : ViewModel() {
     }
 
     fun setIdentity(isMatrixA: Boolean) {
-        _uiState.update { state ->
+        updateAndPersist { state ->
             if (isMatrixA) {
                 state.copy(matrixA = state.matrixA.asIdentity(), result = null)
             } else {
@@ -126,7 +129,7 @@ class MatrixViewModel : ViewModel() {
     }
 
     fun swapMatrices() {
-        _uiState.update { state ->
+        updateAndPersist { state ->
             state.copy(
                 matrixA = state.matrixB,
                 matrixB = state.matrixA,
@@ -137,29 +140,27 @@ class MatrixViewModel : ViewModel() {
 
     fun compute() {
         val state = _uiState.value
+        val output = evaluateState(state)
+        updateAndPersist {
+            it.copy(
+                result = output,
+                computeEventId = it.computeEventId + 1L
+            )
+        }
+    }
+
+    private fun evaluateState(state: MatrixUiState): MatrixResult {
         val op = state.selectedOperation
 
         val parsedA = parseMatrix(state.matrixA, "A")
         if (parsedA.second != null) {
-            _uiState.update {
-                it.copy(
-                    result = MatrixResult.Error(parsedA.second!!),
-                    computeEventId = it.computeEventId + 1L
-                )
-            }
-            return
+            return MatrixResult.Error(parsedA.second!!)
         }
 
         val parsedB = if (op.requiresMatrixB) {
             val res = parseMatrix(state.matrixB, "B")
             if (res.second != null) {
-                _uiState.update {
-                    it.copy(
-                        result = MatrixResult.Error(res.second!!),
-                        computeEventId = it.computeEventId + 1L
-                    )
-                }
-                return
+                return MatrixResult.Error(res.second!!)
             }
             res.first
         } else {
@@ -169,31 +170,84 @@ class MatrixViewModel : ViewModel() {
         val parsedScalar = if (op.requiresScalar) {
             val k = state.scalarText.trim().replace('−', '-').toDoubleOrNull()
             if (k == null || !k.isFinite()) {
-                _uiState.update {
-                    it.copy(
-                        result = MatrixResult.Error("Enter a valid numeric scalar value for k."),
-                        computeEventId = it.computeEventId + 1L
-                    )
-                }
-                return
+                return MatrixResult.Error("Enter a valid numeric scalar value for k.")
             }
             k
         } else {
             null
         }
 
-        val output = MatrixEngine.execute(
+        return MatrixEngine.execute(
             operation = op,
             matrixA = parsedA.first!!,
             matrixB = parsedB,
             scalar = parsedScalar
         )
-        _uiState.update {
-            it.copy(
-                result = output,
-                computeEventId = it.computeEventId + 1L
-            )
+    }
+
+    private inline fun updateAndPersist(
+        crossinline transform: (MatrixUiState) -> MatrixUiState
+    ) {
+        var latest: MatrixUiState? = null
+        _uiState.update { current ->
+            val next = transform(current)
+            latest = next
+            next
         }
+        latest?.let(::persistState)
+    }
+
+    private fun restoreInitialState(): MatrixUiState {
+        val handle = savedStateHandle ?: return MatrixUiState()
+        if (!handle.contains(KEY_OP)) return MatrixUiState()
+
+        val opName = handle.get<String>(KEY_OP)
+        val op = MatrixOperation.entries.firstOrNull { it.name == opName } ?: MatrixOperation.ADD
+        val scalarText = handle.get<String>(KEY_SCALAR) ?: "2"
+        val defaultState = MatrixUiState()
+        val matrixA = restoreMatrixEditor(handle, KEY_A_ROWS, KEY_A_COLS, KEY_A_CELLS, defaultState.matrixA)
+        val matrixB = restoreMatrixEditor(handle, KEY_B_ROWS, KEY_B_COLS, KEY_B_CELLS, defaultState.matrixB)
+        val base = MatrixUiState(
+            matrixA = matrixA,
+            matrixB = matrixB,
+            scalarText = scalarText,
+            selectedOperation = op
+        )
+        val hadResult = handle.get<Boolean>(KEY_HAS_RESULT) == true
+        return if (hadResult) base.copy(result = evaluateState(base)) else base
+    }
+
+    private fun restoreMatrixEditor(
+        handle: SavedStateHandle,
+        rowsKey: String,
+        colsKey: String,
+        cellsKey: String,
+        fallback: MatrixEditorState
+    ): MatrixEditorState {
+        val rows = (handle.get<Int>(rowsKey) ?: return fallback)
+            .coerceIn(MatrixData.MIN_SIZE, MatrixData.MAX_SIZE)
+        val cols = (handle.get<Int>(colsKey) ?: return fallback)
+            .coerceIn(MatrixData.MIN_SIZE, MatrixData.MAX_SIZE)
+        val flat = handle.get<ArrayList<String>>(cellsKey) ?: return fallback
+        val cells = List(rows) { r ->
+            List(cols) { c ->
+                flat.getOrNull(r * cols + c) ?: "0"
+            }
+        }
+        return MatrixEditorState(rows = rows, cols = cols, cells = cells)
+    }
+
+    private fun persistState(state: MatrixUiState) {
+        val handle = savedStateHandle ?: return
+        handle[KEY_OP] = state.selectedOperation.name
+        handle[KEY_SCALAR] = state.scalarText
+        handle[KEY_A_ROWS] = state.matrixA.rows
+        handle[KEY_A_COLS] = state.matrixA.cols
+        handle[KEY_A_CELLS] = ArrayList(state.matrixA.cells.flatten())
+        handle[KEY_B_ROWS] = state.matrixB.rows
+        handle[KEY_B_COLS] = state.matrixB.cols
+        handle[KEY_B_CELLS] = ArrayList(state.matrixB.cells.flatten())
+        handle[KEY_HAS_RESULT] = state.result != null
     }
 
     private fun parseMatrix(editor: MatrixEditorState, label: String): Pair<MatrixData?, String?> {
@@ -211,5 +265,17 @@ class MatrixViewModel : ViewModel() {
             rows.add(rowVals)
         }
         return MatrixData(editor.rows, editor.cols, rows) to null
+    }
+
+    companion object {
+        private const val KEY_OP = "mx_op"
+        private const val KEY_SCALAR = "mx_scalar"
+        private const val KEY_A_ROWS = "mx_a_rows"
+        private const val KEY_A_COLS = "mx_a_cols"
+        private const val KEY_A_CELLS = "mx_a_cells"
+        private const val KEY_B_ROWS = "mx_b_rows"
+        private const val KEY_B_COLS = "mx_b_cols"
+        private const val KEY_B_CELLS = "mx_b_cells"
+        private const val KEY_HAS_RESULT = "mx_has_result"
     }
 }
