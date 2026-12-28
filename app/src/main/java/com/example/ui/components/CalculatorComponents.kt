@@ -6,7 +6,10 @@ import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.AnimationSpec
+import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.FastOutLinearInEasing
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.LinearOutSlowInEasing
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
@@ -15,9 +18,6 @@ import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
-import androidx.compose.animation.core.CubicBezierEasing
-import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.LinearEasing
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -25,7 +25,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.foundation.interaction.PressInteraction
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -57,23 +57,39 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.Stable
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PointMode
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.drawscope.ContentDrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.node.CompositionLocalConsumerModifierNode
+import androidx.compose.ui.node.DrawModifierNode
+import androidx.compose.ui.node.ModifierNodeElement
+import androidx.compose.ui.node.currentValueOf
+import androidx.compose.ui.node.invalidateDraw
+import androidx.compose.ui.platform.InspectorInfo
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
@@ -97,6 +113,10 @@ import com.example.ui.theme.CalqShapes
 import com.example.ui.theme.CalqSpacing
 import com.example.ui.theme.LocalCalqColors
 import com.example.ui.theme.rememberReducedMotion
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
 
 /**
  * Tracks whether the top-level navigation drawer is currently open/opening so every
@@ -317,6 +337,111 @@ fun CalqSectionTopBar(
     }
 }
 
+@Stable
+internal class KeyPressFeedbackState {
+    var bgProgress by mutableFloatStateOf(0f)
+        private set
+    var scaleProgress by mutableFloatStateOf(0f)
+        private set
+
+    fun snapTo(pressed: Boolean) {
+        bgProgress = if (pressed) 1f else 0f
+        scaleProgress = 0f
+    }
+
+    suspend fun animateTo(pressed: Boolean, reducedMotion: Boolean) {
+        if (reducedMotion) {
+            snapTo(pressed)
+            return
+        }
+        val targetBg = if (pressed) 1f else 0f
+        val targetScale = if (pressed) 1f else 0f
+        val startBg = bgProgress
+        val startScale = scaleProgress
+        if (startBg == targetBg && startScale == targetScale) return
+
+        val bgDurationNs = CalqMotion.pressDurationMs * 1_000_000L
+        val scaleDurationNs = if (pressed) {
+            CalqMotion.keyPressInDurationMs * 1_000_000L
+        } else {
+            CalqMotion.keyReleaseDurationMs * 1_000_000L
+        }
+        val maxDurationNs = maxOf(bgDurationNs, scaleDurationNs).coerceAtLeast(1L)
+        val scaleEasing = if (pressed) FastOutLinearInEasing else LinearOutSlowInEasing
+
+        var startNanos = Long.MIN_VALUE
+        while (currentCoroutineContext().isActive) {
+            val done = withFrameNanos { frameNanos ->
+                if (startNanos == Long.MIN_VALUE) {
+                    startNanos = frameNanos
+                }
+                val elapsed = (frameNanos - startNanos).coerceAtLeast(0L)
+                val bgFraction = (elapsed.toFloat() / bgDurationNs).coerceIn(0f, 1f)
+                val scaleFraction = (elapsed.toFloat() / scaleDurationNs).coerceIn(0f, 1f)
+
+                val bgT = FastOutSlowInEasing.transform(bgFraction)
+                val scaleT = scaleEasing.transform(scaleFraction)
+
+                bgProgress = startBg + (targetBg - startBg) * bgT
+                scaleProgress = startScale + (targetScale - startScale) * scaleT
+                elapsed >= maxDurationNs
+            }
+            if (done) break
+        }
+        bgProgress = targetBg
+        scaleProgress = targetScale
+    }
+}
+
+@Composable
+internal fun rememberKeypadPressFeedback(
+    interactionSource: MutableInteractionSource,
+    reducedMotion: Boolean
+): KeyPressFeedbackState {
+    val state = remember { KeyPressFeedbackState() }
+    val currentReducedMotion by rememberUpdatedState(reducedMotion)
+
+    LaunchedEffect(interactionSource) {
+        var activePresses = 0
+        var animJob: Job? = null
+        interactionSource.interactions.collect { interaction ->
+            when (interaction) {
+                is PressInteraction.Press -> {
+                    val wasPressed = activePresses > 0
+                    activePresses++
+                    if (!wasPressed) {
+                        animJob?.cancel()
+                        if (currentReducedMotion) {
+                            animJob = null
+                            state.snapTo(pressed = true)
+                        } else {
+                            animJob = launch {
+                                state.animateTo(pressed = true, reducedMotion = false)
+                            }
+                        }
+                    }
+                }
+                is PressInteraction.Release, is PressInteraction.Cancel -> {
+                    if (activePresses > 0) activePresses--
+                    if (activePresses == 0) {
+                        animJob?.cancel()
+                        if (currentReducedMotion) {
+                            animJob = null
+                            state.snapTo(pressed = false)
+                        } else {
+                            animJob = launch {
+                                state.animateTo(pressed = false, reducedMotion = false)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    return state
+}
+
 /**
  * Stitch 0dp edge-to-edge architectural keypad cell with crisp 90ms press feedback,
  * sound, and haptic triggers.
@@ -333,6 +458,7 @@ fun CalqKeypadCell(
     keyType: SoundKeyType = SoundKeyType.NUMBER,
     hapticType: HapticType? = HapticType.KEY_PRESS,
     soundManager: TactileFeedbackManager? = null,
+    reducedMotion: Boolean = rememberReducedMotion(),
     testTag: String = "key_$label",
     shape: Shape = CalqShapes.none,
     border: BorderStroke? = null,
@@ -340,34 +466,11 @@ fun CalqKeypadCell(
     onClick: () -> Unit
 ) {
     val interactionSource = remember { MutableInteractionSource() }
-    val isPressed by interactionSource.collectIsPressedAsState()
     val view = LocalView.current
     val tactile = soundManager ?: LocalTactileFeedback.current
-    val reducedMotion = rememberReducedMotion()
-
-    val animatedBg by animateColorAsState(
-        targetValue = if (isPressed) pressedBackgroundColor else backgroundColor,
-        animationSpec = if (reducedMotion) {
-            snap()
-        } else {
-            tween(durationMillis = CalqMotion.pressDurationMs)
-        },
-        label = "keypadCellBg"
-    )
-    val glyphScale by animateFloatAsState(
-        targetValue = if (isPressed && !reducedMotion) CalqMotion.keyPressGlyphScale else 1f,
-        animationSpec = when {
-            reducedMotion -> snap()
-            isPressed -> tween(
-                durationMillis = CalqMotion.keyPressInDurationMs,
-                easing = FastOutLinearInEasing
-            )
-            else -> tween(
-                durationMillis = CalqMotion.keyReleaseDurationMs,
-                easing = LinearOutSlowInEasing
-            )
-        },
-        label = "keypadGlyphScale"
+    val pressFeedback = rememberKeypadPressFeedback(
+        interactionSource = interactionSource,
+        reducedMotion = reducedMotion
     )
 
     val borderModifier = if (border != null) {
@@ -379,7 +482,15 @@ fun CalqKeypadCell(
     Box(
         modifier = modifier
             .clip(shape)
-            .background(animatedBg)
+            .drawBehind {
+                val p = pressFeedback.bgProgress
+                val resolvedBg = when {
+                    p <= 0f -> backgroundColor
+                    p >= 1f -> pressedBackgroundColor
+                    else -> lerp(backgroundColor, pressedBackgroundColor, p)
+                }
+                drawRect(resolvedBg)
+            }
             .then(borderModifier)
             .clickable(
                 interactionSource = interactionSource,
@@ -404,8 +515,13 @@ fun CalqKeypadCell(
                 modifier = Modifier
                     .size(24.dp)
                     .graphicsLayer {
-                        scaleX = glyphScale
-                        scaleY = glyphScale
+                        val scale = if (reducedMotion) {
+                            1f
+                        } else {
+                            1f - (1f - CalqMotion.keyPressGlyphScale) * pressFeedback.scaleProgress
+                        }
+                        scaleX = scale
+                        scaleY = scale
                     }
             )
         } else {
@@ -416,12 +532,43 @@ fun CalqKeypadCell(
                 textAlign = TextAlign.Center,
                 maxLines = 1,
                 modifier = Modifier.graphicsLayer {
-                    scaleX = glyphScale
-                    scaleY = glyphScale
+                    val scale = if (reducedMotion) {
+                        1f
+                    } else {
+                        1f - (1f - CalqMotion.keyPressGlyphScale) * pressFeedback.scaleProgress
+                    }
+                    scaleX = scale
+                    scaleY = scale
                 }
             )
         }
     }
+}
+
+@Composable
+private fun ScientificKeyLabelText(
+    label: String,
+    contentColor: Color,
+    pressFeedback: KeyPressFeedbackState,
+    reducedMotion: Boolean
+) {
+    Text(
+        text = label,
+        style = CalqMonoTypography.scientificKey,
+        color = contentColor,
+        textAlign = TextAlign.Center,
+        maxLines = 1,
+        overflow = TextOverflow.Clip,
+        modifier = Modifier.graphicsLayer {
+            val scale = if (reducedMotion) {
+                1f
+            } else {
+                1f - (1f - CalqMotion.keyPressGlyphScale) * pressFeedback.scaleProgress
+            }
+            scaleX = scale
+            scaleY = scale
+        }
+    )
 }
 
 /**
@@ -431,54 +578,41 @@ fun CalqKeypadCell(
 fun CalqScientificKey(
     label: String,
     isActive: Boolean = false,
+    animateLabelChanges: Boolean = false,
     contentDescriptionText: String = label,
     keyType: SoundKeyType = SoundKeyType.UTILITY,
     soundManager: TactileFeedbackManager? = null,
+    reducedMotion: Boolean = rememberReducedMotion(),
     testTag: String = "key_$label",
     modifier: Modifier = Modifier,
     onClick: () -> Unit
 ) {
     val colors = LocalCalqColors.current
     val interactionSource = remember { MutableInteractionSource() }
-    val isPressed by interactionSource.collectIsPressedAsState()
     val view = LocalView.current
     val tactile = soundManager ?: LocalTactileFeedback.current
-    val reducedMotion = rememberReducedMotion()
+    val pressFeedback = rememberKeypadPressFeedback(
+        interactionSource = interactionSource,
+        reducedMotion = reducedMotion
+    )
 
     val baseBg = if (isActive) colors.primary else colors.surfaceContainerLow
     val pressedBg = if (isActive) colors.primary.copy(alpha = 0.85f) else colors.surfaceContainerHigh
     val contentColor = if (isActive) colors.onPrimary else colors.onSurface
 
-    val animatedBg by animateColorAsState(
-        targetValue = if (isPressed) pressedBg else baseBg,
-        animationSpec = if (reducedMotion) {
-            snap()
-        } else {
-            tween(durationMillis = CalqMotion.pressDurationMs)
-        },
-        label = "sciKeyBg"
-    )
-    val glyphScale by animateFloatAsState(
-        targetValue = if (isPressed && !reducedMotion) CalqMotion.keyPressGlyphScale else 1f,
-        animationSpec = when {
-            reducedMotion -> snap()
-            isPressed -> tween(
-                durationMillis = CalqMotion.keyPressInDurationMs,
-                easing = FastOutLinearInEasing
-            )
-            else -> tween(
-                durationMillis = CalqMotion.keyReleaseDurationMs,
-                easing = LinearOutSlowInEasing
-            )
-        },
-        label = "sciKeyGlyphScale"
-    )
-
     Box(
         modifier = modifier
             .defaultMinSize(minHeight = CalqSpacing.touchTarget)
             .clip(CalqShapes.default)
-            .background(animatedBg)
+            .drawBehind {
+                val p = pressFeedback.bgProgress
+                val resolvedBg = when {
+                    p <= 0f -> baseBg
+                    p >= 1f -> pressedBg
+                    else -> lerp(baseBg, pressedBg, p)
+                }
+                drawRect(resolvedBg)
+            }
             .clickable(
                 interactionSource = interactionSource,
                 indication = ripple(color = contentColor.copy(alpha = 0.15f)),
@@ -492,29 +626,32 @@ fun CalqScientificKey(
             .semantics { contentDescription = contentDescriptionText },
         contentAlignment = Alignment.Center
     ) {
-        AnimatedContent(
-            targetState = label,
-            transitionSpec = {
-                val transition = if (reducedMotion) {
-                    EnterTransition.None togetherWith ExitTransition.None
-                } else {
-                    fadeIn(tween(110)) togetherWith fadeOut(tween(90))
-                }
-                transition using SizeTransform(clip = false)
-            },
-            label = "sciKeyLabel"
-        ) { targetLabel ->
-            Text(
-                text = targetLabel,
-                style = CalqMonoTypography.scientificKey,
-                color = contentColor,
-                textAlign = TextAlign.Center,
-                maxLines = 1,
-                overflow = TextOverflow.Clip,
-                modifier = Modifier.graphicsLayer {
-                    scaleX = glyphScale
-                    scaleY = glyphScale
-                }
+        if (animateLabelChanges) {
+            AnimatedContent(
+                targetState = label,
+                transitionSpec = {
+                    val transition = if (reducedMotion) {
+                        EnterTransition.None togetherWith ExitTransition.None
+                    } else {
+                        fadeIn(tween(110)) togetherWith fadeOut(tween(90))
+                    }
+                    transition using SizeTransform(clip = false)
+                },
+                label = "sciKeyLabel"
+            ) { targetLabel ->
+                ScientificKeyLabelText(
+                    label = targetLabel,
+                    contentColor = contentColor,
+                    pressFeedback = pressFeedback,
+                    reducedMotion = reducedMotion
+                )
+            }
+        } else {
+            ScientificKeyLabelText(
+                label = label,
+                contentColor = contentColor,
+                pressFeedback = pressFeedback,
+                reducedMotion = reducedMotion
             )
         }
     }
@@ -533,12 +670,12 @@ fun CalqChip(
     useMonospace: Boolean = false,
     compactHeight: Dp = 38.dp,
     enableHaptic: Boolean = true,
+    reducedMotion: Boolean = rememberReducedMotion(),
     testTag: String? = null
 ) {
     val colors = LocalCalqColors.current
     val tactile = LocalTactileFeedback.current
     val view = LocalView.current
-    val reducedMotion = rememberReducedMotion()
     val duration = if (reducedMotion) 0 else CalqMotion.exitDurationMs
 
     val bgColor by animateColorAsState(
@@ -601,10 +738,10 @@ fun CalqPillSwitch(
     onCheckedChange: (Boolean) -> Unit,
     contentDescriptionText: String,
     testTag: String,
+    reducedMotion: Boolean = rememberReducedMotion(),
     modifier: Modifier = Modifier
 ) {
     val colors = LocalCalqColors.current
-    val reducedMotion = rememberReducedMotion()
     val colorSpec: AnimationSpec<Color> = if (reducedMotion) {
         snap()
     } else {
@@ -956,23 +1093,39 @@ fun CalqScientificModeIcon(
     }
 }
 
-/**
- * Draws an evenly spaced, low-contrast geometric dot grid behind a display surface.
- * Uses pure Compose Canvas drawing with no bitmaps, textures, or continuous animations.
- */
-fun Modifier.calqDottedSurface(
-    dotColor: Color,
-    dotDiameter: Dp = 2.dp,
-    spacing: Dp = 28.dp,
-    edgePadding: Dp = 14.dp
-): Modifier = drawBehind {
-    val radiusPx = (dotDiameter.toPx() * 0.5f).coerceAtLeast(0.5f)
-    val spacingPx = spacing.toPx().coerceAtLeast(radiusPx * 4f)
-    val edgePx = edgePadding.toPx()
+internal data class DottedSurfaceGeometry(
+    val points: List<Offset>,
+    val strokeWidthPx: Float,
+    val cols: Int,
+    val rows: Int,
+    val spacingPx: Float,
+    val startX: Float,
+    val startY: Float
+)
 
-    val usableWidth = size.width - edgePx * 2f
-    val usableHeight = size.height - edgePx * 2f
-    if (usableWidth < 0f || usableHeight < 0f) return@drawBehind
+internal fun computeDottedSurfaceGeometry(
+    widthPx: Float,
+    heightPx: Float,
+    dotDiameterPx: Float,
+    spacingDpPx: Float,
+    edgePaddingPx: Float
+): DottedSurfaceGeometry {
+    val radiusPx = (dotDiameterPx * 0.5f).coerceAtLeast(0.5f)
+    val spacingPx = spacingDpPx.coerceAtLeast(radiusPx * 4f)
+
+    val usableWidth = widthPx - edgePaddingPx * 2f
+    val usableHeight = heightPx - edgePaddingPx * 2f
+    if (usableWidth < 0f || usableHeight < 0f || !widthPx.isFinite() || !heightPx.isFinite()) {
+        return DottedSurfaceGeometry(
+            points = emptyList(),
+            strokeWidthPx = radiusPx * 2f,
+            cols = 0,
+            rows = 0,
+            spacingPx = spacingPx,
+            startX = 0f,
+            startY = 0f
+        )
+    }
 
     val cols = (usableWidth / spacingPx).toInt() + 1
     val rows = (usableHeight / spacingPx).toInt() + 1
@@ -980,18 +1133,141 @@ fun Modifier.calqDottedSurface(
     val totalSpanX = (cols - 1).coerceAtLeast(0) * spacingPx
     val totalSpanY = (rows - 1).coerceAtLeast(0) * spacingPx
 
-    val startX = (size.width - totalSpanX) * 0.5f
-    val startY = (size.height - totalSpanY) * 0.5f
+    val startX = (widthPx - totalSpanX) * 0.5f
+    val startY = (heightPx - totalSpanY) * 0.5f
 
+    val points = ArrayList<Offset>(rows * cols)
     for (r in 0 until rows) {
         val cy = startY + r * spacingPx
         for (c in 0 until cols) {
             val cx = startX + c * spacingPx
-            drawCircle(
-                color = dotColor,
-                radius = radiusPx,
-                center = Offset(cx, cy)
-            )
+            points.add(Offset(cx, cy))
         }
     }
+
+    return DottedSurfaceGeometry(
+        points = points,
+        strokeWidthPx = radiusPx * 2f,
+        cols = cols,
+        rows = rows,
+        spacingPx = spacingPx,
+        startX = startX,
+        startY = startY
+    )
 }
+
+internal class CalqDottedSurfaceNode(
+    var dotColor: Color,
+    var dotDiameter: Dp,
+    var spacing: Dp,
+    var edgePadding: Dp
+) : Modifier.Node(), DrawModifierNode, CompositionLocalConsumerModifierNode {
+
+    private var cachedWidth: Float = -1f
+    private var cachedHeight: Float = -1f
+    private var cachedDensity: Float = -1f
+    private var cachedDotDiameter: Dp = Dp.Unspecified
+    private var cachedSpacing: Dp = Dp.Unspecified
+    private var cachedEdgePadding: Dp = Dp.Unspecified
+    private var cachedGeometry: DottedSurfaceGeometry? = null
+
+    override fun ContentDrawScope.draw() {
+        val densityValue = currentValueOf(LocalDensity).density
+        val w = size.width
+        val h = size.height
+        val geom = cachedGeometry?.takeIf {
+            cachedWidth == w &&
+                cachedHeight == h &&
+                cachedDensity == densityValue &&
+                cachedDotDiameter == dotDiameter &&
+                cachedSpacing == spacing &&
+                cachedEdgePadding == edgePadding
+        } ?: computeDottedSurfaceGeometry(
+            widthPx = w,
+            heightPx = h,
+            dotDiameterPx = dotDiameter.toPx(),
+            spacingDpPx = spacing.toPx(),
+            edgePaddingPx = edgePadding.toPx()
+        ).also {
+            cachedWidth = w
+            cachedHeight = h
+            cachedDensity = densityValue
+            cachedDotDiameter = dotDiameter
+            cachedSpacing = spacing
+            cachedEdgePadding = edgePadding
+            cachedGeometry = it
+        }
+
+        if (geom.points.isNotEmpty()) {
+            drawPoints(
+                points = geom.points,
+                pointMode = PointMode.Points,
+                color = dotColor,
+                strokeWidth = geom.strokeWidthPx,
+                cap = StrokeCap.Round
+            )
+        }
+        drawContent()
+    }
+
+    override fun onDetach() {
+        cachedGeometry = null
+        cachedWidth = -1f
+        cachedHeight = -1f
+    }
+}
+
+private data class CalqDottedSurfaceElement(
+    val dotColor: Color,
+    val dotDiameter: Dp,
+    val spacing: Dp,
+    val edgePadding: Dp
+) : ModifierNodeElement<CalqDottedSurfaceNode>() {
+
+    override fun create(): CalqDottedSurfaceNode = CalqDottedSurfaceNode(
+        dotColor = dotColor,
+        dotDiameter = dotDiameter,
+        spacing = spacing,
+        edgePadding = edgePadding
+    )
+
+    override fun update(node: CalqDottedSurfaceNode) {
+        val geometryChanged = node.dotDiameter != dotDiameter ||
+            node.spacing != spacing ||
+            node.edgePadding != edgePadding
+        val colorChanged = node.dotColor != dotColor
+        node.dotColor = dotColor
+        node.dotDiameter = dotDiameter
+        node.spacing = spacing
+        node.edgePadding = edgePadding
+        if (geometryChanged || colorChanged) {
+            node.invalidateDraw()
+        }
+    }
+
+    override fun InspectorInfo.inspectableProperties() {
+        name = "calqDottedSurface"
+        properties["dotColor"] = dotColor
+        properties["dotDiameter"] = dotDiameter
+        properties["spacing"] = spacing
+        properties["edgePadding"] = edgePadding
+    }
+}
+
+/**
+ * Draws an evenly spaced, low-contrast geometric dot grid behind a display surface.
+ * Uses pure Compose Canvas `drawPoints` with cached node geometry so redraws (cursor blinks,
+ * flash overlays, and theme color updates) never rebuild dot coordinates unless size, density,
+ * dot diameter, spacing, or edge padding change.
+ */
+fun Modifier.calqDottedSurface(
+    dotColor: Color,
+    dotDiameter: Dp = 2.dp,
+    spacing: Dp = 28.dp,
+    edgePadding: Dp = 14.dp
+): Modifier = this then CalqDottedSurfaceElement(
+    dotColor = dotColor,
+    dotDiameter = dotDiameter,
+    spacing = spacing,
+    edgePadding = edgePadding
+)

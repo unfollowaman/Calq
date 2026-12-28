@@ -519,7 +519,8 @@ fun CalculatorScreen(
                         ScientificKeypad(
                             isInverse = sessionState.isInverse,
                             soundManager = soundManager,
-                            viewModel = viewModel
+                            viewModel = viewModel,
+                            reducedMotion = reducedMotion
                         )
                     }
                 }
@@ -532,6 +533,7 @@ fun CalculatorScreen(
                     rowHeight = keypadRowHeight,
                     roundedStyle = true,
                     keySpacing = keyGap,
+                    reducedMotion = reducedMotion,
                     modifier = Modifier.padding(
                         start = 12.dp,
                         end = 12.dp,
@@ -1846,6 +1848,7 @@ fun StandardKeypad(
     rowHeight: Dp = 68.dp,
     roundedStyle: Boolean = true,
     keySpacing: Dp = 8.dp,
+    reducedMotion: Boolean = rememberReducedMotion(),
     modifier: Modifier = Modifier
 ) {
     StandardKeypad(
@@ -1855,6 +1858,7 @@ fun StandardKeypad(
         rowHeight = rowHeight,
         roundedStyle = roundedStyle,
         keySpacing = keySpacing,
+        reducedMotion = reducedMotion,
         modifier = modifier
     )
 }
@@ -1867,6 +1871,7 @@ internal fun StandardKeypad(
     rowHeight: Dp = 68.dp,
     roundedStyle: Boolean = true,
     keySpacing: Dp = 8.dp,
+    reducedMotion: Boolean = rememberReducedMotion(),
     modifier: Modifier = Modifier
 ) {
     val colors = LocalCalqColors.current
@@ -1912,6 +1917,7 @@ internal fun StandardKeypad(
                 contentDescriptionText = if (clearLabel == "AC") "All Clear" else "Clear",
                 keyType = SoundKeyType.UTILITY,
                 soundManager = soundManager,
+                reducedMotion = reducedMotion,
                 testTag = "key_clear",
                 shape = cellShape,
                 border = numBorder,
@@ -1927,6 +1933,7 @@ internal fun StandardKeypad(
                 contentDescriptionText = "Toggle Sign",
                 keyType = SoundKeyType.UTILITY,
                 soundManager = soundManager,
+                reducedMotion = reducedMotion,
                 testTag = "key_negate",
                 shape = cellShape,
                 border = numBorder,
@@ -1942,6 +1949,7 @@ internal fun StandardKeypad(
                 contentDescriptionText = "Percent",
                 keyType = SoundKeyType.UTILITY,
                 soundManager = soundManager,
+                reducedMotion = reducedMotion,
                 testTag = "key_percent",
                 shape = cellShape,
                 border = numBorder,
@@ -1957,6 +1965,7 @@ internal fun StandardKeypad(
                 contentDescriptionText = "Divide",
                 keyType = SoundKeyType.OPERATOR,
                 soundManager = soundManager,
+                reducedMotion = reducedMotion,
                 testTag = "key_divide",
                 shape = cellShape,
                 border = opBorder,
@@ -1976,6 +1985,7 @@ internal fun StandardKeypad(
                     textStyle = CalqMonoTypography.keypadDigit,
                     keyType = SoundKeyType.NUMBER,
                     soundManager = soundManager,
+                    reducedMotion = reducedMotion,
                     testTag = "key_$digit",
                     shape = cellShape,
                     border = numBorder,
@@ -1992,6 +2002,7 @@ internal fun StandardKeypad(
                 contentDescriptionText = "Multiply",
                 keyType = SoundKeyType.OPERATOR,
                 soundManager = soundManager,
+                reducedMotion = reducedMotion,
                 testTag = "key_multiply",
                 shape = cellShape,
                 border = opBorder,
@@ -2011,6 +2022,7 @@ internal fun StandardKeypad(
                     textStyle = CalqMonoTypography.keypadDigit,
                     keyType = SoundKeyType.NUMBER,
                     soundManager = soundManager,
+                    reducedMotion = reducedMotion,
                     testTag = "key_$digit",
                     shape = cellShape,
                     border = numBorder,
@@ -2027,6 +2039,7 @@ internal fun StandardKeypad(
                 contentDescriptionText = "Subtract",
                 keyType = SoundKeyType.OPERATOR,
                 soundManager = soundManager,
+                reducedMotion = reducedMotion,
                 testTag = "key_subtract",
                 shape = cellShape,
                 border = opBorder,
@@ -2046,6 +2059,7 @@ internal fun StandardKeypad(
                     textStyle = CalqMonoTypography.keypadDigit,
                     keyType = SoundKeyType.NUMBER,
                     soundManager = soundManager,
+                    reducedMotion = reducedMotion,
                     testTag = "key_$digit",
                     shape = cellShape,
                     border = numBorder,
@@ -2062,6 +2076,7 @@ internal fun StandardKeypad(
                 contentDescriptionText = "Add",
                 keyType = SoundKeyType.OPERATOR,
                 soundManager = soundManager,
+                reducedMotion = reducedMotion,
                 testTag = "key_add",
                 shape = cellShape,
                 border = opBorder,
@@ -2080,6 +2095,7 @@ internal fun StandardKeypad(
                 textStyle = CalqMonoTypography.keypadDigit,
                 keyType = SoundKeyType.NUMBER,
                 soundManager = soundManager,
+                reducedMotion = reducedMotion,
                 testTag = "key_0",
                 shape = cellShape,
                 border = numBorder,
@@ -2095,6 +2111,7 @@ internal fun StandardKeypad(
                 contentDescriptionText = "Decimal Point",
                 keyType = SoundKeyType.NUMBER,
                 soundManager = soundManager,
+                reducedMotion = reducedMotion,
                 testTag = "key_decimal",
                 shape = cellShape,
                 border = numBorder,
@@ -2110,6 +2127,7 @@ internal fun StandardKeypad(
                 contentDescriptionText = "Backspace",
                 keyType = SoundKeyType.UTILITY,
                 soundManager = soundManager,
+                reducedMotion = reducedMotion,
                 testTag = "key_backspace",
                 shape = cellShape,
                 border = numBorder,
@@ -2126,6 +2144,7 @@ internal fun StandardKeypad(
                 keyType = SoundKeyType.EQUALS,
                 hapticType = null,
                 soundManager = soundManager,
+                reducedMotion = reducedMotion,
                 testTag = "key_equals",
                 shape = cellShape,
                 border = null,
@@ -2162,12 +2181,14 @@ fun ScientificKeypad(
     uiState: CalculatorUiState,
     soundManager: TactileFeedbackManager,
     viewModel: CalculatorViewModel,
+    reducedMotion: Boolean = rememberReducedMotion(),
     modifier: Modifier = Modifier
 ) {
     ScientificKeypad(
         isInverse = uiState.isInverse,
         soundManager = soundManager,
         viewModel = viewModel,
+        reducedMotion = reducedMotion,
         modifier = modifier
     )
 }
@@ -2177,6 +2198,7 @@ internal fun ScientificKeypad(
     isInverse: Boolean,
     soundManager: TactileFeedbackManager,
     viewModel: CalculatorViewModel,
+    reducedMotion: Boolean = rememberReducedMotion(),
     modifier: Modifier = Modifier
 ) {
     Column(
@@ -2185,54 +2207,64 @@ internal fun ScientificKeypad(
             .padding(horizontal = 12.dp, vertical = 4.dp),
         verticalArrangement = Arrangement.spacedBy(CalqSpacing.xs)
     ) {
-        // Row 1: sin, cos, tan, log, ln
+        // Row 1: sin, cos, tan, log, ln (dynamic INV labels only)
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(CalqSpacing.xs)
         ) {
             CalqScientificKey(
                 label = if (isInverse) "sin⁻¹" else "sin",
+                animateLabelChanges = true,
                 contentDescriptionText = if (isInverse) "Inverse Sine" else "Sine",
                 soundManager = soundManager,
+                reducedMotion = reducedMotion,
                 testTag = "key_sin",
                 modifier = Modifier.weight(1f),
                 onClick = { viewModel.onScientificFunction("sin") }
             )
             CalqScientificKey(
                 label = if (isInverse) "cos⁻¹" else "cos",
+                animateLabelChanges = true,
                 contentDescriptionText = if (isInverse) "Inverse Cosine" else "Cosine",
                 soundManager = soundManager,
+                reducedMotion = reducedMotion,
                 testTag = "key_cos",
                 modifier = Modifier.weight(1f),
                 onClick = { viewModel.onScientificFunction("cos") }
             )
             CalqScientificKey(
                 label = if (isInverse) "tan⁻¹" else "tan",
+                animateLabelChanges = true,
                 contentDescriptionText = if (isInverse) "Inverse Tangent" else "Tangent",
                 soundManager = soundManager,
+                reducedMotion = reducedMotion,
                 testTag = "key_tan",
                 modifier = Modifier.weight(1f),
                 onClick = { viewModel.onScientificFunction("tan") }
             )
             CalqScientificKey(
                 label = if (isInverse) "10ˣ" else "log",
+                animateLabelChanges = true,
                 contentDescriptionText = if (isInverse) "Ten to the power of x" else "Base 10 Logarithm",
                 soundManager = soundManager,
+                reducedMotion = reducedMotion,
                 testTag = "key_log",
                 modifier = Modifier.weight(1f),
                 onClick = { viewModel.onScientificFunction("log") }
             )
             CalqScientificKey(
                 label = if (isInverse) "eˣ" else "ln",
+                animateLabelChanges = true,
                 contentDescriptionText = if (isInverse) "Euler number to the power of x" else "Natural Logarithm",
                 soundManager = soundManager,
+                reducedMotion = reducedMotion,
                 testTag = "key_ln",
                 modifier = Modifier.weight(1f),
                 onClick = { viewModel.onScientificFunction("ln") }
             )
         }
 
-        // Row 2: x², xʸ, √x, ∛x, n!
+        // Row 2: x², xʸ, √x, ∛x, n! (static labels)
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(CalqSpacing.xs)
@@ -2241,6 +2273,7 @@ internal fun ScientificKeypad(
                 label = "x²",
                 contentDescriptionText = "Square",
                 soundManager = soundManager,
+                reducedMotion = reducedMotion,
                 testTag = "key_square",
                 modifier = Modifier.weight(1f),
                 onClick = { viewModel.onScientificFunction("sqr") }
@@ -2249,6 +2282,7 @@ internal fun ScientificKeypad(
                 label = "xʸ",
                 contentDescriptionText = "Power",
                 soundManager = soundManager,
+                reducedMotion = reducedMotion,
                 testTag = "key_power",
                 modifier = Modifier.weight(1f),
                 onClick = { viewModel.onScientificFunction("pow") }
@@ -2257,6 +2291,7 @@ internal fun ScientificKeypad(
                 label = "√x",
                 contentDescriptionText = "Square Root",
                 soundManager = soundManager,
+                reducedMotion = reducedMotion,
                 testTag = "key_sqrt",
                 modifier = Modifier.weight(1f),
                 onClick = { viewModel.onScientificFunction("sqrt") }
@@ -2265,6 +2300,7 @@ internal fun ScientificKeypad(
                 label = "∛x",
                 contentDescriptionText = "Cube Root",
                 soundManager = soundManager,
+                reducedMotion = reducedMotion,
                 testTag = "key_cbrt",
                 modifier = Modifier.weight(1f),
                 onClick = { viewModel.onScientificFunction("cbrt") }
@@ -2273,13 +2309,14 @@ internal fun ScientificKeypad(
                 label = "n!",
                 contentDescriptionText = "Factorial",
                 soundManager = soundManager,
+                reducedMotion = reducedMotion,
                 testTag = "key_factorial",
                 modifier = Modifier.weight(1f),
                 onClick = { viewModel.onScientificFunction("fact") }
             )
         }
 
-        // Row 3: π, e, (, ), 1/x
+        // Row 3: π, e, (, ), 1/x (static labels)
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(CalqSpacing.xs)
@@ -2288,6 +2325,7 @@ internal fun ScientificKeypad(
                 label = "π",
                 contentDescriptionText = "Pi",
                 soundManager = soundManager,
+                reducedMotion = reducedMotion,
                 testTag = "key_pi",
                 modifier = Modifier.weight(1f),
                 onClick = { viewModel.onConstant("π") }
@@ -2296,6 +2334,7 @@ internal fun ScientificKeypad(
                 label = "e",
                 contentDescriptionText = "Euler Constant e",
                 soundManager = soundManager,
+                reducedMotion = reducedMotion,
                 testTag = "key_e",
                 modifier = Modifier.weight(1f),
                 onClick = { viewModel.onConstant("e") }
@@ -2304,6 +2343,7 @@ internal fun ScientificKeypad(
                 label = "(",
                 contentDescriptionText = "Open Parenthesis",
                 soundManager = soundManager,
+                reducedMotion = reducedMotion,
                 testTag = "key_paren_open",
                 modifier = Modifier.weight(1f),
                 onClick = { viewModel.onParenthesis(true) }
@@ -2312,6 +2352,7 @@ internal fun ScientificKeypad(
                 label = ")",
                 contentDescriptionText = "Close Parenthesis",
                 soundManager = soundManager,
+                reducedMotion = reducedMotion,
                 testTag = "key_paren_close",
                 modifier = Modifier.weight(1f),
                 onClick = { viewModel.onParenthesis(false) }
@@ -2320,6 +2361,7 @@ internal fun ScientificKeypad(
                 label = "1/x",
                 contentDescriptionText = "Reciprocal",
                 soundManager = soundManager,
+                reducedMotion = reducedMotion,
                 testTag = "key_reciprocal",
                 modifier = Modifier.weight(1f),
                 onClick = { viewModel.onScientificFunction("reciprocal") }
@@ -2559,6 +2601,7 @@ private fun LandscapeCalculatorLayout(
                         keyType = SoundKeyType.UTILITY,
                         hapticType = HapticType.TOGGLE,
                         soundManager = soundManager,
+                        reducedMotion = reducedMotion,
                         testTag = "key_inverse",
                         modifier = Modifier.weight(1f).fillMaxHeight(),
                         onClick = { viewModel.toggleInverse() }
@@ -2568,6 +2611,7 @@ private fun LandscapeCalculatorLayout(
                         contentDescriptionText = if (sessionState.isInverse) "Inverse Sine" else "Sine",
                         textStyle = keySciStyle,
                         soundManager = soundManager,
+                        reducedMotion = reducedMotion,
                         testTag = "key_sin",
                         modifier = Modifier.weight(1f).fillMaxHeight(),
                         onClick = { viewModel.onScientificFunction("sin") }
@@ -2577,6 +2621,7 @@ private fun LandscapeCalculatorLayout(
                         contentDescriptionText = if (sessionState.isInverse) "Inverse Cosine" else "Cosine",
                         textStyle = keySciStyle,
                         soundManager = soundManager,
+                        reducedMotion = reducedMotion,
                         testTag = "key_cos",
                         modifier = Modifier.weight(1f).fillMaxHeight(),
                         onClick = { viewModel.onScientificFunction("cos") }
@@ -2586,6 +2631,7 @@ private fun LandscapeCalculatorLayout(
                         contentDescriptionText = if (sessionState.isInverse) "Inverse Tangent" else "Tangent",
                         textStyle = keySciStyle,
                         soundManager = soundManager,
+                        reducedMotion = reducedMotion,
                         testTag = "key_tan",
                         modifier = Modifier.weight(1f).fillMaxHeight(),
                         onClick = { viewModel.onScientificFunction("tan") }
@@ -2602,6 +2648,7 @@ private fun LandscapeCalculatorLayout(
                         contentDescriptionText = if (sessionState.isInverse) "Ten to the power of x" else "Base 10 Logarithm",
                         textStyle = keySciStyle,
                         soundManager = soundManager,
+                        reducedMotion = reducedMotion,
                         testTag = "key_log",
                         modifier = Modifier.weight(1f).fillMaxHeight(),
                         onClick = { viewModel.onScientificFunction("log") }
@@ -2611,6 +2658,7 @@ private fun LandscapeCalculatorLayout(
                         contentDescriptionText = if (sessionState.isInverse) "Euler number to the power of x" else "Natural Logarithm",
                         textStyle = keySciStyle,
                         soundManager = soundManager,
+                        reducedMotion = reducedMotion,
                         testTag = "key_ln",
                         modifier = Modifier.weight(1f).fillMaxHeight(),
                         onClick = { viewModel.onScientificFunction("ln") }
@@ -2620,6 +2668,7 @@ private fun LandscapeCalculatorLayout(
                         contentDescriptionText = "Reciprocal",
                         textStyle = keySciStyle,
                         soundManager = soundManager,
+                        reducedMotion = reducedMotion,
                         testTag = "key_reciprocal",
                         modifier = Modifier.weight(1f).fillMaxHeight(),
                         onClick = { viewModel.onScientificFunction("reciprocal") }
@@ -2636,6 +2685,7 @@ private fun LandscapeCalculatorLayout(
                         contentDescriptionText = "Square",
                         textStyle = keySciStyle,
                         soundManager = soundManager,
+                        reducedMotion = reducedMotion,
                         testTag = "key_square",
                         modifier = Modifier.weight(1f).fillMaxHeight(),
                         onClick = { viewModel.onScientificFunction("sqr") }
@@ -2645,6 +2695,7 @@ private fun LandscapeCalculatorLayout(
                         contentDescriptionText = "Power",
                         textStyle = keySciStyle,
                         soundManager = soundManager,
+                        reducedMotion = reducedMotion,
                         testTag = "key_power",
                         modifier = Modifier.weight(1f).fillMaxHeight(),
                         onClick = { viewModel.onScientificFunction("pow") }
@@ -2654,6 +2705,7 @@ private fun LandscapeCalculatorLayout(
                         contentDescriptionText = "Factorial",
                         textStyle = keySciStyle,
                         soundManager = soundManager,
+                        reducedMotion = reducedMotion,
                         testTag = "key_factorial",
                         modifier = Modifier.weight(1f).fillMaxHeight(),
                         onClick = { viewModel.onScientificFunction("fact") }
@@ -2670,6 +2722,7 @@ private fun LandscapeCalculatorLayout(
                         contentDescriptionText = "Square Root",
                         textStyle = keySciStyle,
                         soundManager = soundManager,
+                        reducedMotion = reducedMotion,
                         testTag = "key_sqrt",
                         modifier = Modifier.weight(1f).fillMaxHeight(),
                         onClick = { viewModel.onScientificFunction("sqrt") }
@@ -2679,6 +2732,7 @@ private fun LandscapeCalculatorLayout(
                         contentDescriptionText = "Cube Root",
                         textStyle = keySciStyle,
                         soundManager = soundManager,
+                        reducedMotion = reducedMotion,
                         testTag = "key_cbrt",
                         modifier = Modifier.weight(1f).fillMaxHeight(),
                         onClick = { viewModel.onScientificFunction("cbrt") }
@@ -2688,6 +2742,7 @@ private fun LandscapeCalculatorLayout(
                         contentDescriptionText = "Pi",
                         textStyle = keySciStyle,
                         soundManager = soundManager,
+                        reducedMotion = reducedMotion,
                         testTag = "key_pi",
                         modifier = Modifier.weight(1f).fillMaxHeight(),
                         onClick = { viewModel.onConstant("π") }
@@ -2704,6 +2759,7 @@ private fun LandscapeCalculatorLayout(
                         contentDescriptionText = "Open Parenthesis",
                         textStyle = keySciStyle,
                         soundManager = soundManager,
+                        reducedMotion = reducedMotion,
                         testTag = "key_paren_open",
                         modifier = Modifier.weight(1f).fillMaxHeight(),
                         onClick = { viewModel.onParenthesis(true) }
@@ -2713,6 +2769,7 @@ private fun LandscapeCalculatorLayout(
                         contentDescriptionText = "Close Parenthesis",
                         textStyle = keySciStyle,
                         soundManager = soundManager,
+                        reducedMotion = reducedMotion,
                         testTag = "key_paren_close",
                         modifier = Modifier.weight(1f).fillMaxHeight(),
                         onClick = { viewModel.onParenthesis(false) }
@@ -2722,6 +2779,7 @@ private fun LandscapeCalculatorLayout(
                         contentDescriptionText = "Euler Constant e",
                         textStyle = keySciStyle,
                         soundManager = soundManager,
+                        reducedMotion = reducedMotion,
                         testTag = "key_e",
                         modifier = Modifier.weight(1f).fillMaxHeight(),
                         onClick = { viewModel.onConstant("e") }
@@ -2750,6 +2808,7 @@ private fun LandscapeCalculatorLayout(
                         contentDescriptionText = if (clearLabel == "AC") "All Clear" else "Clear",
                         keyType = SoundKeyType.UTILITY,
                         soundManager = soundManager,
+                        reducedMotion = reducedMotion,
                         testTag = "key_clear",
                         modifier = Modifier.weight(1f).fillMaxHeight(),
                         onClick = { viewModel.onClear() }
@@ -2763,6 +2822,7 @@ private fun LandscapeCalculatorLayout(
                         contentDescriptionText = "Toggle Sign",
                         keyType = SoundKeyType.UTILITY,
                         soundManager = soundManager,
+                        reducedMotion = reducedMotion,
                         testTag = "key_negate",
                         modifier = Modifier.weight(1f).fillMaxHeight(),
                         onClick = { viewModel.onNegate() }
@@ -2776,6 +2836,7 @@ private fun LandscapeCalculatorLayout(
                         contentDescriptionText = "Percent",
                         keyType = SoundKeyType.UTILITY,
                         soundManager = soundManager,
+                        reducedMotion = reducedMotion,
                         testTag = "key_percent",
                         modifier = Modifier.weight(1f).fillMaxHeight(),
                         onClick = { viewModel.onPercentage() }
@@ -2789,6 +2850,7 @@ private fun LandscapeCalculatorLayout(
                         contentDescriptionText = "Divide",
                         keyType = SoundKeyType.OPERATOR,
                         soundManager = soundManager,
+                        reducedMotion = reducedMotion,
                         testTag = "key_divide",
                         modifier = Modifier.weight(1f).fillMaxHeight(),
                         onClick = { viewModel.onOperator("÷") }
@@ -2809,6 +2871,7 @@ private fun LandscapeCalculatorLayout(
                             textStyle = keyDigitStyle,
                             keyType = SoundKeyType.NUMBER,
                             soundManager = soundManager,
+                            reducedMotion = reducedMotion,
                             testTag = "key_$digit",
                             modifier = Modifier.weight(1f).fillMaxHeight(),
                             onClick = { viewModel.onDigit(digit) }
@@ -2823,6 +2886,7 @@ private fun LandscapeCalculatorLayout(
                         contentDescriptionText = "Multiply",
                         keyType = SoundKeyType.OPERATOR,
                         soundManager = soundManager,
+                        reducedMotion = reducedMotion,
                         testTag = "key_multiply",
                         modifier = Modifier.weight(1f).fillMaxHeight(),
                         onClick = { viewModel.onOperator("×") }
@@ -2843,6 +2907,7 @@ private fun LandscapeCalculatorLayout(
                             textStyle = keyDigitStyle,
                             keyType = SoundKeyType.NUMBER,
                             soundManager = soundManager,
+                            reducedMotion = reducedMotion,
                             testTag = "key_$digit",
                             modifier = Modifier.weight(1f).fillMaxHeight(),
                             onClick = { viewModel.onDigit(digit) }
@@ -2857,6 +2922,7 @@ private fun LandscapeCalculatorLayout(
                         contentDescriptionText = "Subtract",
                         keyType = SoundKeyType.OPERATOR,
                         soundManager = soundManager,
+                        reducedMotion = reducedMotion,
                         testTag = "key_subtract",
                         modifier = Modifier.weight(1f).fillMaxHeight(),
                         onClick = { viewModel.onOperator("-") }
@@ -2877,6 +2943,7 @@ private fun LandscapeCalculatorLayout(
                             textStyle = keyDigitStyle,
                             keyType = SoundKeyType.NUMBER,
                             soundManager = soundManager,
+                            reducedMotion = reducedMotion,
                             testTag = "key_$digit",
                             modifier = Modifier.weight(1f).fillMaxHeight(),
                             onClick = { viewModel.onDigit(digit) }
@@ -2891,6 +2958,7 @@ private fun LandscapeCalculatorLayout(
                         contentDescriptionText = "Add",
                         keyType = SoundKeyType.OPERATOR,
                         soundManager = soundManager,
+                        reducedMotion = reducedMotion,
                         testTag = "key_add",
                         modifier = Modifier.weight(1f).fillMaxHeight(),
                         onClick = { viewModel.onOperator("+") }
@@ -2910,6 +2978,7 @@ private fun LandscapeCalculatorLayout(
                         textStyle = keyDigitStyle,
                         keyType = SoundKeyType.NUMBER,
                         soundManager = soundManager,
+                        reducedMotion = reducedMotion,
                         testTag = "key_0",
                         modifier = Modifier.weight(1f).fillMaxHeight(),
                         onClick = { viewModel.onDigit("0") }
@@ -2923,6 +2992,7 @@ private fun LandscapeCalculatorLayout(
                         contentDescriptionText = "Decimal Point",
                         keyType = SoundKeyType.NUMBER,
                         soundManager = soundManager,
+                        reducedMotion = reducedMotion,
                         testTag = "key_decimal",
                         modifier = Modifier.weight(1f).fillMaxHeight(),
                         onClick = { viewModel.onDecimal() }
@@ -2936,6 +3006,7 @@ private fun LandscapeCalculatorLayout(
                         contentDescriptionText = "Backspace",
                         keyType = SoundKeyType.UTILITY,
                         soundManager = soundManager,
+                        reducedMotion = reducedMotion,
                         testTag = "key_backspace",
                         modifier = Modifier.weight(1f).fillMaxHeight(),
                         onClick = { viewModel.onBackspace() }
@@ -2950,6 +3021,7 @@ private fun LandscapeCalculatorLayout(
                         keyType = SoundKeyType.EQUALS,
                         hapticType = null,
                         soundManager = soundManager,
+                        reducedMotion = reducedMotion,
                         testTag = "key_equals",
                         modifier = Modifier.weight(1f).fillMaxHeight(),
                         onClick = { viewModel.onEquals() }
@@ -2966,6 +3038,7 @@ private fun LandscapeSciCell(
     contentDescriptionText: String,
     textStyle: androidx.compose.ui.text.TextStyle,
     soundManager: TactileFeedbackManager,
+    reducedMotion: Boolean = rememberReducedMotion(),
     testTag: String,
     modifier: Modifier = Modifier,
     onClick: () -> Unit
@@ -2980,6 +3053,7 @@ private fun LandscapeSciCell(
         contentDescriptionText = contentDescriptionText,
         keyType = SoundKeyType.UTILITY,
         soundManager = soundManager,
+        reducedMotion = reducedMotion,
         testTag = testTag,
         modifier = modifier,
         onClick = onClick

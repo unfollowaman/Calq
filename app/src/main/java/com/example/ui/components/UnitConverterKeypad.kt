@@ -1,20 +1,14 @@
 package com.example.ui.components
 
-import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.FastOutLinearInEasing
-import androidx.compose.animation.core.LinearOutSlowInEasing
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.snap
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -22,21 +16,22 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.Backspace
 import androidx.compose.material3.Icon
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -332,83 +327,75 @@ private fun ConverterKeyTile(
     icon: ImageVector? = null
 ) {
     val interactionSource = remember { MutableInteractionSource() }
-    val isPressed by interactionSource.collectIsPressedAsState()
     val view = LocalView.current
     val tactile = LocalTactileFeedback.current
-
-    val animatedBg by animateColorAsState(
-        targetValue = if (isPressed) pressedBackgroundColor else backgroundColor,
-        animationSpec = if (reducedMotion) {
-            snap()
-        } else {
-            tween(durationMillis = CalqMotion.pressDurationMs)
-        },
-        label = "converterKeyBg"
-    )
-    val glyphScale by animateFloatAsState(
-        targetValue = if (isPressed && !reducedMotion) CalqMotion.keyPressGlyphScale else 1f,
-        animationSpec = when {
-            reducedMotion -> snap()
-            isPressed -> tween(
-                durationMillis = CalqMotion.keyPressInDurationMs,
-                easing = FastOutLinearInEasing
-            )
-            else -> tween(
-                durationMillis = CalqMotion.keyReleaseDurationMs,
-                easing = LinearOutSlowInEasing
-            )
-        },
-        label = "converterKeyScale"
-    )
-
-    Surface(
-        onClick = {
-            tactile?.playClickSound(keyType)
-            tactile?.performHaptic(view, HapticType.KEY_PRESS)
-            onClick()
-        },
-        shape = CalqShapes.md,
-        color = animatedBg,
-        border = BorderStroke(CalqSpacing.divider, borderColor),
+    val pressFeedback = rememberKeypadPressFeedback(
         interactionSource = interactionSource,
+        reducedMotion = reducedMotion
+    )
+
+    Box(
         modifier = modifier
-            .semantics {
+            .clip(CalqShapes.md)
+            .drawBehind {
+                val p = pressFeedback.bgProgress
+                val resolvedBg = when {
+                    p <= 0f -> backgroundColor
+                    p >= 1f -> pressedBackgroundColor
+                    else -> lerp(backgroundColor, pressedBackgroundColor, p)
+                }
+                drawRect(resolvedBg)
+            }
+            .border(BorderStroke(CalqSpacing.divider, borderColor), CalqShapes.md)
+            .clickable(
+                interactionSource = interactionSource,
+                indication = ripple(color = contentColor.copy(alpha = 0.14f)),
                 role = Role.Button
-                contentDescription = contentDescriptionText
+            ) {
+                tactile?.playClickSound(keyType)
+                tactile?.performHaptic(view, HapticType.KEY_PRESS)
+                onClick()
             }
-            .testTag(testTag)
+            .semantics { contentDescription = contentDescriptionText }
+            .testTag(testTag),
+        contentAlignment = Alignment.Center
     ) {
-        Box(
-            modifier = Modifier.fillMaxSize(),
-            contentAlignment = Alignment.Center
-        ) {
-            if (icon != null) {
-                Icon(
-                    imageVector = icon,
-                    contentDescription = null,
-                    tint = contentColor,
-                    modifier = Modifier
-                        .size(24.dp)
-                        .graphicsLayer {
-                            scaleX = glyphScale
-                            scaleY = glyphScale
+        if (icon != null) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = contentColor,
+                modifier = Modifier
+                    .size(24.dp)
+                    .graphicsLayer {
+                        val scale = if (reducedMotion) {
+                            1f
+                        } else {
+                            1f - (1f - CalqMotion.keyPressGlyphScale) * pressFeedback.scaleProgress
                         }
-                )
-            } else {
-                Text(
-                    text = label,
-                    style = textStyle,
-                    color = contentColor,
-                    textAlign = TextAlign.Center,
-                    maxLines = 1,
-                    modifier = Modifier
-                        .padding(horizontal = 4.dp)
-                        .graphicsLayer {
-                            scaleX = glyphScale
-                            scaleY = glyphScale
+                        scaleX = scale
+                        scaleY = scale
+                    }
+            )
+        } else {
+            Text(
+                text = label,
+                style = textStyle,
+                color = contentColor,
+                textAlign = TextAlign.Center,
+                maxLines = 1,
+                modifier = Modifier
+                    .padding(horizontal = 4.dp)
+                    .graphicsLayer {
+                        val scale = if (reducedMotion) {
+                            1f
+                        } else {
+                            1f - (1f - CalqMotion.keyPressGlyphScale) * pressFeedback.scaleProgress
                         }
-                )
-            }
+                        scaleX = scale
+                        scaleY = scale
+                    }
+            )
         }
     }
 }
