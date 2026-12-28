@@ -30,6 +30,7 @@ data class EvaluationResult(
     val errorMessage: String? = null
 )
 
+@androidx.compose.runtime.Immutable
 sealed class SaveValidationResult {
     data class Valid(val expression: String, val canonicalResult: String) : SaveValidationResult()
     data class Invalid(val reason: String) : SaveValidationResult()

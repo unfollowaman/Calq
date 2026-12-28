@@ -117,6 +117,7 @@ import com.example.audio.SoundKeyType
 import com.example.audio.TactileFeedbackManager
 import com.example.data.CalculationEntity
 import com.example.math.AngleUnit
+import com.example.math.MathEngine
 import com.example.math.NumberFormatStyle
 import com.example.math.NumberFormatter
 import com.example.math.SaveValidationResult
@@ -560,8 +561,13 @@ fun CalculatorScreen(
                     text = "Save",
                     enabled = validPayload != null,
                     onClick = {
-                        if (validPayload != null) {
-                            onSaveCalculation(validPayload.expression, validPayload.canonicalResult, saveTitle)
+                        val finalCheck = if (validPayload != null && !sessionState.hasError) {
+                            MathEngine.validateForSaving(validPayload.expression, sessionState.angleUnit) as? SaveValidationResult.Valid
+                        } else {
+                            null
+                        }
+                        if (finalCheck != null) {
+                            onSaveCalculation(finalCheck.expression, finalCheck.canonicalResult, saveTitle)
                             showSaveDialog = false
                         }
                     },
@@ -607,8 +613,13 @@ fun CalculatorScreen(
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
                 keyboardActions = KeyboardActions(
                     onDone = {
-                        if (validPayload != null) {
-                            onSaveCalculation(validPayload.expression, validPayload.canonicalResult, saveTitle)
+                        val finalCheck = if (validPayload != null && !sessionState.hasError) {
+                            MathEngine.validateForSaving(validPayload.expression, sessionState.angleUnit) as? SaveValidationResult.Valid
+                        } else {
+                            null
+                        }
+                        if (finalCheck != null) {
+                            onSaveCalculation(finalCheck.expression, finalCheck.canonicalResult, saveTitle)
                             showSaveDialog = false
                         }
                     }
@@ -766,7 +777,7 @@ private val NumeralVanishMotionEasing: Easing = CubicBezierEasing(0.22f, 1f, 0.3
 private val NumeralVanishAlphaEasing: Easing = CubicBezierEasing(0.32f, 0f, 0.72f, 1f)
 private val NumeralZeroSettleEasing: Easing = CubicBezierEasing(0.16f, 1f, 0.3f, 1f)
 
-private data class DisplayVanishSnapshot(
+internal data class DisplayVanishSnapshot(
     val expression: String,
     val primaryResult: String,
     val resultFontSize: TextUnit,
@@ -777,7 +788,76 @@ private data class DisplayVanishSnapshot(
     val lineSpacing: Dp
 )
 
-private class SnapshotHolder<T>(var value: T)
+internal class DisplayVanishBuffer {
+    var hasRecordedContent: Boolean = false
+        private set
+    var expression: String = ""
+        private set
+    var primaryResult: String = "0"
+        private set
+    var resultFontSize: TextUnit = TextUnit.Unspecified
+        private set
+    var primaryResultColor: Color = Color.Unspecified
+        private set
+    var isErrorState: Boolean = false
+        private set
+    var supportingErrorText: String? = null
+        private set
+    var expressionFontSize: TextUnit = TextUnit.Unspecified
+        private set
+    var lineSpacing: Dp = Dp.Unspecified
+        private set
+
+    private var capturedClearEventId: Long = -1L
+    private var capturedSnapshot: DisplayVanishSnapshot? = null
+    internal var snapshotAllocationsCount: Int = 0
+        private set
+
+    fun recordCurrent(
+        expression: String,
+        primaryResult: String,
+        resultFontSize: TextUnit,
+        primaryResultColor: Color,
+        isErrorState: Boolean,
+        supportingErrorText: String?,
+        expressionFontSize: TextUnit,
+        lineSpacing: Dp
+    ) {
+        hasRecordedContent = true
+        this.expression = expression
+        this.primaryResult = primaryResult
+        this.resultFontSize = resultFontSize
+        this.primaryResultColor = primaryResultColor
+        this.isErrorState = isErrorState
+        this.supportingErrorText = supportingErrorText
+        this.expressionFontSize = expressionFontSize
+        this.lineSpacing = lineSpacing
+    }
+
+    fun acquireSnapshotForClear(clearEventId: Long): DisplayVanishSnapshot? {
+        if (!hasRecordedContent) return null
+        if (capturedClearEventId != clearEventId) {
+            capturedClearEventId = clearEventId
+            snapshotAllocationsCount++
+            capturedSnapshot = DisplayVanishSnapshot(
+                expression = expression,
+                primaryResult = primaryResult,
+                resultFontSize = resultFontSize,
+                primaryResultColor = primaryResultColor,
+                isErrorState = isErrorState,
+                supportingErrorText = supportingErrorText,
+                expressionFontSize = expressionFontSize,
+                lineSpacing = lineSpacing
+            )
+        }
+        return capturedSnapshot
+    }
+
+    fun releaseCapturedSnapshot() {
+        capturedSnapshot = null
+        capturedClearEventId = -1L
+    }
+}
 
 @Composable
 private fun StitchCalculatorDisplay(
@@ -918,9 +998,9 @@ private fun StitchCalculatorDisplay(
         else -> colors.onSurface
     }
 
-    val lastVisibleSnapshotRef = remember { SnapshotHolder<DisplayVanishSnapshot?>(null) }
+    val displayVanishBuffer = remember { DisplayVanishBuffer() }
     if (clearEventId == lastHandledClearEventId) {
-        lastVisibleSnapshotRef.value = DisplayVanishSnapshot(
+        displayVanishBuffer.recordCurrent(
             expression = expression,
             primaryResult = primaryResult,
             resultFontSize = resultFontSize,
@@ -968,6 +1048,7 @@ private fun StitchCalculatorDisplay(
     // Interrupt any active vanish/settle/pulse immediately when user types a new digit or operator
     LaunchedEffect(hasNonZeroContent, reducedMotion) {
         if (hasNonZeroContent || reducedMotion) {
+            displayVanishBuffer.releaseCapturedSnapshot()
             if (vanishingSnapshot != null) {
                 vanishingSnapshot = null
             }
@@ -1015,7 +1096,8 @@ private fun StitchCalculatorDisplay(
     LaunchedEffect(clearEventId) {
         if (clearEventId > lastHandledClearEventId) {
             lastHandledClearEventId = clearEventId
-            if (reducedMotion) {
+            if (reducedMotion || hasNonZeroContent) {
+                displayVanishBuffer.releaseCapturedSnapshot()
                 vanishingSnapshot = null
                 vanishExprProgress.snapTo(0f)
                 vanishMainProgress.snapTo(0f)
@@ -1027,7 +1109,8 @@ private fun StitchCalculatorDisplay(
             }
 
             if (lastClearHadContent) {
-                val snapshot = lastVisibleSnapshotRef.value
+                val snapshot = displayVanishBuffer.acquireSnapshotForClear(clearEventId)
+                displayVanishBuffer.releaseCapturedSnapshot()
                 if (snapshot == null) {
                     vanishingSnapshot = null
                     incomingZeroAlpha.snapTo(1f)
@@ -1105,6 +1188,7 @@ private fun StitchCalculatorDisplay(
                 incomingZeroOffsetDp.snapTo(0f)
             } else {
                 // AC tapped while already resting at "0": subtle single-breath acknowledgment
+                displayVanishBuffer.releaseCapturedSnapshot()
                 vanishingSnapshot = null
                 vanishExprProgress.snapTo(0f)
                 vanishMainProgress.snapTo(0f)
@@ -1128,7 +1212,7 @@ private fun StitchCalculatorDisplay(
         hasNonZeroContent || reducedMotion -> null
         isPendingClearLaunch && !lastClearHadContent -> null
         vanishingSnapshot != null -> vanishingSnapshot
-        isPendingClearLaunch && lastClearHadContent -> lastVisibleSnapshotRef.value
+        isPendingClearLaunch && lastClearHadContent -> displayVanishBuffer.acquireSnapshotForClear(clearEventId)
         else -> null
     }
 

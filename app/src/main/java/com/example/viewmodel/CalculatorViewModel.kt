@@ -9,13 +9,19 @@ import com.example.data.SavedCalculationEntity
 import com.example.data.preferences.AccentColorPreset
 import com.example.data.preferences.PreferencesRepository
 import com.example.math.AngleUnit
+import com.example.math.EvaluationResult
 import com.example.math.MathEngine
 import com.example.math.NumberFormatStyle
 import com.example.math.NumberFormatter
 import com.example.math.SaveValidationResult
+import kotlinx.coroutines.ExperimentalForInheritanceCoroutinesApi
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.flow.FlowCollector
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
 
 enum class CalculatorMode {
@@ -45,7 +51,8 @@ data class CalculatorSessionState(
     val errorEventId: Long = 0L,
     val clearEventId: Long = 0L,
     val lastClearHadContent: Boolean = false,
-    val cursorIndex: Int = 0
+    val cursorIndex: Int = 0,
+    val saveValidation: SaveValidationResult = SaveValidationResult.Invalid("Enter an expression to save.")
 ) {
     /** True when the Clear button should display AC (All Clear) instead of C. */
     val isClearAll: Boolean
@@ -103,18 +110,6 @@ data class CalculatorSessionState(
             return detail?.takeIf { it.isNotBlank() && !it.equals(primaryResultText, ignoreCase = true) }
         }
 
-    /** Fresh mathematical validation of the current calculator expression/result for saving. */
-    val saveValidation: SaveValidationResult by lazy(LazyThreadSafetyMode.PUBLICATION) {
-        if (hasError) {
-            SaveValidationResult.Invalid(errorMessage ?: "Cannot save an error state.")
-        } else {
-            val candidateExpr = expression.ifBlank {
-                if (displayValue.isNotBlank() && displayValue != "0") displayValue else ""
-            }
-            MathEngine.validateForSaving(candidateExpr, angleUnit)
-        }
-    }
-
     val canSaveCalculation: Boolean
         get() = saveValidation is SaveValidationResult.Valid
 
@@ -141,7 +136,8 @@ data class CalculatorSessionState(
             clearEventId = clearEventId,
             lastClearHadContent = lastClearHadContent,
             cursorIndex = cursorIndex,
-            persistedHistory = persistedHistory
+            persistedHistory = persistedHistory,
+            precomputedSaveValidation = saveValidation
         )
     }
 }
@@ -168,7 +164,8 @@ data class CalculatorUiState(
     val clearEventId: Long = 0L,
     val lastClearHadContent: Boolean = false,
     val cursorIndex: Int = 0,
-    val persistedHistory: List<CalculationEntity> = emptyList()
+    val persistedHistory: List<CalculationEntity> = emptyList(),
+    internal val precomputedSaveValidation: SaveValidationResult? = null
 ) {
     /** Presentation-only formatted display text; internal state always stays raw/unformatted. */
     val formattedDisplayValue: String by lazy(LazyThreadSafetyMode.PUBLICATION) {
@@ -235,7 +232,7 @@ data class CalculatorUiState(
      * Never trusts stale preview values and rejects incomplete/invalid/error states.
      */
     val saveValidation: SaveValidationResult by lazy(LazyThreadSafetyMode.PUBLICATION) {
-        if (hasError) {
+        precomputedSaveValidation ?: if (hasError) {
             SaveValidationResult.Invalid(errorMessage ?: "Cannot save an error state.")
         } else {
             val candidateExpr = expression.ifBlank {
@@ -284,8 +281,36 @@ class CalculatorViewModel(
     private val _numberFormat = MutableStateFlow(NumberFormatStyle.STANDARD)
     val numberFormat: StateFlow<NumberFormatStyle> = _numberFormat.asStateFlow()
 
-    private val _uiState = MutableStateFlow(CalculatorUiState())
-    val uiState: StateFlow<CalculatorUiState> = _uiState.asStateFlow()
+    private var cachedLegacyUiState: CalculatorUiState? = null
+    internal var legacyUiStateProjectionCount: Int = 0
+        private set
+
+    /**
+     * Lazy compatibility view of legacy [CalculatorUiState].
+     * Production UI collects [sessionState], [historyEntries], [hasHistory], [mode], and
+     * [numberFormat] directly so normal keystrokes and history updates allocate and emit zero
+     * legacy snapshot objects.
+     */
+    @OptIn(ExperimentalForInheritanceCoroutinesApi::class)
+    val uiState: StateFlow<CalculatorUiState> = object : StateFlow<CalculatorUiState> {
+        override val value: CalculatorUiState
+            get() = synchronized(stateLock) {
+                cachedLegacyUiState ?: _sessionState.value.toUiState(_historyEntries.value).also {
+                    legacyUiStateProjectionCount++
+                    cachedLegacyUiState = it
+                }
+            }
+
+        override val replayCache: List<CalculatorUiState>
+            get() = listOf(value)
+
+        override suspend fun collect(collector: FlowCollector<CalculatorUiState>): Nothing {
+            combine(_sessionState, _historyEntries) { _, _ ->
+                value
+            }.distinctUntilChanged().collect(collector)
+            awaitCancellation()
+        }
+    }
 
     private inline fun updateSession(
         crossinline transform: (CalculatorSessionState) -> CalculatorSessionState
@@ -294,10 +319,14 @@ class CalculatorViewModel(
             val current = _sessionState.value
             val next = transform(current)
             if (next != current) {
+                cachedLegacyUiState = null
                 _sessionState.value = next
-                _mode.value = next.mode
-                _numberFormat.value = next.numberFormat
-                _uiState.value = next.toUiState(_historyEntries.value)
+                if (_mode.value != next.mode) {
+                    _mode.value = next.mode
+                }
+                if (_numberFormat.value != next.numberFormat) {
+                    _numberFormat.value = next.numberFormat
+                }
             }
         }
     }
@@ -305,9 +334,9 @@ class CalculatorViewModel(
     private fun updateHistory(list: List<CalculationEntity>) {
         synchronized(stateLock) {
             if (_historyEntries.value != list) {
+                cachedLegacyUiState = null
                 _historyEntries.value = list
                 _hasHistory.value = list.isNotEmpty()
-                _uiState.value = _sessionState.value.toUiState(list)
             }
         }
     }
@@ -324,14 +353,22 @@ class CalculatorViewModel(
             viewModelScope.launch {
                 prefsRepo.userPreferences.collect { prefs ->
                     updateSession { state ->
-                        val recomputedLive = if (state.expression.isNotEmpty() && !state.isNewCalculation) {
+                        val angleChanged = state.angleUnit != prefs.angleUnit
+                        val live = if (state.expression.isNotEmpty() && !state.isNewCalculation) {
                             computeLiveEvaluation(state.expression, prefs.angleUnit)
                         } else {
-                            LiveEvaluation(
-                                preview = state.liveResultPreview,
-                                error = state.livePreviewError,
-                                errorDetail = state.livePreviewErrorDetail
+                            null
+                        }
+                        val nextSaveValidation = when {
+                            live != null -> live.saveValidation
+                            angleChanged -> computeSaveValidationForState(
+                                expression = state.expression,
+                                displayValue = state.displayValue,
+                                hasError = state.hasError,
+                                errorMessage = state.errorMessage,
+                                angleUnit = prefs.angleUnit
                             )
+                            else -> state.saveValidation
                         }
                         state.copy(
                             isDarkTheme = prefs.isDarkTheme,
@@ -341,9 +378,10 @@ class CalculatorViewModel(
                             isHapticsEnabled = prefs.isHapticsEnabled,
                             isSoundEnabled = prefs.isSoundEnabled,
                             accentColor = prefs.accentColor,
-                            liveResultPreview = recomputedLive.preview,
-                            livePreviewError = recomputedLive.error,
-                            livePreviewErrorDetail = recomputedLive.errorDetail
+                            liveResultPreview = if (live != null) live.preview else state.liveResultPreview,
+                            livePreviewError = if (live != null) live.error else state.livePreviewError,
+                            livePreviewErrorDetail = if (live != null) live.errorDetail else state.livePreviewErrorDetail,
+                            saveValidation = nextSaveValidation
                         )
                     }
                 }
@@ -365,7 +403,8 @@ class CalculatorViewModel(
                     displayValue = getCurrentNumberSegment(state.expression.substring(0, clamped)),
                     liveResultPreview = live.preview,
                     livePreviewError = live.error,
-                    livePreviewErrorDetail = live.errorDetail
+                    livePreviewErrorDetail = live.errorDetail,
+                    saveValidation = live.saveValidation
                 )
             } else if (state.cursorIndex == clamped) {
                 state
@@ -409,7 +448,8 @@ class CalculatorViewModel(
                 livePreviewErrorDetail = live.errorDetail,
                 isNewCalculation = newIsNewCalc,
                 hasError = false,
-                errorMessage = null
+                errorMessage = null,
+                saveValidation = live.saveValidation
             )
         }
     }
@@ -418,16 +458,18 @@ class CalculatorViewModel(
         updateSession { state ->
             if (state.hasError || state.isNewCalculation) {
                 val newExpr = "0."
+                val live = computeLiveEvaluation(newExpr, state.angleUnit)
                 state.copy(
                     expression = newExpr,
                     cursorIndex = newExpr.length,
                     displayValue = newExpr,
-                    liveResultPreview = null,
-                    livePreviewError = null,
-                    livePreviewErrorDetail = null,
+                    liveResultPreview = live.preview,
+                    livePreviewError = live.error,
+                    livePreviewErrorDetail = live.errorDetail,
                     isNewCalculation = false,
                     hasError = false,
-                    errorMessage = null
+                    errorMessage = null,
+                    saveValidation = live.saveValidation
                 )
             } else {
                 val cursor = state.cursorIndex.coerceIn(0, state.expression.length)
@@ -455,7 +497,8 @@ class CalculatorViewModel(
                         displayValue = newDisplay,
                         liveResultPreview = live.preview,
                         livePreviewError = live.error,
-                        livePreviewErrorDetail = live.errorDetail
+                        livePreviewErrorDetail = live.errorDetail,
+                        saveValidation = live.saveValidation
                     )
                 } else {
                     state
@@ -529,7 +572,8 @@ class CalculatorViewModel(
                 livePreviewErrorDetail = live.errorDetail,
                 isNewCalculation = false,
                 hasError = false,
-                errorMessage = null
+                errorMessage = null,
+                saveValidation = live.saveValidation
             )
         }
     }
@@ -552,7 +596,8 @@ class CalculatorViewModel(
                 liveResultPreview = live.preview,
                 livePreviewError = live.error,
                 livePreviewErrorDetail = live.errorDetail,
-                displayValue = live.preview ?: state.displayValue
+                displayValue = live.preview ?: state.displayValue,
+                saveValidation = live.saveValidation
             )
         }
     }
@@ -573,7 +618,8 @@ class CalculatorViewModel(
                     liveResultPreview = live.preview,
                     livePreviewError = live.error,
                     livePreviewErrorDetail = live.errorDetail,
-                    isNewCalculation = false
+                    isNewCalculation = false,
+                    saveValidation = live.saveValidation
                 )
             } else {
                 val cursor = state.cursorIndex.coerceIn(0, expr.length)
@@ -598,7 +644,8 @@ class CalculatorViewModel(
                     displayValue = getCurrentNumberSegment(newExpr.substring(0, newCursor)),
                     liveResultPreview = live.preview,
                     livePreviewError = live.error,
-                    livePreviewErrorDetail = live.errorDetail
+                    livePreviewErrorDetail = live.errorDetail,
+                    saveValidation = live.saveValidation
                 )
             }
         }
@@ -691,7 +738,8 @@ class CalculatorViewModel(
                 livePreviewErrorDetail = live.errorDetail,
                 isNewCalculation = false,
                 hasError = false,
-                errorMessage = null
+                errorMessage = null,
+                saveValidation = live.saveValidation
             )
         }
     }
@@ -748,7 +796,8 @@ class CalculatorViewModel(
                 livePreviewErrorDetail = live.errorDetail,
                 isNewCalculation = false,
                 hasError = false,
-                errorMessage = null
+                errorMessage = null,
+                saveValidation = live.saveValidation
             )
         }
     }
@@ -772,7 +821,8 @@ class CalculatorViewModel(
                 livePreviewErrorDetail = live.errorDetail,
                 isNewCalculation = false,
                 hasError = false,
-                errorMessage = null
+                errorMessage = null,
+                saveValidation = live.saveValidation
             )
         }
     }
@@ -786,17 +836,21 @@ class CalculatorViewModel(
 
             val result = MathEngine.evaluate(exprToEval, state.angleUnit)
             if (result.isError) {
+                val errMsg = result.errorMessage ?: "Error"
                 state.copy(
                     hasError = true,
-                    errorMessage = result.errorMessage ?: "Error",
+                    errorMessage = errMsg,
                     displayValue = result.formatted.ifBlank { "Error" },
                     liveResultPreview = null,
                     livePreviewError = null,
                     livePreviewErrorDetail = null,
-                    errorEventId = state.errorEventId + 1L
+                    errorEventId = state.errorEventId + 1L,
+                    saveValidation = SaveValidationResult.Invalid(errMsg)
                 )
             } else {
                 pendingSave = exprToEval to result.formatted
+                val trimmedExpr = exprToEval.trim()
+                val equalsSaveValidation = computeSaveValidationWithEval(trimmedExpr, result)
                 state.copy(
                     expression = exprToEval,
                     cursorIndex = exprToEval.length,
@@ -807,7 +861,8 @@ class CalculatorViewModel(
                     isNewCalculation = true,
                     hasError = false,
                     errorMessage = null,
-                    evaluationEventId = state.evaluationEventId + 1L
+                    evaluationEventId = state.evaluationEventId + 1L,
+                    saveValidation = equalsSaveValidation
                 )
             }
         }
@@ -837,7 +892,8 @@ class CalculatorViewModel(
                 hasError = false,
                 errorMessage = null,
                 clearEventId = state.clearEventId + 1L,
-                lastClearHadContent = hadContent
+                lastClearHadContent = hadContent,
+                saveValidation = INVALID_EMPTY_SAVE
             )
         }
     }
@@ -854,7 +910,8 @@ class CalculatorViewModel(
                     livePreviewErrorDetail = null,
                     isNewCalculation = true,
                     hasError = false,
-                    errorMessage = null
+                    errorMessage = null,
+                    saveValidation = INVALID_EMPTY_SAVE
                 )
             }
 
@@ -890,7 +947,8 @@ class CalculatorViewModel(
                 livePreviewErrorDetail = live.errorDetail,
                 isNewCalculation = expr.isEmpty(),
                 hasError = false,
-                errorMessage = null
+                errorMessage = null,
+                saveValidation = live.saveValidation
             )
         }
     }
@@ -932,17 +990,30 @@ class CalculatorViewModel(
         var nextUnit = AngleUnit.DEG
         updateSession { state ->
             nextUnit = if (state.angleUnit == AngleUnit.DEG) AngleUnit.RAD else AngleUnit.DEG
-            val live = if (state.expression.isNotEmpty() && !state.isNewCalculation) {
-                computeLiveEvaluation(state.expression, nextUnit)
+            if (state.expression.isNotEmpty() && !state.isNewCalculation) {
+                val live = computeLiveEvaluation(state.expression, nextUnit)
+                state.copy(
+                    angleUnit = nextUnit,
+                    liveResultPreview = live.preview,
+                    livePreviewError = live.error,
+                    livePreviewErrorDetail = live.errorDetail,
+                    saveValidation = live.saveValidation
+                )
             } else {
-                LiveEvaluation()
+                state.copy(
+                    angleUnit = nextUnit,
+                    liveResultPreview = null,
+                    livePreviewError = null,
+                    livePreviewErrorDetail = null,
+                    saveValidation = computeSaveValidationForState(
+                        expression = state.expression,
+                        displayValue = state.displayValue,
+                        hasError = state.hasError,
+                        errorMessage = state.errorMessage,
+                        angleUnit = nextUnit
+                    )
+                )
             }
-            state.copy(
-                angleUnit = nextUnit,
-                liveResultPreview = live.preview,
-                livePreviewError = live.error,
-                livePreviewErrorDetail = live.errorDetail
-            )
         }
         preferencesRepository?.let { repo ->
             viewModelScope.launch { repo.setAngleUnit(nextUnit) }
@@ -977,6 +1048,13 @@ class CalculatorViewModel(
 
     fun recallCalculation(entity: CalculationEntity) {
         updateSession {
+            val validation = computeSaveValidationForState(
+                expression = entity.expression,
+                displayValue = entity.result,
+                hasError = false,
+                errorMessage = null,
+                angleUnit = it.angleUnit
+            )
             it.copy(
                 expression = entity.expression,
                 cursorIndex = entity.expression.length,
@@ -986,13 +1064,21 @@ class CalculatorViewModel(
                 livePreviewErrorDetail = null,
                 isNewCalculation = true,
                 hasError = false,
-                errorMessage = null
+                errorMessage = null,
+                saveValidation = validation
             )
         }
     }
 
     fun recallSavedCalculation(entity: SavedCalculationEntity) {
         updateSession {
+            val validation = computeSaveValidationForState(
+                expression = entity.expression,
+                displayValue = entity.result,
+                hasError = false,
+                errorMessage = null,
+                angleUnit = it.angleUnit
+            )
             it.copy(
                 expression = entity.expression,
                 cursorIndex = entity.expression.length,
@@ -1002,7 +1088,8 @@ class CalculatorViewModel(
                 livePreviewErrorDetail = null,
                 isNewCalculation = true,
                 hasError = false,
-                errorMessage = null
+                errorMessage = null,
+                saveValidation = validation
             )
         }
     }
@@ -1062,25 +1149,92 @@ class CalculatorViewModel(
     private data class LiveEvaluation(
         val preview: String? = null,
         val error: String? = null,
-        val errorDetail: String? = null
+        val errorDetail: String? = null,
+        val saveValidation: SaveValidationResult = INVALID_EMPTY_SAVE
     )
+
+    private fun computeSaveValidationForState(
+        expression: String,
+        displayValue: String,
+        hasError: Boolean,
+        errorMessage: String?,
+        angleUnit: AngleUnit
+    ): SaveValidationResult {
+        if (hasError) {
+            return SaveValidationResult.Invalid(errorMessage ?: "Cannot save an error state.")
+        }
+        val candidateExpr = expression.ifBlank {
+            if (displayValue.isNotBlank() && displayValue != "0") displayValue else ""
+        }
+        return if (candidateExpr.isBlank()) {
+            INVALID_EMPTY_SAVE
+        } else {
+            MathEngine.validateForSaving(candidateExpr, angleUnit)
+        }
+    }
+
+    private fun computeSaveValidationWithEval(
+        trimmedExpr: String,
+        eval: EvaluationResult
+    ): SaveValidationResult {
+        if (trimmedExpr.isEmpty()) return INVALID_EMPTY_SAVE
+        if (isErrorSentinelText(trimmedExpr)) return INVALID_NON_FINITE_SAVE
+
+        val compact = trimmedExpr.replace(" ", "")
+        val lastChar = compact.last()
+        if (lastChar in INCOMPLETE_TRAILING_CHARS) return INVALID_INCOMPLETE_SAVE
+        if (compact.contains("()")) return INVALID_EMPTY_PARENS_SAVE
+
+        return if (
+            eval.isError ||
+            !eval.value.isFinite() ||
+            eval.formatted == "Error" ||
+            eval.formatted == "Undefined"
+        ) {
+            SaveValidationResult.Invalid(eval.errorMessage ?: "Invalid mathematical expression.")
+        } else {
+            SaveValidationResult.Valid(trimmedExpr, eval.formatted)
+        }
+    }
+
+    private fun isErrorSentinelText(trimmed: String): Boolean {
+        return trimmed.equals("Error", ignoreCase = true) ||
+            trimmed.equals("Undefined", ignoreCase = true) ||
+            trimmed.equals("Domain error", ignoreCase = true) ||
+            trimmed == "∞" ||
+            trimmed == "-∞"
+    }
 
     private fun computeLiveEvaluation(expr: String, angleUnit: AngleUnit): LiveEvaluation {
         val trimmed = expr.trim()
-        if (trimmed.isEmpty()) return LiveEvaluation()
+        if (trimmed.isEmpty()) return LiveEvaluation(saveValidation = INVALID_EMPTY_SAVE)
+        if (isErrorSentinelText(trimmed)) {
+            return LiveEvaluation(saveValidation = INVALID_NON_FINITE_SAVE)
+        }
 
-        val lastChar = trimmed.last()
-        if (lastChar == '+' || lastChar == '-' || lastChar == '×' || lastChar == '÷' || lastChar == '^' || lastChar == '(') {
-            return LiveEvaluation()
+        val compact = trimmed.replace(" ", "")
+        val lastChar = compact.last()
+        if (lastChar in INCOMPLETE_TRAILING_CHARS) {
+            return LiveEvaluation(saveValidation = INVALID_INCOMPLETE_SAVE)
+        }
+        if (compact.contains("()")) {
+            return LiveEvaluation(saveValidation = INVALID_EMPTY_PARENS_SAVE)
         }
 
         if (!CalculatorUiState.hasExpressionOperatorOrFunction(trimmed)) {
-            return LiveEvaluation()
+            val plainEval = MathEngine.evaluate(trimmed, angleUnit)
+            return LiveEvaluation(
+                saveValidation = computeSaveValidationWithEval(trimmed, plainEval)
+            )
         }
 
         val res = MathEngine.evaluate(trimmed, angleUnit)
+        val saveValidation = computeSaveValidationWithEval(trimmed, res)
         return if (!res.isError) {
-            LiveEvaluation(preview = res.formatted)
+            LiveEvaluation(
+                preview = res.formatted,
+                saveValidation = saveValidation
+            )
         } else if (
             res.formatted == "Undefined" ||
             res.formatted == "Domain error" ||
@@ -1089,16 +1243,22 @@ class CalculatorViewModel(
             LiveEvaluation(
                 preview = null,
                 error = res.formatted,
-                errorDetail = res.errorMessage
+                errorDetail = res.errorMessage,
+                saveValidation = saveValidation
             )
         } else {
-            LiveEvaluation()
+            LiveEvaluation(saveValidation = saveValidation)
         }
     }
 
     companion object {
         private val NEG_PAREN_SUFFIX_REGEX = Regex("""\(-([^()]+)\)$""")
         private val SPACED_OPERATORS = listOf(" + ", " - ", " × ", " ÷ ")
+        private val INCOMPLETE_TRAILING_CHARS = charArrayOf('+', '-', '×', '*', '÷', '/', '^', '−', '(')
+        private val INVALID_EMPTY_SAVE = SaveValidationResult.Invalid("Enter an expression to save.")
+        private val INVALID_NON_FINITE_SAVE = SaveValidationResult.Invalid("Cannot save an error or non-finite result.")
+        private val INVALID_INCOMPLETE_SAVE = SaveValidationResult.Invalid("Expression is incomplete.")
+        private val INVALID_EMPTY_PARENS_SAVE = SaveValidationResult.Invalid("Expression contains empty parentheses.")
 
         private val MULTI_CHAR_BACKSPACE_TOKENS = listOf(
             "asin(", "acos(", "atan(", "cbrt(", "sqrt(",
