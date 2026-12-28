@@ -23,6 +23,8 @@ import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.Orientation
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.horizontalScroll
@@ -103,6 +105,7 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -119,6 +122,7 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextOverflow
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -929,6 +933,28 @@ private fun PlottedFunctionRow(
     }
 }
 
+internal enum class GraphSamplingQuality {
+    INTERACTIVE,
+    FINAL
+}
+
+internal object GraphSamplingConfig {
+    const val INTERACTIVE_MIN_SAMPLES = 160
+    const val INTERACTIVE_MAX_SAMPLES = 200
+    const val FINAL_MIN_SAMPLES = 240
+    const val FINAL_MAX_SAMPLES = 640
+    const val SETTLE_DEBOUNCE_MS = 140L
+
+    fun resolveSampleCount(canvasWidthPx: Float, quality: GraphSamplingQuality): Int {
+        return when (quality) {
+            GraphSamplingQuality.INTERACTIVE ->
+                (canvasWidthPx / 6f).toInt().coerceIn(INTERACTIVE_MIN_SAMPLES, INTERACTIVE_MAX_SAMPLES)
+            GraphSamplingQuality.FINAL ->
+                (canvasWidthPx / 2f).toInt().coerceIn(FINAL_MIN_SAMPLES, FINAL_MAX_SAMPLES)
+        }
+    }
+}
+
 private class GraphCanvasRenderCache {
     private var gridViewport: GraphViewport? = null
     private var gridWidth: Float = -1f
@@ -960,6 +986,7 @@ private class GraphCanvasRenderCache {
     private var curveFunctions: List<PlottedFunction>? = null
     private var curveViewport: GraphViewport? = null
     private var curveAngleUnit: AngleUnit? = null
+    private var curveQuality: GraphSamplingQuality? = null
     private var curveWidth: Float = -1f
     private var curveHeight: Float = -1f
 
@@ -1033,6 +1060,7 @@ private class GraphCanvasRenderCache {
         functions: List<PlottedFunction>,
         viewport: GraphViewport,
         angleUnit: AngleUnit,
+        quality: GraphSamplingQuality,
         w: Float,
         h: Float,
         xMin: Double,
@@ -1044,6 +1072,7 @@ private class GraphCanvasRenderCache {
         if (sameFunctions &&
             curveViewport == viewport &&
             curveAngleUnit == angleUnit &&
+            curveQuality == quality &&
             curveWidth == w &&
             curveHeight == h
         ) {
@@ -1053,10 +1082,11 @@ private class GraphCanvasRenderCache {
         curveFunctions = functions.toList()
         curveViewport = viewport
         curveAngleUnit = angleUnit
+        curveQuality = quality
         curveWidth = w
         curveHeight = h
 
-        val samples = (w / 2f).toInt().coerceIn(240, 640)
+        val samples = GraphSamplingConfig.resolveSampleCount(w, quality)
         val dx = xSpan / samples.toDouble()
         val yRenderLimit = ySpan * 4.0
         val yLimit = yRenderLimit.coerceAtLeast(1e6)
@@ -1148,6 +1178,37 @@ private fun CartesianGraphCanvas(
     val currentViewport by rememberUpdatedState(viewport)
     val labelFormatter = remember { DecimalFormat("#.##") }
     val renderCache = remember { GraphCanvasRenderCache() }
+    val gestureScope = rememberCoroutineScope()
+    var samplingQuality by remember { mutableStateOf(GraphSamplingQuality.FINAL) }
+    var hasActivePointers by remember { mutableStateOf(false) }
+    var settleJob by remember { mutableStateOf<Job?>(null) }
+
+    val enterInteractiveSampling = remember {
+        {
+            settleJob?.cancel()
+            settleJob = null
+            if (samplingQuality != GraphSamplingQuality.INTERACTIVE) {
+                samplingQuality = GraphSamplingQuality.INTERACTIVE
+            }
+        }
+    }
+
+    val scheduleFinalQualitySettle = remember {
+        {
+            settleJob?.cancel()
+            if (samplingQuality == GraphSamplingQuality.INTERACTIVE) {
+                settleJob = gestureScope.launch {
+                    delay(GraphSamplingConfig.SETTLE_DEBOUNCE_MS)
+                    if (!hasActivePointers) {
+                        samplingQuality = GraphSamplingQuality.FINAL
+                    }
+                    settleJob = null
+                }
+            } else {
+                settleJob = null
+            }
+        }
+    }
 
     val textPaint = remember(colors.onSurfaceVariant) {
         Paint().apply {
@@ -1161,7 +1222,30 @@ private fun CartesianGraphCanvas(
     Canvas(
         modifier = modifier
             .pointerInput(Unit) {
+                awaitEachGesture {
+                    try {
+                        awaitFirstDown(requireUnconsumed = false)
+                        hasActivePointers = true
+                        // Cancel pending high-res rebuild if another gesture begins during settle debounce.
+                        if (samplingQuality == GraphSamplingQuality.INTERACTIVE) {
+                            settleJob?.cancel()
+                            settleJob = null
+                        }
+                        do {
+                            val event = awaitPointerEvent(PointerEventPass.Initial)
+                        } while (event.changes.any { it.pressed })
+                    } finally {
+                        hasActivePointers = false
+                        scheduleFinalQualitySettle()
+                    }
+                }
+            }
+            .pointerInput(Unit) {
                 detectTransformGestures { centroid, pan, zoom, _ ->
+                    val hasTransformDelta = pan != Offset.Zero || (zoom != 1f && zoom > 0f)
+                    if (hasTransformDelta) {
+                        enterInteractiveSampling()
+                    }
                     val widthPx = size.width.toFloat().coerceAtLeast(1f)
                     val heightPx = size.height.toFloat().coerceAtLeast(1f)
                     val vp = currentViewport
@@ -1228,6 +1312,7 @@ private fun CartesianGraphCanvas(
             functions = functions,
             viewport = viewport,
             angleUnit = angleUnit,
+            quality = samplingQuality,
             w = w,
             h = h,
             xMin = xMin,
