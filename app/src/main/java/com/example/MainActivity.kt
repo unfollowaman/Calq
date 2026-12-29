@@ -3,8 +3,6 @@ package com.example
 import android.content.Context
 import android.graphics.Color as AndroidColor
 import android.os.Bundle
-import android.view.View
-import android.view.ViewTreeObserver
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
@@ -18,6 +16,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import androidx.lifecycle.SAVED_STATE_REGISTRY_OWNER_KEY
 import androidx.lifecycle.VIEW_MODEL_STORE_OWNER_KEY
 import androidx.lifecycle.ViewModel
@@ -105,29 +104,17 @@ class MainActivity : ComponentActivity() {
     private val settingsViewModel: SettingsViewModel by viewModels { calqFactory }
 
     private var isFirstThemedContentComposed = false
-    private var startupPreDrawListener: ViewTreeObserver.OnPreDrawListener? = null
-    private var startupContentView: View? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        val splashScreen = installSplashScreen()
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
 
-        // Eagerly touch settingsViewModel before setContent so DataStore starts
-        // loading theme/accent preferences in parallel with Activity/Compose setup.
-        if (!settingsViewModel.startupState.value.isLoaded) {
-            val contentView = findViewById<View>(android.R.id.content)
-            startupContentView = contentView
-            val listener = object : ViewTreeObserver.OnPreDrawListener {
-                override fun onPreDraw(): Boolean {
-                    if (settingsViewModel.startupState.value.isLoaded && isFirstThemedContentComposed) {
-                        clearStartupPreDrawListener()
-                        return true
-                    }
-                    return false
-                }
-            }
-            startupPreDrawListener = listener
-            contentView.viewTreeObserver.addOnPreDrawListener(listener)
+        // Eagerly resolve settingsViewModel before setContent so DataStore loads
+        // preferences in parallel with Activity/Compose initialization.
+        val startupStateFlow = settingsViewModel.startupState
+        splashScreen.setKeepOnScreenCondition {
+            !startupStateFlow.value.isLoaded || !isFirstThemedContentComposed
         }
 
         setContent {
@@ -147,7 +134,6 @@ class MainActivity : ComponentActivity() {
             ) { displayedDarkTheme ->
                 var lastAppliedBarDarkTheme by remember { mutableStateOf<Boolean?>(null) }
                 SideEffect {
-                    isFirstThemedContentComposed = true
                     if (lastAppliedBarDarkTheme != displayedDarkTheme) {
                         lastAppliedBarDarkTheme = displayedDarkTheme
                         val barStyle = if (displayedDarkTheme) {
@@ -160,6 +146,7 @@ class MainActivity : ComponentActivity() {
                             navigationBarStyle = barStyle
                         )
                     }
+                    isFirstThemedContentComposed = true
                 }
 
                 CalqTheme(
@@ -176,20 +163,5 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }
-    }
-
-    override fun onDestroy() {
-        clearStartupPreDrawListener()
-        super.onDestroy()
-    }
-
-    private fun clearStartupPreDrawListener() {
-        val listener = startupPreDrawListener
-        val view = startupContentView
-        if (listener != null && view != null && view.viewTreeObserver.isAlive) {
-            view.viewTreeObserver.removeOnPreDrawListener(listener)
-        }
-        startupPreDrawListener = null
-        startupContentView = null
     }
 }

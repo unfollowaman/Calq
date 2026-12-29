@@ -9,6 +9,7 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.Orientation
@@ -192,6 +193,7 @@ private fun CalqAppShellContent(
     val colors = LocalCalqColors.current
     val navController = rememberNavController()
     val drawerState = rememberDrawerState(initialValue = DrawerValue.Closed)
+    val drawerScrollState = rememberScrollState()
     val scope = rememberCoroutineScope()
     val snackbarHostState = remember { SnackbarHostState() }
 
@@ -375,6 +377,13 @@ private fun CalqAppShellContent(
     val isDrawerInteractive by remember(drawerState) {
         derivedStateOf { drawerState.isOpen || drawerState.targetValue == DrawerValue.Open }
     }
+    val shouldComposeDrawerContent by remember(drawerState) {
+        derivedStateOf {
+            !drawerState.isClosed ||
+                drawerState.targetValue == DrawerValue.Open ||
+                drawerState.isAnimationRunning
+        }
+    }
 
     BackHandler(enabled = isDrawerSettledOpen) {
         closeDrawer()
@@ -394,15 +403,22 @@ private fun CalqAppShellContent(
                     drawerContentColor = colors.onSurface,
                     drawerShape = CalqShapes.none,
                     windowInsets = WindowInsets(0, 0, 0, 0),
-                    modifier = Modifier.widthIn(max = 320.dp)
+                    modifier = Modifier
+                        .widthIn(max = 320.dp)
+                        .fillMaxWidth()
                 ) {
-                    CalqNavigationDrawerSheet(
-                        activeDestination = activeDestination,
-                        isDrawerOpen = isDrawerOpen,
-                        isInteractive = isDrawerInteractive,
-                        onSelectDestination = onSelectDrawerDestination,
-                        onClose = closeDrawer
-                    )
+                    if (shouldComposeDrawerContent) {
+                        CalqNavigationDrawerSheet(
+                            activeDestination = activeDestination,
+                            isDrawerOpen = isDrawerOpen,
+                            isInteractive = isDrawerInteractive,
+                            scrollState = drawerScrollState,
+                            onSelectDestination = onSelectDrawerDestination,
+                            onClose = closeDrawer
+                        )
+                    } else {
+                        Spacer(modifier = Modifier.fillMaxSize())
+                    }
                 }
             },
             modifier = modifier.fillMaxSize()
@@ -623,6 +639,7 @@ private fun CalqNavigationDrawerSheet(
     activeDestination: DrawerDestination,
     isDrawerOpen: Boolean,
     isInteractive: Boolean,
+    scrollState: ScrollState,
     onSelectDestination: (DrawerDestination) -> Unit,
     onClose: () -> Unit
 ) {
@@ -690,7 +707,7 @@ private fun CalqNavigationDrawerSheet(
                         if (isInteractive) Modifier.elasticOverscroll(Orientation.Vertical)
                         else Modifier
                     )
-                    .verticalScroll(rememberScrollState(), enabled = isInteractive)
+                    .verticalScroll(scrollState, enabled = isInteractive)
             ) {
                 DrawerDestination.entries.forEachIndexed { index, destination ->
                     val selected = destination == activeDestination

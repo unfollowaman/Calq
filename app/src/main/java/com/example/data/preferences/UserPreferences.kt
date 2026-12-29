@@ -2,6 +2,7 @@ package com.example.data.preferences
 
 import android.content.Context
 import androidx.datastore.core.DataStore
+import androidx.datastore.core.handlers.ReplaceFileCorruptionHandler
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
@@ -138,7 +139,10 @@ interface PreferencesRepository {
     suspend fun setScientificMode(enabled: Boolean) {}
 }
 
-private val Context.calqDataStore: DataStore<Preferences> by preferencesDataStore(name = "calq_preferences")
+private val Context.calqDataStore: DataStore<Preferences> by preferencesDataStore(
+    name = "calq_preferences",
+    corruptionHandler = ReplaceFileCorruptionHandler { emptyPreferences() }
+)
 
 class DataStorePreferencesRepository(
     private val dataStore: DataStore<Preferences>

@@ -8,6 +8,7 @@ import com.example.data.preferences.PreferencesRepository
 import com.example.data.preferences.UserPreferences
 import com.example.math.AngleUnit
 import com.example.math.NumberFormatStyle
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -30,10 +31,19 @@ class SettingsViewModel(
 
     init {
         viewModelScope.launch {
-            preferencesRepository.userPreferences.collect { loadedPrefs ->
-                _preferences.value = loadedPrefs
+            try {
+                preferencesRepository.userPreferences.collect { loadedPrefs ->
+                    _preferences.value = loadedPrefs
+                    _startupState.value = StartupPreferencesSnapshot(
+                        preferences = loadedPrefs,
+                        isLoaded = true
+                    )
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
                 _startupState.value = StartupPreferencesSnapshot(
-                    preferences = loadedPrefs,
+                    preferences = _preferences.value,
                     isLoaded = true
                 )
             }

@@ -2,4 +2,10 @@
 <resources>
 
     <style name="Theme.Calq" parent="android:Theme.DeviceDefault.NoActionBar" />
+
+    <style name="Theme.Calq.Starting" parent="Theme.SplashScreen">
+        <item name="windowSplashScreenBackground">@color/ic_launcher_background</item>
+        <item name="windowSplashScreenAnimatedIcon">@drawable/calq_splash_icon</item>
+        <item name="postSplashScreenTheme">@style/Theme.Calq</item>
+    </style>
 </resources>
