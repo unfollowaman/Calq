@@ -16,9 +16,7 @@ class CalculationRepository(
             result = result,
             timestamp = System.currentTimeMillis()
         )
-        val id = calculationDao.insertCalculation(entity)
-        calculationDao.trimOldCalculations(retentionLimit)
-        return id
+        return calculationDao.insertAndTrimCalculation(entity, retentionLimit)
     }
 
     suspend fun deleteCalculation(id: Long) {
@@ -26,17 +24,12 @@ class CalculationRepository(
     }
 
     suspend fun restoreCalculation(entity: CalculationEntity): Long {
-        val id = calculationDao.insertCalculation(entity)
-        calculationDao.trimOldCalculations(retentionLimit)
-        return id
+        return calculationDao.insertAndTrimCalculation(entity, retentionLimit)
     }
 
     suspend fun restoreCalculations(entities: List<CalculationEntity>) {
         if (entities.isEmpty()) return
-        entities.forEach { entity ->
-            calculationDao.insertCalculation(entity)
-        }
-        calculationDao.trimOldCalculations(retentionLimit)
+        calculationDao.restoreCalculationsAndTrim(entities, retentionLimit)
     }
 
     suspend fun clearHistory() {

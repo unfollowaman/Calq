@@ -4,13 +4,10 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
@@ -71,7 +68,6 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.focus.FocusRequester
@@ -93,7 +89,10 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.repeatOnLifecycle
 import com.example.audio.HapticType
 import com.example.audio.LocalTactileFeedback
 import com.example.math.ConversionCategory
@@ -103,6 +102,7 @@ import com.example.math.NumberFormatStyle
 import com.example.math.NumberFormatter
 import com.example.math.UnitConverterEngine
 import com.example.ui.components.CalqSectionTopBar
+import com.example.ui.components.LocalIsDrawerOpen
 import com.example.ui.components.UnitConverterKeypad
 import com.example.ui.components.elasticOverscroll
 import com.example.ui.components.deleteConverterCharBefore
@@ -727,19 +727,41 @@ private fun ConverterNoImeInputBox(
         }
     }
 
-    val caretAlpha = if (reducedMotion || !isFocused) {
-        if (isFocused) 1f else 0f
-    } else {
-        val transition = rememberInfiniteTransition(label = "converterCaretBlink")
-        transition.animateFloat(
-            initialValue = 1f,
-            targetValue = 0f,
-            animationSpec = infiniteRepeatable(
-                animation = tween(durationMillis = 530, easing = LinearEasing),
-                repeatMode = RepeatMode.Reverse
-            ),
-            label = "converterCaretAlpha"
-        ).value
+    val lifecycleOwner = LocalLifecycleOwner.current
+    val isDrawerOpen = LocalIsDrawerOpen.current
+    val caretAlphaAnim = remember { Animatable(if (isFocused) 1f else 0f) }
+    var caretActivityNonce by remember { mutableLongStateOf(0L) }
+    LaunchedEffect(
+        isFocused,
+        reducedMotion,
+        isDrawerOpen,
+        value,
+        clampedCursor,
+        sourceUnitName,
+        caretActivityNonce
+    ) {
+        if (!isFocused) {
+            caretAlphaAnim.snapTo(0f)
+            return@LaunchedEffect
+        }
+        if (reducedMotion || isDrawerOpen) {
+            caretAlphaAnim.snapTo(1f)
+            return@LaunchedEffect
+        }
+        lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            caretAlphaAnim.snapTo(1f)
+            repeat(CalqMotion.caretBlinkCycleCount) {
+                caretAlphaAnim.animateTo(
+                    targetValue = 0f,
+                    animationSpec = tween(durationMillis = CalqMotion.caretBlinkPeriodMs, easing = LinearEasing)
+                )
+                caretAlphaAnim.animateTo(
+                    targetValue = 1f,
+                    animationSpec = tween(durationMillis = CalqMotion.caretBlinkPeriodMs, easing = LinearEasing)
+                )
+            }
+            caretAlphaAnim.snapTo(1f)
+        }
     }
 
     val textStyle = MaterialTheme.typography.headlineLarge.copy(
@@ -762,6 +784,7 @@ private fun ConverterNoImeInputBox(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null
             ) {
+                caretActivityNonce += 1L
                 try {
                     focusRequester.requestFocus()
                 } catch (_: Exception) {
@@ -792,7 +815,7 @@ private fun ConverterNoImeInputBox(
                         modifier = Modifier
                             .width(2.dp)
                             .height(if (compact) 24.dp else 28.dp)
-                            .alpha(caretAlpha)
+                            .graphicsLayer { alpha = caretAlphaAnim.value }
                             .background(colors.primary)
                     )
                     Spacer(modifier = Modifier.width(4.dp))
@@ -818,6 +841,7 @@ private fun ConverterNoImeInputBox(
                         .pointerInput(value) {
                             detectTapGestures(
                                 onTap = { tapOffset ->
+                                    caretActivityNonce += 1L
                                     val layout = textLayoutResult
                                     if (layout != null) {
                                         val nextOffset = layout.getOffsetForPosition(tapOffset)
@@ -833,14 +857,15 @@ private fun ConverterNoImeInputBox(
                         }
                         .drawWithContent {
                             drawContent()
-                            if (isFocused && caretAlpha > 0.01f) {
+                            val currentCaretAlpha = caretAlphaAnim.value
+                            if (isFocused && currentCaretAlpha > 0.01f) {
                                 val layout = textLayoutResult
                                 val caretRect = layout?.getCursorRect(clampedCursor.coerceIn(0, value.length))
                                 if (caretRect != null) {
                                     val strokeWidthPx = 2.dp.toPx()
                                     val x = caretRect.left.coerceIn(strokeWidthPx / 2f, size.width - strokeWidthPx / 2f)
                                     drawLine(
-                                        color = caretColor.copy(alpha = caretAlpha),
+                                        color = caretColor.copy(alpha = currentCaretAlpha),
                                         start = Offset(x, caretRect.top),
                                         end = Offset(x, caretRect.bottom),
                                         strokeWidth = strokeWidthPx
@@ -859,6 +884,7 @@ private fun ConverterNoImeInputBox(
                             interactionSource = remember { MutableInteractionSource() },
                             indication = null
                         ) {
+                            caretActivityNonce += 1L
                             onCursorChange(value.length)
                             try {
                                 focusRequester.requestFocus()

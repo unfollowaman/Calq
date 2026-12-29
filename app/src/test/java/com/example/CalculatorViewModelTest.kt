@@ -39,6 +39,9 @@ class FakeCalculationDao : CalculationDao {
         return id
     }
 
+    override suspend fun insertCalculations(calculations: List<CalculationEntity>): List<Long> =
+        calculations.map { insertCalculation(it) }
+
     override suspend fun trimOldCalculations(limit: Int) {
         if (items.size > limit) {
             val trimmed = items.take(limit).toMutableList()

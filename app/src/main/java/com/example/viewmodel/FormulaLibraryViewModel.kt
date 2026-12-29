@@ -1,6 +1,5 @@
 package com.example.viewmodel
 
-import android.os.Bundle
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
@@ -19,7 +18,9 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.flow.updateAndGet
 import kotlinx.coroutines.launch
+import java.util.concurrent.atomic.AtomicInteger
 
 data class FormulaLibraryUiState(
     val searchQuery: String = "",
@@ -43,6 +44,16 @@ class FormulaLibraryViewModel(
     private val bookmarkRepository: FormulaBookmarkRepository? = null,
     private val savedStateHandle: SavedStateHandle? = null
 ) : ViewModel() {
+
+    private val persistLock = Any()
+    private var lastPersistedDetailSnapshot: String? = savedStateHandle?.get<String>(KEY_DETAIL_SNAPSHOT)
+    private var lastPersistedSearchQuery: String? = savedStateHandle?.get<String>(KEY_SEARCH_QUERY)
+    private var lastPersistedCategoryId: String? = savedStateHandle?.get<String>(KEY_SELECTED_CATEGORY)
+    private var lastPersistedBookmarkedOnly: Boolean? = savedStateHandle?.get<Boolean>(KEY_BOOKMARKED_ONLY)
+
+    private val _searchExecutionCount = AtomicInteger(0)
+    internal val searchExecutionCount: Int
+        get() = _searchExecutionCount.get()
 
     private val _uiState = MutableStateFlow(restoreInitialState())
     val uiState: StateFlow<FormulaLibraryUiState> = _uiState.asStateFlow()
@@ -69,7 +80,13 @@ class FormulaLibraryViewModel(
             viewModelScope.launch {
                 repo.bookmarkedFormulaIds.collect { ids ->
                     _uiState.update { state ->
-                        applySearch(state.copy(bookmarkedIds = ids))
+                        if (state.bookmarkedIds == ids) return@update state
+                        val updated = state.copy(bookmarkedIds = ids)
+                        if (state.showBookmarkedOnly) {
+                            applySearch(updated)
+                        } else {
+                            updated
+                        }
                     }
                 }
             }
@@ -77,6 +94,7 @@ class FormulaLibraryViewModel(
     }
 
     private fun applySearch(state: FormulaLibraryUiState): FormulaLibraryUiState {
+        _searchExecutionCount.incrementAndGet()
         val result = FormulaSearchEngine.search(
             query = state.searchQuery,
             category = state.selectedCategory,
@@ -98,12 +116,21 @@ class FormulaLibraryViewModel(
     }
 
     fun onSearchQueryChanged(query: String) {
-        val changed = _uiState.value.searchQuery != query
-        _uiState.update { state ->
-            applySearch(state.copy(searchQuery = query))
+        val committed = synchronized(persistLock) {
+            var changed = false
+            val next = _uiState.updateAndGet { state ->
+                if (state.searchQuery == query) return@updateAndGet state
+                changed = true
+                applySearch(state.copy(searchQuery = query))
+            }
+            if (changed) {
+                persistFilterStateLocked(next)
+            }
+            if (changed) next else null
         }
-        if (changed) saveListScrollPosition(0, 0)
-        persistFilterState(_uiState.value)
+        if (committed != null) {
+            saveListScrollPosition(0, 0)
+        }
     }
 
     fun applySearchSuggestion(suggestionText: String) {
@@ -115,25 +142,36 @@ class FormulaLibraryViewModel(
     }
 
     fun selectCategory(category: FormulaCategory?) {
-        val changed = _uiState.value.selectedCategory != category
-        _uiState.update { state ->
-            applySearch(state.copy(selectedCategory = category))
+        val committed = synchronized(persistLock) {
+            var changed = false
+            val next = _uiState.updateAndGet { state ->
+                if (state.selectedCategory == category) return@updateAndGet state
+                changed = true
+                applySearch(state.copy(selectedCategory = category))
+            }
+            if (changed) {
+                persistFilterStateLocked(next)
+            }
+            if (changed) next else null
         }
-        if (changed) saveListScrollPosition(0, 0)
-        persistFilterState(_uiState.value)
+        if (committed != null) {
+            saveListScrollPosition(0, 0)
+        }
     }
 
     fun toggleBookmarkedOnly() {
-        _uiState.update { state ->
-            applySearch(state.copy(showBookmarkedOnly = !state.showBookmarkedOnly))
+        synchronized(persistLock) {
+            val next = _uiState.updateAndGet { state ->
+                applySearch(state.copy(showBookmarkedOnly = !state.showBookmarkedOnly))
+            }
+            persistFilterStateLocked(next)
         }
         saveListScrollPosition(0, 0)
-        persistFilterState(_uiState.value)
     }
 
     fun openFormulaDetail(formula: FormulaEntry) {
         val defaultExId = WorkedExampleCatalog.forFormula(formula.id).firstOrNull()?.id
-        _uiState.update {
+        updateDetailAndPersist {
             it.copy(
                 selectedFormula = formula,
                 calculatorState = FormulaCalculatorState.forFormula(formula.id),
@@ -142,13 +180,12 @@ class FormulaLibraryViewModel(
                 lastLoadedExampleId = null
             )
         }
-        persistDetailState(_uiState.value)
     }
 
     fun openFormulaById(formulaId: String): Boolean {
         val entry = FormulaCatalog.findById(formulaId) ?: return false
         val defaultExId = WorkedExampleCatalog.forFormula(entry.id).firstOrNull()?.id
-        _uiState.update {
+        updateDetailAndPersist {
             it.copy(
                 selectedFormula = entry,
                 calculatorState = FormulaCalculatorState.forFormula(entry.id),
@@ -157,12 +194,11 @@ class FormulaLibraryViewModel(
                 lastLoadedExampleId = null
             )
         }
-        persistDetailState(_uiState.value)
         return true
     }
 
     fun closeFormulaDetail() {
-        _uiState.update {
+        updateDetailAndPersist {
             it.copy(
                 selectedFormula = null,
                 calculatorState = FormulaCalculatorState(),
@@ -171,7 +207,6 @@ class FormulaLibraryViewModel(
                 lastLoadedExampleId = null
             )
         }
-        persistDetailState(_uiState.value)
     }
 
     fun toggleBookmark(formulaId: String) {
@@ -186,26 +221,39 @@ class FormulaLibraryViewModel(
                 } else {
                     state.bookmarkedIds + formulaId
                 }
-                applySearch(state.copy(bookmarkedIds = updated))
+                if (updated == state.bookmarkedIds) return@update state
+                val nextState = state.copy(bookmarkedIds = updated)
+                if (state.showBookmarkedOnly) {
+                    applySearch(nextState)
+                } else {
+                    nextState
+                }
             }
+        }
+    }
+
+    private fun updateDetailAndPersist(transform: (FormulaLibraryUiState) -> FormulaLibraryUiState): FormulaLibraryUiState {
+        return synchronized(persistLock) {
+            val next = _uiState.updateAndGet(transform)
+            persistDetailStateLocked(next)
+            next
         }
     }
 
     // ---- Interactive Formula Calculator Actions ----
 
     fun selectCalculatorMode(modeId: String) {
-        _uiState.update { state ->
+        updateDetailAndPersist { state ->
             state.copy(
                 calculatorState = FormulaCalculatorState.switchMode(state.calculatorState, modeId)
             )
         }
-        persistDetailState(_uiState.value)
     }
 
     fun selectAngleUnit(angleUnit: AngleUnit) {
-        _uiState.update { state ->
+        updateDetailAndPersist { state ->
             val current = state.calculatorState
-            if (current.angleUnit == angleUnit) return@update state
+            if (current.angleUnit == angleUnit) return@updateDetailAndPersist state
             val updated = current.copy(angleUnit = angleUnit)
             val next = if (current.result is FormulaCalculationResult.Success) {
                 updated.copy(result = FormulaCalculatorState.evaluate(updated))
@@ -214,12 +262,14 @@ class FormulaLibraryViewModel(
             }
             state.copy(calculatorState = next)
         }
-        persistDetailState(_uiState.value)
     }
 
     fun onScalarInputChanged(variableId: String, value: String) {
-        _uiState.update { state ->
+        updateDetailAndPersist { state ->
             val current = state.calculatorState
+            if (current.scalarInputs[variableId] == value && current.result == null) {
+                return@updateDetailAndPersist state
+            }
             state.copy(
                 calculatorState = current.copy(
                     scalarInputs = current.scalarInputs + (variableId to value),
@@ -227,11 +277,10 @@ class FormulaLibraryViewModel(
                 )
             )
         }
-        persistDetailState(_uiState.value)
     }
 
     fun onInputUnitChanged(variableId: String, unitId: String) {
-        _uiState.update { state ->
+        updateDetailAndPersist { state ->
             val current = state.calculatorState
             val updated = current.copy(inputUnits = current.inputUnits + (variableId to unitId))
             val next = if (current.result is FormulaCalculationResult.Success) {
@@ -241,11 +290,10 @@ class FormulaLibraryViewModel(
             }
             state.copy(calculatorState = next)
         }
-        persistDetailState(_uiState.value)
     }
 
     fun onOutputUnitChanged(variableId: String, unitId: String) {
-        _uiState.update { state ->
+        updateDetailAndPersist { state ->
             val current = state.calculatorState
             val updated = current.copy(outputUnits = current.outputUnits + (variableId to unitId))
             val next = if (current.result is FormulaCalculationResult.Success) {
@@ -255,14 +303,14 @@ class FormulaLibraryViewModel(
             }
             state.copy(calculatorState = next)
         }
-        persistDetailState(_uiState.value)
     }
 
     fun onListRowChanged(variableId: String, index: Int, value: String) {
-        _uiState.update { state ->
+        updateDetailAndPersist { state ->
             val current = state.calculatorState
             val rows = current.listInputs[variableId].orEmpty().toMutableList()
-            if (index !in rows.indices) return@update state
+            if (index !in rows.indices) return@updateDetailAndPersist state
+            if (rows[index] == value && current.result == null) return@updateDetailAndPersist state
             rows[index] = value
             state.copy(
                 calculatorState = current.copy(
@@ -271,11 +319,10 @@ class FormulaLibraryViewModel(
                 )
             )
         }
-        persistDetailState(_uiState.value)
     }
 
     fun addListRow(variableId: String) {
-        _uiState.update { state ->
+        updateDetailAndPersist { state ->
             val current = state.calculatorState
             val rows = current.listInputs[variableId].orEmpty() + ""
             state.copy(
@@ -285,14 +332,13 @@ class FormulaLibraryViewModel(
                 )
             )
         }
-        persistDetailState(_uiState.value)
     }
 
     fun removeListRow(variableId: String, index: Int) {
-        _uiState.update { state ->
+        updateDetailAndPersist { state ->
             val current = state.calculatorState
             val rows = current.listInputs[variableId].orEmpty().toMutableList()
-            if (rows.size <= 1 || index !in rows.indices) return@update state
+            if (rows.size <= 1 || index !in rows.indices) return@updateDetailAndPersist state
             rows.removeAt(index)
             state.copy(
                 calculatorState = current.copy(
@@ -301,7 +347,6 @@ class FormulaLibraryViewModel(
                 )
             )
         }
-        persistDetailState(_uiState.value)
     }
 
     /**
@@ -318,7 +363,7 @@ class FormulaLibraryViewModel(
                 return "Invalid number: \"$token\"."
             }
         }
-        _uiState.update { state ->
+        updateDetailAndPersist { state ->
             val current = state.calculatorState
             state.copy(
                 calculatorState = current.copy(
@@ -327,16 +372,19 @@ class FormulaLibraryViewModel(
                 )
             )
         }
-        persistDetailState(_uiState.value)
         return null
     }
 
     fun onPairedRowChanged(variableId: String, index: Int, xText: String, yText: String) {
-        _uiState.update { state ->
+        updateDetailAndPersist { state ->
             val current = state.calculatorState
             val rows = current.pairedInputs[variableId].orEmpty().toMutableList()
-            if (index !in rows.indices) return@update state
-            rows[index] = rows[index].copy(xText = xText, yText = yText)
+            if (index !in rows.indices) return@updateDetailAndPersist state
+            val existing = rows[index]
+            if (existing.xText == xText && existing.yText == yText && current.result == null) {
+                return@updateDetailAndPersist state
+            }
+            rows[index] = existing.copy(xText = xText, yText = yText)
             state.copy(
                 calculatorState = current.copy(
                     pairedInputs = current.pairedInputs + (variableId to rows),
@@ -344,11 +392,10 @@ class FormulaLibraryViewModel(
                 )
             )
         }
-        persistDetailState(_uiState.value)
     }
 
     fun addPairedRow(variableId: String) {
-        _uiState.update { state ->
+        updateDetailAndPersist { state ->
             val current = state.calculatorState
             val newId = current.nextRowId
             val rows = current.pairedInputs[variableId].orEmpty() + PairedInputRow(id = newId)
@@ -360,14 +407,13 @@ class FormulaLibraryViewModel(
                 )
             )
         }
-        persistDetailState(_uiState.value)
     }
 
     fun removePairedRow(variableId: String, index: Int) {
-        _uiState.update { state ->
+        updateDetailAndPersist { state ->
             val current = state.calculatorState
             val rows = current.pairedInputs[variableId].orEmpty().toMutableList()
-            if (rows.size <= 1 || index !in rows.indices) return@update state
+            if (rows.size <= 1 || index !in rows.indices) return@updateDetailAndPersist state
             rows.removeAt(index)
             state.copy(
                 calculatorState = current.copy(
@@ -376,7 +422,6 @@ class FormulaLibraryViewModel(
                 )
             )
         }
-        persistDetailState(_uiState.value)
     }
 
     /**
@@ -399,7 +444,7 @@ class FormulaLibraryViewModel(
             }
             parsed.add(parts[0] to parts[1])
         }
-        _uiState.update { state ->
+        updateDetailAndPersist { state ->
             val current = state.calculatorState
             var nextId = current.nextRowId
             val rows = parsed.map { (x, y) -> PairedInputRow(id = nextId++, xText = x, yText = y) }
@@ -411,46 +456,41 @@ class FormulaLibraryViewModel(
                 )
             )
         }
-        persistDetailState(_uiState.value)
         return null
     }
 
     fun calculateFormula() {
-        _uiState.update { state ->
+        updateDetailAndPersist { state ->
             val result = FormulaCalculatorState.evaluate(state.calculatorState)
             state.copy(calculatorState = state.calculatorState.copy(result = result))
         }
-        persistDetailState(_uiState.value, hasResult = _uiState.value.calculatorState.result != null)
     }
 
     fun clearCalculatorInputs() {
-        _uiState.update { state ->
+        updateDetailAndPersist { state ->
             val activeId = state.selectedFormula?.id ?: state.calculatorState.formulaId
             state.copy(
                 calculatorState = FormulaCalculatorState.forFormula(activeId),
                 lastLoadedExampleId = null
             )
         }
-        persistDetailState(_uiState.value)
     }
 
     // ---- Phase 3: Worked Examples Actions ----
 
     /** Expands or collapses the Worked Examples section without modifying calculator inputs. */
     fun toggleExamplesExpanded() {
-        _uiState.update { it.copy(isExamplesExpanded = !it.isExamplesExpanded) }
-        persistDetailState(_uiState.value)
+        updateDetailAndPersist { it.copy(isExamplesExpanded = !it.isExamplesExpanded) }
     }
 
     /** Selects which worked example is previewed without modifying calculator inputs. */
     fun selectWorkedExample(exampleId: String) {
-        _uiState.update { state ->
-            val activeFormulaId = state.selectedFormula?.id ?: return@update state
+        updateDetailAndPersist { state ->
+            val activeFormulaId = state.selectedFormula?.id ?: return@updateDetailAndPersist state
             val valid = WorkedExampleCatalog.forFormula(activeFormulaId).any { it.id == exampleId }
-            if (!valid) return@update state
+            if (!valid) return@updateDetailAndPersist state
             state.copy(selectedExampleId = exampleId, isExamplesExpanded = true)
         }
-        persistDetailState(_uiState.value)
     }
 
     /**
@@ -462,9 +502,9 @@ class FormulaLibraryViewModel(
         evaluateImmediately: Boolean = true
     ) {
         if (example.isConceptualOnly || example.modeId == null) return
-        _uiState.update { state ->
+        updateDetailAndPersist { state ->
             val activeFormulaId = state.selectedFormula?.id
-            if (activeFormulaId != null && activeFormulaId != example.formulaId) return@update state
+            if (activeFormulaId != null && activeFormulaId != example.formulaId) return@updateDetailAndPersist state
             state.copy(
                 calculatorState = WorkedExampleCatalog.applyToCalculator(
                     example = example,
@@ -474,202 +514,328 @@ class FormulaLibraryViewModel(
                 lastLoadedExampleId = example.id
             )
         }
-        persistDetailState(_uiState.value, hasResult = _uiState.value.calculatorState.result != null)
     }
 
     private fun restoreInitialState(): FormulaLibraryUiState {
-        val handle = savedStateHandle ?: return FormulaLibraryUiState()
+        val handle = savedStateHandle ?: return applySearch(FormulaLibraryUiState())
         val query = handle.get<String>(KEY_SEARCH_QUERY) ?: ""
         val categoryId = handle.get<String>(KEY_SELECTED_CATEGORY)
         val category = categoryId?.let { FormulaCategory.fromId(it) }
         val bookmarkedOnly = handle.get<Boolean>(KEY_BOOKMARKED_ONLY) == true
 
-        val selectedId = handle.get<String>(KEY_SELECTED_FORMULA_ID)
-        val selectedFormula = selectedId?.let { FormulaCatalog.findById(it) }
-
-        var calcState = FormulaCalculatorState()
-        var isExamplesExpanded = false
-        var selectedExampleId: String? = null
-        var lastLoadedExampleId: String? = null
-
-        if (selectedFormula != null) {
-            var restoredCalc = FormulaCalculatorState.forFormula(selectedFormula.id)
-            val savedModeId = handle.get<String>(KEY_CALC_MODE_ID)
-            if (savedModeId != null && savedModeId != restoredCalc.activeModeId) {
-                restoredCalc = FormulaCalculatorState.switchMode(restoredCalc, savedModeId)
-            }
-            val savedAngleName = handle.get<String>(KEY_CALC_ANGLE_UNIT)
-            val restoredAngle = AngleUnit.entries.firstOrNull { it.name == savedAngleName } ?: restoredCalc.angleUnit
-            val scalarBundle = handle.get<Bundle>(KEY_CALC_SCALARS)
-            val restoredScalars = if (scalarBundle != null) {
-                restoredCalc.scalarInputs.toMutableMap().apply {
-                    for (k in scalarBundle.keySet()) {
-                        scalarBundle.getString(k)?.let { put(k, it) }
-                    }
-                }
-            } else {
-                restoredCalc.scalarInputs
-            }
-            val listBundle = handle.get<Bundle>(KEY_CALC_LISTS)
-            val restoredLists = if (listBundle != null) {
-                restoredCalc.listInputs.toMutableMap().apply {
-                    for (k in listBundle.keySet()) {
-                        listBundle.getStringArrayList(k)?.let { put(k, it.toList()) }
-                    }
-                }
-            } else {
-                restoredCalc.listInputs
-            }
-            val pairedBundle = handle.get<Bundle>(KEY_CALC_PAIRED)
-            var nextRowId = restoredCalc.nextRowId
-            val restoredPaired = if (pairedBundle != null) {
-                restoredCalc.pairedInputs.toMutableMap().apply {
-                    for (varId in restoredCalc.pairedInputs.keys) {
-                        val xs = pairedBundle.getStringArrayList("${varId}_x") ?: continue
-                        val ys = pairedBundle.getStringArrayList("${varId}_y") ?: continue
-                        val count = maxOf(xs.size, ys.size)
-                        val rows = List(count) { idx ->
-                            PairedInputRow(
-                                id = nextRowId++,
-                                xText = xs.getOrNull(idx).orEmpty(),
-                                yText = ys.getOrNull(idx).orEmpty()
-                            )
-                        }
-                        put(varId, rows)
-                    }
-                }
-            } else {
-                restoredCalc.pairedInputs
-            }
-            val inUnitsBundle = handle.get<Bundle>(KEY_CALC_IN_UNITS)
-            val restoredInUnits = if (inUnitsBundle != null) {
-                restoredCalc.inputUnits.toMutableMap().apply {
-                    for (k in inUnitsBundle.keySet()) {
-                        inUnitsBundle.getString(k)?.let { put(k, it) }
-                    }
-                }
-            } else {
-                restoredCalc.inputUnits
-            }
-            val outUnitsBundle = handle.get<Bundle>(KEY_CALC_OUT_UNITS)
-            val restoredOutUnits = if (outUnitsBundle != null) {
-                restoredCalc.outputUnits.toMutableMap().apply {
-                    for (k in outUnitsBundle.keySet()) {
-                        outUnitsBundle.getString(k)?.let { put(k, it) }
-                    }
-                }
-            } else {
-                restoredCalc.outputUnits
-            }
-
-            restoredCalc = restoredCalc.copy(
-                angleUnit = restoredAngle,
-                scalarInputs = restoredScalars,
-                listInputs = restoredLists,
-                pairedInputs = restoredPaired,
-                inputUnits = restoredInUnits,
-                outputUnits = restoredOutUnits,
-                nextRowId = nextRowId
-            )
-            if (handle.get<Boolean>(KEY_CALC_HAS_RESULT) == true) {
-                restoredCalc = restoredCalc.copy(result = FormulaCalculatorState.evaluate(restoredCalc))
-            }
-
-            calcState = restoredCalc
-            isExamplesExpanded = handle.get<Boolean>(KEY_EXAMPLES_EXPANDED) == true
-            selectedExampleId = handle.get<String>(KEY_SELECTED_EXAMPLE_ID)
-                ?: WorkedExampleCatalog.forFormula(selectedFormula.id).firstOrNull()?.id
-            lastLoadedExampleId = handle.get<String>(KEY_LAST_LOADED_EXAMPLE_ID)
-        }
+        val detailSnapshot = handle.get<String>(KEY_DETAIL_SNAPSHOT)?.let { decodeDetailSnapshot(it) }
 
         return applySearch(
             FormulaLibraryUiState(
                 searchQuery = query,
                 selectedCategory = category,
                 showBookmarkedOnly = bookmarkedOnly,
-                selectedFormula = selectedFormula,
-                calculatorState = calcState,
-                isExamplesExpanded = isExamplesExpanded,
-                selectedExampleId = selectedExampleId,
-                lastLoadedExampleId = lastLoadedExampleId
+                selectedFormula = detailSnapshot?.selectedFormula,
+                calculatorState = detailSnapshot?.calculatorState ?: FormulaCalculatorState(),
+                isExamplesExpanded = detailSnapshot?.isExamplesExpanded ?: false,
+                selectedExampleId = detailSnapshot?.selectedExampleId,
+                lastLoadedExampleId = detailSnapshot?.lastLoadedExampleId
             )
         )
     }
 
-    private fun persistFilterState(state: FormulaLibraryUiState) {
+    private fun persistFilterStateLocked(state: FormulaLibraryUiState) {
         val handle = savedStateHandle ?: return
-        handle[KEY_SEARCH_QUERY] = state.searchQuery
-        handle[KEY_SELECTED_CATEGORY] = state.selectedCategory?.id
-        handle[KEY_BOOKMARKED_ONLY] = state.showBookmarkedOnly
+        if (lastPersistedSearchQuery != state.searchQuery) {
+            handle[KEY_SEARCH_QUERY] = state.searchQuery
+            lastPersistedSearchQuery = state.searchQuery
+        }
+        val categoryId = state.selectedCategory?.id
+        if (lastPersistedCategoryId != categoryId) {
+            handle[KEY_SELECTED_CATEGORY] = categoryId
+            lastPersistedCategoryId = categoryId
+        }
+        if (lastPersistedBookmarkedOnly != state.showBookmarkedOnly) {
+            handle[KEY_BOOKMARKED_ONLY] = state.showBookmarkedOnly
+            lastPersistedBookmarkedOnly = state.showBookmarkedOnly
+        }
     }
 
-    private fun persistDetailState(
-        state: FormulaLibraryUiState,
-        hasResult: Boolean = state.calculatorState.result != null
-    ) {
+    private fun persistDetailStateLocked(state: FormulaLibraryUiState) {
         val handle = savedStateHandle ?: return
         val selected = state.selectedFormula
         if (selected == null) {
-            handle[KEY_SELECTED_FORMULA_ID] = null
-            handle.remove<String>(KEY_CALC_MODE_ID)
-            handle.remove<String>(KEY_CALC_ANGLE_UNIT)
-            handle.remove<Bundle>(KEY_CALC_SCALARS)
-            handle.remove<Bundle>(KEY_CALC_LISTS)
-            handle.remove<Bundle>(KEY_CALC_PAIRED)
-            handle.remove<Bundle>(KEY_CALC_IN_UNITS)
-            handle.remove<Bundle>(KEY_CALC_OUT_UNITS)
-            handle.remove<Boolean>(KEY_CALC_HAS_RESULT)
-            handle.remove<Boolean>(KEY_EXAMPLES_EXPANDED)
-            handle.remove<String>(KEY_SELECTED_EXAMPLE_ID)
-            handle.remove<String>(KEY_LAST_LOADED_EXAMPLE_ID)
+            if (lastPersistedDetailSnapshot != null || handle.contains(KEY_DETAIL_SNAPSHOT)) {
+                handle.remove<String>(KEY_DETAIL_SNAPSHOT)
+                lastPersistedDetailSnapshot = null
+            }
             return
         }
 
+        val encoded = encodeDetailSnapshot(state)
+        if (encoded == lastPersistedDetailSnapshot) return
+        handle[KEY_DETAIL_SNAPSHOT] = encoded
+        lastPersistedDetailSnapshot = encoded
+    }
+
+    private data class RestoredDetailSnapshot(
+        val selectedFormula: FormulaEntry,
+        val calculatorState: FormulaCalculatorState,
+        val isExamplesExpanded: Boolean,
+        val selectedExampleId: String?,
+        val lastLoadedExampleId: String?
+    )
+
+    private fun encodeDetailSnapshot(state: FormulaLibraryUiState): String {
+        val selected = checkNotNull(state.selectedFormula)
         val calc = state.calculatorState
-        handle[KEY_SELECTED_FORMULA_ID] = selected.id
-        handle[KEY_CALC_MODE_ID] = calc.activeModeId
-        handle[KEY_CALC_ANGLE_UNIT] = calc.angleUnit.name
-        handle[KEY_CALC_SCALARS] = Bundle().apply {
-            calc.scalarInputs.forEach { (k, v) -> putString(k, v) }
+        return SnapshotWriter().apply {
+            writeString(selected.id)
+            writeString(calc.activeModeId)
+            writeString(calc.angleUnit.name)
+            writeStringMap(calc.scalarInputs)
+            writeListMap(calc.listInputs)
+            writePairedMap(calc.pairedInputs)
+            writeStringMap(calc.inputUnits)
+            writeStringMap(calc.outputUnits)
+            writeBoolean(calc.result != null)
+            writeBoolean(state.isExamplesExpanded)
+            writeString(state.selectedExampleId)
+            writeString(state.lastLoadedExampleId)
+        }.toString()
+    }
+
+    private fun decodeDetailSnapshot(raw: String): RestoredDetailSnapshot? = runCatching {
+        val reader = SnapshotReader(raw)
+        if (!reader.readMagic()) return null
+
+        val formulaId = reader.readString() ?: return null
+        val selectedFormula = FormulaCatalog.findById(formulaId) ?: return null
+        var restoredCalc = FormulaCalculatorState.forFormula(selectedFormula.id)
+
+        val savedModeId = reader.readString()
+        if (savedModeId != null && savedModeId != restoredCalc.activeModeId) {
+            restoredCalc = FormulaCalculatorState.switchMode(restoredCalc, savedModeId)
         }
-        handle[KEY_CALC_LISTS] = Bundle().apply {
-            calc.listInputs.forEach { (k, v) -> putStringArrayList(k, ArrayList(v)) }
+
+        val savedAngleName = reader.readString()
+        val restoredAngle = AngleUnit.entries.firstOrNull { it.name == savedAngleName } ?: restoredCalc.angleUnit
+
+        val scalarUpdates = reader.readStringMap()
+        val restoredScalars = if (scalarUpdates.isNotEmpty()) {
+            restoredCalc.scalarInputs.toMutableMap().apply { putAll(scalarUpdates) }
+        } else {
+            restoredCalc.scalarInputs
         }
-        handle[KEY_CALC_PAIRED] = Bundle().apply {
-            calc.pairedInputs.forEach { (k, rows) ->
-                putStringArrayList("${k}_x", ArrayList(rows.map { it.xText }))
-                putStringArrayList("${k}_y", ArrayList(rows.map { it.yText }))
+
+        val listUpdates = reader.readListMap()
+        val restoredLists = if (listUpdates.isNotEmpty()) {
+            restoredCalc.listInputs.toMutableMap().apply { putAll(listUpdates) }
+        } else {
+            restoredCalc.listInputs
+        }
+
+        val pairedUpdates = reader.readPairedMap()
+        var nextRowId = restoredCalc.nextRowId
+        val restoredPaired = if (pairedUpdates.isNotEmpty()) {
+            restoredCalc.pairedInputs.toMutableMap().apply {
+                for (varId in restoredCalc.pairedInputs.keys) {
+                    val savedPairs = pairedUpdates[varId] ?: continue
+                    val rows = List(savedPairs.size) { idx ->
+                        val (xText, yText) = savedPairs[idx]
+                        PairedInputRow(
+                            id = nextRowId++,
+                            xText = xText,
+                            yText = yText
+                        )
+                    }
+                    put(varId, rows)
+                }
+            }
+        } else {
+            restoredCalc.pairedInputs
+        }
+
+        val inUnitUpdates = reader.readStringMap()
+        val restoredInUnits = if (inUnitUpdates.isNotEmpty()) {
+            restoredCalc.inputUnits.toMutableMap().apply { putAll(inUnitUpdates) }
+        } else {
+            restoredCalc.inputUnits
+        }
+
+        val outUnitUpdates = reader.readStringMap()
+        val restoredOutUnits = if (outUnitUpdates.isNotEmpty()) {
+            restoredCalc.outputUnits.toMutableMap().apply { putAll(outUnitUpdates) }
+        } else {
+            restoredCalc.outputUnits
+        }
+
+        val hasResult = reader.readBoolean()
+        val isExamplesExpanded = reader.readBoolean()
+        val selectedExampleId = reader.readString()
+            ?: WorkedExampleCatalog.forFormula(selectedFormula.id).firstOrNull()?.id
+        val lastLoadedExampleId = reader.readString()
+
+        restoredCalc = restoredCalc.copy(
+            angleUnit = restoredAngle,
+            scalarInputs = restoredScalars,
+            listInputs = restoredLists,
+            pairedInputs = restoredPaired,
+            inputUnits = restoredInUnits,
+            outputUnits = restoredOutUnits,
+            nextRowId = nextRowId
+        )
+        if (hasResult) {
+            restoredCalc = restoredCalc.copy(result = FormulaCalculatorState.evaluate(restoredCalc))
+        }
+
+        RestoredDetailSnapshot(
+            selectedFormula = selectedFormula,
+            calculatorState = restoredCalc,
+            isExamplesExpanded = isExamplesExpanded,
+            selectedExampleId = selectedExampleId,
+            lastLoadedExampleId = lastLoadedExampleId
+        )
+    }.getOrNull()
+
+    private class SnapshotWriter {
+        private val sb = StringBuilder(256).apply { append(SNAPSHOT_MAGIC) }
+
+        fun writeString(value: String?) {
+            if (value == null) {
+                sb.append("-1:")
+            } else {
+                sb.append(value.length).append(':').append(value)
             }
         }
-        handle[KEY_CALC_IN_UNITS] = Bundle().apply {
-            calc.inputUnits.forEach { (k, v) -> putString(k, v) }
+
+        fun writeBoolean(value: Boolean) {
+            sb.append(if (value) '1' else '0')
         }
-        handle[KEY_CALC_OUT_UNITS] = Bundle().apply {
-            calc.outputUnits.forEach { (k, v) -> putString(k, v) }
+
+        fun writeInt(value: Int) {
+            sb.append(value).append(':')
         }
-        handle[KEY_CALC_HAS_RESULT] = hasResult
-        handle[KEY_EXAMPLES_EXPANDED] = state.isExamplesExpanded
-        handle[KEY_SELECTED_EXAMPLE_ID] = state.selectedExampleId
-        handle[KEY_LAST_LOADED_EXAMPLE_ID] = state.lastLoadedExampleId
+
+        fun writeStringMap(map: Map<String, String>) {
+            writeInt(map.size)
+            for ((k, v) in map) {
+                writeString(k)
+                writeString(v)
+            }
+        }
+
+        fun writeListMap(map: Map<String, List<String>>) {
+            writeInt(map.size)
+            for ((k, list) in map) {
+                writeString(k)
+                writeInt(list.size)
+                for (item in list) {
+                    writeString(item)
+                }
+            }
+        }
+
+        fun writePairedMap(map: Map<String, List<PairedInputRow>>) {
+            writeInt(map.size)
+            for ((k, rows) in map) {
+                writeString(k)
+                writeInt(rows.size)
+                for (row in rows) {
+                    writeString(row.xText)
+                    writeString(row.yText)
+                }
+            }
+        }
+
+        override fun toString(): String = sb.toString()
+    }
+
+    private class SnapshotReader(private val raw: String) {
+        private var pos = 0
+
+        fun readMagic(): Boolean {
+            if (!raw.startsWith(SNAPSHOT_MAGIC)) return false
+            pos = SNAPSHOT_MAGIC.length
+            return true
+        }
+
+        fun readInt(): Int {
+            val colon = raw.indexOf(':', startIndex = pos)
+            require(colon >= pos) { "Malformed snapshot int at $pos" }
+            val parsed = raw.substring(pos, colon).toInt()
+            pos = colon + 1
+            return parsed
+        }
+
+        fun readString(): String? {
+            val len = readInt()
+            if (len < 0) return null
+            require(pos + len <= raw.length) { "Snapshot string out of bounds" }
+            val str = raw.substring(pos, pos + len)
+            pos += len
+            return str
+        }
+
+        fun readBoolean(): Boolean {
+            require(pos < raw.length) { "Snapshot boolean out of bounds" }
+            val ch = raw[pos++]
+            return when (ch) {
+                '1' -> true
+                '0' -> false
+                else -> error("Invalid snapshot boolean: $ch")
+            }
+        }
+
+        fun readStringMap(): Map<String, String> {
+            val size = readInt()
+            if (size <= 0) return emptyMap()
+            val out = LinkedHashMap<String, String>(size)
+            repeat(size) {
+                val key = readString().orEmpty()
+                val value = readString().orEmpty()
+                out[key] = value
+            }
+            return out
+        }
+
+        fun readListMap(): Map<String, List<String>> {
+            val size = readInt()
+            if (size <= 0) return emptyMap()
+            val out = LinkedHashMap<String, List<String>>(size)
+            repeat(size) {
+                val key = readString().orEmpty()
+                val itemCount = readInt()
+                val items = ArrayList<String>(itemCount.coerceAtLeast(0))
+                repeat(itemCount) {
+                    items.add(readString().orEmpty())
+                }
+                out[key] = items
+            }
+            return out
+        }
+
+        fun readPairedMap(): Map<String, List<Pair<String, String>>> {
+            val size = readInt()
+            if (size <= 0) return emptyMap()
+            val out = LinkedHashMap<String, List<Pair<String, String>>>(size)
+            repeat(size) {
+                val key = readString().orEmpty()
+                val rowCount = readInt()
+                val rows = ArrayList<Pair<String, String>>(rowCount.coerceAtLeast(0))
+                repeat(rowCount) {
+                    val x = readString().orEmpty()
+                    val y = readString().orEmpty()
+                    rows.add(x to y)
+                }
+                out[key] = rows
+            }
+            return out
+        }
     }
 
     companion object {
-        private const val KEY_SEARCH_QUERY = "fl_search_query"
-        private const val KEY_SELECTED_CATEGORY = "fl_selected_category"
-        private const val KEY_BOOKMARKED_ONLY = "fl_bookmarked_only"
-        private const val KEY_SELECTED_FORMULA_ID = "fl_selected_formula_id"
-        private const val KEY_CALC_MODE_ID = "fl_calc_mode_id"
-        private const val KEY_CALC_ANGLE_UNIT = "fl_calc_angle_unit"
-        private const val KEY_CALC_SCALARS = "fl_calc_scalars"
-        private const val KEY_CALC_LISTS = "fl_calc_lists"
-        private const val KEY_CALC_PAIRED = "fl_calc_paired"
-        private const val KEY_CALC_IN_UNITS = "fl_calc_in_units"
-        private const val KEY_CALC_OUT_UNITS = "fl_calc_out_units"
-        private const val KEY_CALC_HAS_RESULT = "fl_calc_has_result"
-        private const val KEY_EXAMPLES_EXPANDED = "fl_examples_expanded"
-        private const val KEY_SELECTED_EXAMPLE_ID = "fl_selected_example_id"
-        private const val KEY_LAST_LOADED_EXAMPLE_ID = "fl_last_loaded_example_id"
-        private const val KEY_LIST_SCROLL_INDEX = "fl_list_scroll_index"
-        private const val KEY_LIST_SCROLL_OFFSET = "fl_list_scroll_offset"
+        private const val SNAPSHOT_MAGIC = "v1:"
+        internal const val KEY_SEARCH_QUERY = "fl_search_query"
+        internal const val KEY_SELECTED_CATEGORY = "fl_selected_category"
+        internal const val KEY_BOOKMARKED_ONLY = "fl_bookmarked_only"
+        internal const val KEY_DETAIL_SNAPSHOT = "fl_detail_snapshot"
+        internal const val KEY_LIST_SCROLL_INDEX = "fl_list_scroll_index"
+        internal const val KEY_LIST_SCROLL_OFFSET = "fl_list_scroll_offset"
     }
 }

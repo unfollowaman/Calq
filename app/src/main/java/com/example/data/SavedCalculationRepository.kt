@@ -34,8 +34,6 @@ class SavedCalculationRepository(private val dao: SavedCalculationDao) {
 
     suspend fun restoreSavedCalculations(entities: List<SavedCalculationEntity>) {
         if (entities.isEmpty()) return
-        entities.forEach { entity ->
-            dao.insertSavedCalculation(entity)
-        }
+        dao.restoreSavedCalculationsBatch(entities)
     }
 }

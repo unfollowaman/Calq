@@ -60,6 +60,9 @@ class FakeSavedCalculationDao : SavedCalculationDao {
         return id
     }
 
+    override suspend fun insertSavedCalculations(saved: List<SavedCalculationEntity>): List<Long> =
+        saved.map { insertSavedCalculation(it) }
+
     override suspend fun updateTitle(id: Long, title: String) {
         val idx = items.indexOfFirst { it.id == id }
         if (idx >= 0) {
