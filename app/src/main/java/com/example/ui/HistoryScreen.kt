@@ -177,7 +177,7 @@ fun HistoryScreen(
             title = "History",
             onOpenMenu = onOpenMenu,
             onNavigateBack = onNavigateBack,
-            strongDivider = false,
+            strongDivider = true,
             actions = {
                 if (historyEntries.isNotEmpty()) {
                     IconButton(
@@ -244,9 +244,7 @@ fun HistoryScreen(
                     .padding(horizontal = CalqSpacing.pageMargin, vertical = 10.dp)
                     .testTag("history_search_input")
             )
-            HorizontalDivider(thickness = CalqSpacing.divider, color = colors.gridBorder)
-        } else {
-            HorizontalDivider(thickness = CalqSpacing.divider, color = colors.gridBorder)
+            HorizontalDivider(thickness = CalqSpacing.divider, color = colors.outlineVariant)
         }
 
         if (historyEntries.isEmpty()) {

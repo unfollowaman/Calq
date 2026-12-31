@@ -1,7 +1,9 @@
 package com.example.ui.components
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
@@ -11,9 +13,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.res.colorResource
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.SemanticsPropertyReceiver
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -22,6 +24,8 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.example.R
+import com.example.ui.theme.CalqSpacing
+import com.example.ui.theme.LocalCalqColors
 
 /**
  * Standardized display sizes for the official 1:1 CALQ brand logo across application contexts.
@@ -38,12 +42,8 @@ object CalqLogoSizes {
 }
 
 /**
- * Official CALQ brand logo component backed directly by the uploaded adaptive-icon foreground
- * (`R.drawable.ic_launcher_foreground`) paired with `R.color.ic_launcher_background` (#000000).
- *
- * Strictly preserves the original 1:1 square aspect ratio, proportions, colors, and full composition
- * while framing the adaptive-icon safe zone cleanly inside a rounded icon container so the white
- * foreground remains crisp in both light and dark themes.
+ * Official CALQ brand logo component preserving the 1:1 square aspect ratio and coral accent
+ * while adapting its surface and glyph ink cleanly between Light and Dark themes.
  */
 @Composable
 fun CalqLogo(
@@ -53,6 +53,16 @@ fun CalqLogo(
     alignment: Alignment = Alignment.Center,
     semanticsConfig: (SemanticsPropertyReceiver.() -> Unit)? = null
 ) {
+    val colors = LocalCalqColors.current
+    val isDark = colors.isDark
+    val containerShape = RoundedCornerShape(percent = 22)
+    val containerBg = if (isDark) Color(0xFF1A1A18) else colors.surfaceContainerLowest
+    val foregroundResId = if (isDark) {
+        R.drawable.ic_launcher_foreground
+    } else {
+        R.drawable.calq_splash_foreground_light
+    }
+
     val semanticsModifier = when {
         semanticsConfig != null -> Modifier.semantics(properties = semanticsConfig)
         contentDescription == null -> Modifier.clearAndSetSemantics {}
@@ -64,12 +74,13 @@ fun CalqLogo(
         modifier = modifier
             .sizeIn(maxWidth = size, maxHeight = size)
             .aspectRatio(1f)
-            .clip(RoundedCornerShape(percent = 22))
-            .background(colorResource(id = R.color.ic_launcher_background))
+            .clip(containerShape)
+            .background(containerBg)
+            .border(BorderStroke(CalqSpacing.divider, colors.gridBorder), containerShape)
             .then(semanticsModifier)
     ) {
         Image(
-            painter = painterResource(id = R.drawable.ic_launcher_foreground),
+            painter = painterResource(id = foregroundResId),
             contentDescription = null,
             alignment = Alignment.Center,
             contentScale = ContentScale.Fit,

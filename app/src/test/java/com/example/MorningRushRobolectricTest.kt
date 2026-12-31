@@ -241,13 +241,26 @@ class MorningRushRobolectricTest {
         composeTestRule.onNodeWithTag("about_licenses_button").assertExists()
         composeTestRule.onNodeWithTag("about_acknowledgments_button").assertExists()
 
+        // Starts collapsed behind the optional Study Break card while displaying persisted HI badge
+        composeTestRule.onNodeWithTag("about_runner_toggle").performScrollTo().assertIsDisplayed()
+        composeTestRule.onNodeWithTag("about_runner_high_score_badge", useUnmergedTree = true)
+            .assertIsDisplayed()
+            .assertTextContains("HI 0088")
+        composeTestRule.onNodeWithTag("late_student_runner_section").assertDoesNotExist()
+
+        // Expanding reveals the complete Morning Rush runner section
+        composeTestRule.onNodeWithTag("about_runner_toggle").performScrollTo().performClick()
+        composeTestRule.waitForIdle()
+
         composeTestRule.onNodeWithTag("late_student_runner_section")
             .performScrollTo()
             .assertIsDisplayed()
         composeTestRule.onNodeWithTag("runner_high_score_text")
+            .performScrollTo()
             .assertIsDisplayed()
             .assertTextContains("HI 0088")
         composeTestRule.onNodeWithTag("runner_start_button")
+            .performScrollTo()
             .assertIsDisplayed()
             .assertTextContains("Sprint")
     }

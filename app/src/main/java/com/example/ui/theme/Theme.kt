@@ -29,11 +29,7 @@ internal fun buildCalqPalette(
     val accentColor = Color(accentPreset.accentHex)
 
     return if (darkTheme) {
-        val secondary = if (accentPreset == AccentColorPreset.CORAL_SLATE) {
-            StitchSecondaryDark
-        } else {
-            StitchSecondaryDark
-        }
+        val secondary = Color(accentPreset.darkSecondaryHex)
         CalqThemeColors(
             accent = darkPrimary,
             primary = darkPrimary,
@@ -41,9 +37,9 @@ internal fun buildCalqPalette(
             primaryContainer = Color(accentPreset.darkContainerHex),
             onPrimaryContainer = Color(accentPreset.onDarkContainerHex),
             secondary = secondary,
-            onSecondary = StitchOnSecondaryDark,
-            secondaryContainer = StitchSecondaryContainerDark,
-            onSecondaryContainer = StitchOnSecondaryContainerDark,
+            onSecondary = Color(accentPreset.onDarkSecondaryHex),
+            secondaryContainer = Color(accentPreset.darkSecondaryContainerHex),
+            onSecondaryContainer = Color(accentPreset.onDarkSecondaryContainerHex),
             tertiary = StitchTertiaryDark,
             onTertiary = StitchOnTertiaryDark,
             tertiaryContainer = StitchTertiaryContainerDark,
@@ -82,10 +78,10 @@ internal fun buildCalqPalette(
             onPrimary = Color.White,
             primaryContainer = Color(accentPreset.lightContainerHex),
             onPrimaryContainer = Color(accentPreset.onLightContainerHex),
-            secondary = StitchSecondaryLight,
+            secondary = Color(accentPreset.secondaryHex),
             onSecondary = StitchOnSecondaryLight,
-            secondaryContainer = StitchSecondaryContainerLight,
-            onSecondaryContainer = StitchOnSecondaryContainerLight,
+            secondaryContainer = Color(accentPreset.lightSecondaryContainerHex),
+            onSecondaryContainer = Color(accentPreset.onLightSecondaryContainerHex),
             tertiary = StitchTertiaryLight,
             onTertiary = StitchOnTertiaryLight,
             tertiaryContainer = StitchTertiaryContainerLight,
@@ -93,7 +89,7 @@ internal fun buildCalqPalette(
             error = StitchErrorLight,
             onError = StitchOnErrorLight,
             errorContainer = StitchErrorContainerLight,
-            onErrorContainer = StitchOnErrorContainerLight,
+            onErrorContainer = Color(0xFF93000A),
             background = StitchBackgroundLight,
             surface = StitchSurfaceLight,
             onSurface = StitchOnSurfaceLight,
@@ -112,9 +108,9 @@ internal fun buildCalqPalette(
             gridBorder = StitchGridBorderLight,
             keypadCellBg = StitchSurfaceContainerLowestLight,
             keypadCellPressedBg = StitchSurfaceContainerLowLight,
-            keypadOperatorBg = accentColor,
+            keypadOperatorBg = lightPrimary,
             keypadOperatorContent = Color.White,
-            keypadOperatorPressedBg = lightPrimary,
+            keypadOperatorPressedBg = Color(accentPreset.onLightContainerHex),
             isDark = false
         )
     }
@@ -262,7 +258,7 @@ fun calqScreenTextFieldColors(): TextFieldColors {
         cursorColor = colors.primary,
         errorCursorColor = colors.error,
         focusedBorderColor = colors.primary,
-        unfocusedBorderColor = colors.onSurface,
+        unfocusedBorderColor = colors.gridBorder,
         disabledBorderColor = colors.outlineVariant,
         errorBorderColor = colors.error,
         focusedLabelColor = colors.primary,

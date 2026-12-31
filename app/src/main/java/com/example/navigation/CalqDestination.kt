@@ -30,19 +30,26 @@ object CalqRoutes {
     fun conversionDetailRoute(category: ConversionCategory): String = "$CONVERSIONS/${category.name}"
 }
 
+enum class DrawerSection(val title: String) {
+    WORKSPACE("Calculate"),
+    LIBRARY("Library & Records"),
+    APP("Application")
+}
+
 enum class DrawerDestination(
     val route: String,
     val label: String,
-    val icon: ImageVector
+    val icon: ImageVector,
+    val section: DrawerSection
 ) {
-    CALCULATOR(CalqRoutes.CALCULATOR, "Calculator", Icons.Outlined.Calculate),
-    MODES(CalqRoutes.MODES, "Modes", Icons.Outlined.GridView),
-    HISTORY(CalqRoutes.HISTORY, "History", Icons.Outlined.History),
-    CONVERSIONS(CalqRoutes.CONVERSIONS, "Conversions", Icons.Outlined.SwapHoriz),
-    SAVED(CalqRoutes.SAVED, "Saved", Icons.Outlined.BookmarkBorder),
-    FORMULA_LIBRARY(CalqRoutes.FORMULA_LIBRARY, "Formula Library", Icons.AutoMirrored.Outlined.MenuBook),
-    SETTINGS(CalqRoutes.SETTINGS, "Settings", Icons.Outlined.Settings),
-    ABOUT(CalqRoutes.ABOUT, "About", Icons.Outlined.Info);
+    CALCULATOR(CalqRoutes.CALCULATOR, "Calculator", Icons.Outlined.Calculate, DrawerSection.WORKSPACE),
+    MODES(CalqRoutes.MODES, "Modes", Icons.Outlined.GridView, DrawerSection.WORKSPACE),
+    CONVERSIONS(CalqRoutes.CONVERSIONS, "Conversions", Icons.Outlined.SwapHoriz, DrawerSection.WORKSPACE),
+    HISTORY(CalqRoutes.HISTORY, "History", Icons.Outlined.History, DrawerSection.LIBRARY),
+    SAVED(CalqRoutes.SAVED, "Saved", Icons.Outlined.BookmarkBorder, DrawerSection.LIBRARY),
+    FORMULA_LIBRARY(CalqRoutes.FORMULA_LIBRARY, "Formula Library", Icons.AutoMirrored.Outlined.MenuBook, DrawerSection.LIBRARY),
+    SETTINGS(CalqRoutes.SETTINGS, "Settings", Icons.Outlined.Settings, DrawerSection.APP),
+    ABOUT(CalqRoutes.ABOUT, "About", Icons.Outlined.Info, DrawerSection.APP);
 
     companion object {
         fun fromRoute(route: String?): DrawerDestination {

@@ -69,7 +69,7 @@ fun ModesScreen(
             title = "Modes",
             onOpenMenu = onOpenMenu,
             onNavigateBack = onNavigateBack,
-            strongDivider = false
+            strongDivider = true
         )
 
         LazyColumn(
@@ -153,6 +153,7 @@ private fun ModeOptionCard(
         onClick = onClick,
         shape = CalqShapes.md,
         color = containerColor,
+        tonalElevation = if (isActive) 2.dp else 1.dp,
         border = BorderStroke(CalqSpacing.divider, borderColor),
         modifier = Modifier
             .fillMaxWidth()

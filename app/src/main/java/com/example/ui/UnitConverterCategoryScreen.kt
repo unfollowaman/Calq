@@ -105,7 +105,7 @@ fun UnitConverterCategoryScreen(
             title = "Unit Converter",
             onOpenMenu = onOpenMenu,
             onNavigateBack = onNavigateBack,
-            strongDivider = false
+            strongDivider = true
         )
 
         Column(

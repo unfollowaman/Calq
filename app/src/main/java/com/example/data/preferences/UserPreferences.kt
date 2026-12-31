@@ -31,7 +31,13 @@ enum class AccentColorPreset(
     val lightContainerHex: Long = 0xFFFFEDEC,
     val onLightContainerHex: Long = 0xFF680013,
     val darkContainerHex: Long = 0xFF5C101B,
-    val onDarkContainerHex: Long = 0xFFFFDAD9
+    val onDarkContainerHex: Long = 0xFFFFDAD9,
+    val darkSecondaryHex: Long = 0xFF7AA2FF,
+    val onDarkSecondaryHex: Long = 0xFF0A1E52,
+    val lightSecondaryContainerHex: Long = 0xFFE8EEFF,
+    val onLightSecondaryContainerHex: Long = 0xFF0F296B,
+    val darkSecondaryContainerHex: Long = 0xFF1B3370,
+    val onDarkSecondaryContainerHex: Long = 0xFFDCE5FF
 ) {
     CORAL_SLATE(
         displayName = "CALQ Red",
@@ -43,7 +49,13 @@ enum class AccentColorPreset(
         lightContainerHex = 0xFFFFEDEC,
         onLightContainerHex = 0xFF680013,
         darkContainerHex = 0xFF5C101B,
-        onDarkContainerHex = 0xFFFFDAD9
+        onDarkContainerHex = 0xFFFFDAD9,
+        darkSecondaryHex = 0xFF7AA2FF,
+        onDarkSecondaryHex = 0xFF0A1E52,
+        lightSecondaryContainerHex = 0xFFE8EEFF,
+        onLightSecondaryContainerHex = 0xFF0F296B,
+        darkSecondaryContainerHex = 0xFF1B3370,
+        onDarkSecondaryContainerHex = 0xFFDCE5FF
     ),
     COBALT_AMBER(
         displayName = "Cobalt Blue",
@@ -55,7 +67,13 @@ enum class AccentColorPreset(
         lightContainerHex = 0xFFE8EEFF,
         onLightContainerHex = 0xFF0F296B,
         darkContainerHex = 0xFF1B3370,
-        onDarkContainerHex = 0xFFDCE5FF
+        onDarkContainerHex = 0xFFDCE5FF,
+        darkSecondaryHex = 0xFF47BE9D,
+        onDarkSecondaryHex = 0xFF002920,
+        lightSecondaryContainerHex = 0xFFE0F5F0,
+        onLightSecondaryContainerHex = 0xFF00382B,
+        darkSecondaryContainerHex = 0xFF004D3C,
+        onDarkSecondaryContainerHex = 0xFFBAFFE6
     ),
     EMERALD_CHARCOAL(
         displayName = "Emerald Teal",
@@ -67,7 +85,13 @@ enum class AccentColorPreset(
         lightContainerHex = 0xFFE0F5F0,
         onLightContainerHex = 0xFF00382B,
         darkContainerHex = 0xFF004D3C,
-        onDarkContainerHex = 0xFFBAFFE6
+        onDarkContainerHex = 0xFFBAFFE6,
+        darkSecondaryHex = 0xFF7AA2FF,
+        onDarkSecondaryHex = 0xFF0A1E52,
+        lightSecondaryContainerHex = 0xFFE8EEFF,
+        onLightSecondaryContainerHex = 0xFF0F296B,
+        darkSecondaryContainerHex = 0xFF1B3370,
+        onDarkSecondaryContainerHex = 0xFFDCE5FF
     ),
     TERRACOTTA_SAGE(
         displayName = "Terracotta Rust",
@@ -79,19 +103,31 @@ enum class AccentColorPreset(
         lightContainerHex = 0xFFFFEBE3,
         onLightContainerHex = 0xFF521805,
         darkContainerHex = 0xFF6E270E,
-        onDarkContainerHex = 0xFFFFE0D4
+        onDarkContainerHex = 0xFFFFE0D4,
+        darkSecondaryHex = 0xFF47BE9D,
+        onDarkSecondaryHex = 0xFF002920,
+        lightSecondaryContainerHex = 0xFFE0F5F0,
+        onLightSecondaryContainerHex = 0xFF00382B,
+        darkSecondaryContainerHex = 0xFF004D3C,
+        onDarkSecondaryContainerHex = 0xFFBAFFE6
     ),
     VIOLET_STEEL(
         displayName = "Studio Indigo",
         primaryHex = 0xFF5847C2,
-        secondaryHex = 0xFF2B59C3,
+        secondaryHex = 0xFF007A63,
         accentHex = 0xFF6C5CE7,
         darkPrimaryHex = 0xFFA294FF,
         onDarkPrimaryHex = 0xFF1B0F5C,
         lightContainerHex = 0xFFECE9FF,
         onLightContainerHex = 0xFF211369,
         darkContainerHex = 0xFF342785,
-        onDarkContainerHex = 0xFFE5E0FF
+        onDarkContainerHex = 0xFFE5E0FF,
+        darkSecondaryHex = 0xFF47BE9D,
+        onDarkSecondaryHex = 0xFF002920,
+        lightSecondaryContainerHex = 0xFFE0F5F0,
+        onLightSecondaryContainerHex = 0xFF00382B,
+        darkSecondaryContainerHex = 0xFF004D3C,
+        onDarkSecondaryContainerHex = 0xFFBAFFE6
     )
 }
 

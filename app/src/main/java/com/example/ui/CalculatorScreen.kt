@@ -53,11 +53,20 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.Backspace
+import androidx.compose.material.icons.automirrored.outlined.ShowChart
 import androidx.compose.material.icons.outlined.BookmarkBorder
+import androidx.compose.material.icons.outlined.Calculate
 import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.ContentCopy
+import androidx.compose.material.icons.outlined.Functions
+import androidx.compose.material.icons.outlined.GridOn
+import androidx.compose.material.icons.outlined.GridView
 import androidx.compose.material.icons.outlined.History
+import androidx.compose.material.icons.outlined.KeyboardArrowDown
 import androidx.compose.material.icons.outlined.Share
+import androidx.compose.material.icons.outlined.SwapHoriz
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -85,6 +94,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
@@ -191,6 +201,9 @@ fun CalculatorScreen(
     onSaveCalculation: (expression: String, result: String, title: String) -> Unit,
     onShareCalculation: ((String) -> Unit)? = null,
     onOpenHistory: (() -> Unit)? = null,
+    onOpenGraphing: (() -> Unit)? = null,
+    onOpenMatrix: (() -> Unit)? = null,
+    onOpenConversions: (() -> Unit)? = null,
     onShowMessage: ((String) -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
@@ -274,6 +287,9 @@ fun CalculatorScreen(
                     soundManager.performHaptic(view, HapticType.TICK)
                     showQuickHistory = true
                 },
+                onOpenGraphing = onOpenGraphing,
+                onOpenMatrix = onOpenMatrix,
+                onOpenConversions = onOpenConversions,
                 availableHeight = maxHeight,
                 modifier = Modifier.fillMaxSize()
             )
@@ -308,7 +324,7 @@ fun CalculatorScreen(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(68.dp)
+                        .height(64.dp)
                         .padding(start = 6.dp, end = 6.dp),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
@@ -335,6 +351,21 @@ fun CalculatorScreen(
                             size = CalqLogoSizes.Header,
                             contentDescription = "CALQ",
                             modifier = Modifier.testTag("calculator_brand_logo")
+                        )
+
+                        TopBarModeSwitcher(
+                            currentMode = sessionState.mode,
+                            onSelectStandard = {
+                                soundManager.performHaptic(view, HapticType.TOGGLE)
+                                viewModel.setMode(CalculatorMode.STANDARD)
+                            },
+                            onSelectScientific = {
+                                soundManager.performHaptic(view, HapticType.TOGGLE)
+                                viewModel.setMode(CalculatorMode.SCIENTIFIC)
+                            },
+                            onOpenGraphing = onOpenGraphing,
+                            onOpenMatrix = onOpenMatrix,
+                            onOpenConversions = onOpenConversions
                         )
                     }
 
@@ -992,11 +1023,11 @@ private fun StitchCalculatorDisplay(
 
     val lineSpacing = if (isLandscape) 2.dp else if (compact) 4.dp else 8.dp
 
-    // Light mode emphasizes the primary result with the active CALQ accent;
+    // Light mode uses WCAG-AA high-contrast primary ink;
     // Dark mode preserves crisp high-contrast onSurface output.
     val primaryResultColor = when {
         isErrorState -> colors.error
-        !colors.isDark -> colors.accent
+        !colors.isDark -> colors.primary
         else -> colors.onSurface
     }
 
@@ -1885,7 +1916,7 @@ internal fun StandardKeypad(
     val numBorder = if (roundedStyle) BorderStroke(CalqSpacing.divider, colors.outlineVariant) else null
 
     val opBg = if (roundedStyle) colors.primaryContainer else colors.keypadOperatorBg
-    val opPressedBg = if (roundedStyle) colors.errorContainer else colors.keypadOperatorPressedBg
+    val opPressedBg = if (roundedStyle) lerp(colors.primaryContainer, colors.primary, 0.22f) else colors.keypadOperatorPressedBg
     val opContent = if (roundedStyle) colors.primary else colors.keypadOperatorContent
     val opBorder = if (roundedStyle) BorderStroke(CalqSpacing.divider, colors.primaryContainer) else null
 
@@ -2433,6 +2464,9 @@ private fun LandscapeCalculatorLayout(
     onShare: () -> Unit,
     onOpenSaveDialog: () -> Unit,
     onOpenRecentHistory: () -> Unit,
+    onOpenGraphing: (() -> Unit)?,
+    onOpenMatrix: (() -> Unit)?,
+    onOpenConversions: (() -> Unit)?,
     availableHeight: Dp,
     modifier: Modifier = Modifier
 ) {
@@ -2533,6 +2567,20 @@ private fun LandscapeCalculatorLayout(
                         modifier = Modifier.size(20.dp)
                     )
                 }
+                TopBarModeSwitcher(
+                    currentMode = sessionState.mode,
+                    onSelectStandard = {
+                        soundManager.performHaptic(view, HapticType.TOGGLE)
+                        viewModel.setMode(CalculatorMode.STANDARD)
+                    },
+                    onSelectScientific = {
+                        soundManager.performHaptic(view, HapticType.TOGGLE)
+                        viewModel.setMode(CalculatorMode.SCIENTIFIC)
+                    },
+                    onOpenGraphing = onOpenGraphing,
+                    onOpenMatrix = onOpenMatrix,
+                    onOpenConversions = onOpenConversions
+                )
             }
 
             VerticalDivider(thickness = CalqSpacing.divider, color = colors.gridBorder)
@@ -3059,3 +3107,177 @@ private fun LandscapeSciCell(
         onClick = onClick
     )
 }
+
+@Composable
+private fun TopBarModeSwitcher(
+    currentMode: CalculatorMode,
+    onSelectStandard: () -> Unit,
+    onSelectScientific: () -> Unit,
+    onOpenGraphing: (() -> Unit)?,
+    onOpenMatrix: (() -> Unit)?,
+    onOpenConversions: (() -> Unit)?,
+    modifier: Modifier = Modifier
+) {
+    val colors = LocalCalqColors.current
+    var expanded by remember { mutableStateOf(false) }
+
+    Box(modifier = modifier) {
+        IconButton(
+            onClick = { expanded = true },
+            modifier = Modifier
+                .size(CalqSpacing.touchTarget)
+                .testTag("mode_switcher_button")
+        ) {
+            Surface(
+                shape = CalqShapes.default,
+                color = colors.surfaceContainerLow,
+                border = BorderStroke(CalqSpacing.divider, colors.gridBorder),
+                modifier = Modifier.size(width = 38.dp, height = 30.dp)
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(horizontal = 4.dp),
+                    horizontalArrangement = Arrangement.Center,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(
+                        imageVector = Icons.Outlined.GridView,
+                        contentDescription = "Switch Calculator Mode",
+                        tint = colors.onSurface,
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Icon(
+                        imageVector = Icons.Outlined.KeyboardArrowDown,
+                        contentDescription = null,
+                        tint = colors.onSurfaceVariant,
+                        modifier = Modifier.size(14.dp)
+                    )
+                }
+            }
+        }
+
+        DropdownMenu(
+            expanded = expanded,
+            onDismissRequest = { expanded = false },
+            modifier = Modifier
+                .background(if (colors.isDark) colors.surfaceContainerHigh else colors.surfaceContainerLowest)
+                .testTag("mode_switcher_menu")
+        ) {
+            DropdownMenuItem(
+                text = { Text("Standard", style = MaterialTheme.typography.bodyMedium) },
+                leadingIcon = {
+                    Icon(
+                        imageVector = Icons.Outlined.Calculate,
+                        contentDescription = null,
+                        tint = if (currentMode == CalculatorMode.STANDARD) colors.primary else colors.onSurfaceVariant
+                    )
+                },
+                trailingIcon = if (currentMode == CalculatorMode.STANDARD) {
+                    {
+                        Icon(
+                            imageVector = Icons.Outlined.Check,
+                            contentDescription = "Active",
+                            tint = colors.primary,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+                } else null,
+                onClick = {
+                    expanded = false
+                    onSelectStandard()
+                },
+                modifier = Modifier.testTag("mode_menu_standard")
+            )
+
+            DropdownMenuItem(
+                text = { Text("Scientific", style = MaterialTheme.typography.bodyMedium) },
+                leadingIcon = {
+                    Icon(
+                        imageVector = Icons.Outlined.Functions,
+                        contentDescription = null,
+                        tint = if (currentMode == CalculatorMode.SCIENTIFIC) colors.primary else colors.onSurfaceVariant
+                    )
+                },
+                trailingIcon = if (currentMode == CalculatorMode.SCIENTIFIC) {
+                    {
+                        Icon(
+                            imageVector = Icons.Outlined.Check,
+                            contentDescription = "Active",
+                            tint = colors.primary,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+                } else null,
+                onClick = {
+                    expanded = false
+                    onSelectScientific()
+                },
+                modifier = Modifier.testTag("mode_menu_scientific")
+            )
+
+            if (onOpenGraphing != null || onOpenMatrix != null || onOpenConversions != null) {
+                HorizontalDivider(
+                    thickness = CalqSpacing.divider,
+                    color = colors.outlineVariant,
+                    modifier = Modifier.padding(vertical = 4.dp)
+                )
+            }
+
+            if (onOpenGraphing != null) {
+                DropdownMenuItem(
+                    text = { Text("Graphing", style = MaterialTheme.typography.bodyMedium) },
+                    leadingIcon = {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Outlined.ShowChart,
+                            contentDescription = null,
+                            tint = colors.onSurfaceVariant
+                        )
+                    },
+                    onClick = {
+                        expanded = false
+                        onOpenGraphing()
+                    },
+                    modifier = Modifier.testTag("mode_menu_graphing")
+                )
+            }
+
+            if (onOpenMatrix != null) {
+                DropdownMenuItem(
+                    text = { Text("Matrix", style = MaterialTheme.typography.bodyMedium) },
+                    leadingIcon = {
+                        Icon(
+                            imageVector = Icons.Outlined.GridOn,
+                            contentDescription = null,
+                            tint = colors.onSurfaceVariant
+                        )
+                    },
+                    onClick = {
+                        expanded = false
+                        onOpenMatrix()
+                    },
+                    modifier = Modifier.testTag("mode_menu_matrix")
+                )
+            }
+
+            if (onOpenConversions != null) {
+                DropdownMenuItem(
+                    text = { Text("Unit Converter", style = MaterialTheme.typography.bodyMedium) },
+                    leadingIcon = {
+                        Icon(
+                            imageVector = Icons.Outlined.SwapHoriz,
+                            contentDescription = null,
+                            tint = colors.onSurfaceVariant
+                        )
+                    },
+                    onClick = {
+                        expanded = false
+                        onOpenConversions()
+                    },
+                    modifier = Modifier.testTag("mode_menu_conversions")
+                )
+            }
+        }
+    }
+}
+

@@ -369,7 +369,7 @@ fun LateStudentRunnerGame(
 
         // Playable 390:216 Aspect-Ratio Native Compose Canvas (strictly clipped to frame bounds)
         Column(modifier = Modifier.fillMaxWidth()) {
-            HorizontalDivider(thickness = 2.dp, color = colors.gridBorder)
+            HorizontalDivider(thickness = 2.dp, color = colors.onSurface)
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -439,7 +439,7 @@ fun LateStudentRunnerGame(
                     )
                 }
             }
-            HorizontalDivider(thickness = 2.dp, color = colors.gridBorder)
+            HorizontalDivider(thickness = 2.dp, color = colors.onSurface)
         }
 
         // Single Primary Control Row (Sprint / Jump / Resume / Retry) with smooth state transition

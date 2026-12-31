@@ -86,6 +86,7 @@ import com.example.data.SavedCalculationEntity
 import com.example.math.ConversionCategory
 import com.example.navigation.CalqRoutes
 import com.example.navigation.DrawerDestination
+import com.example.navigation.DrawerSection
 import com.example.ui.components.CalqHamburgerCloseIcon
 import com.example.ui.components.CalqLogo
 import com.example.ui.components.CalqLogoSizes
@@ -466,6 +467,17 @@ private fun CalqAppShellContent(
                             onOpenMenu = openDrawer,
                             onSaveCalculation = saveCalculationAndNotify,
                             onOpenHistory = { navigateToTopLevel(CalqRoutes.HISTORY) },
+                            onOpenGraphing = {
+                                navController.navigate(CalqRoutes.GRAPHING) {
+                                    launchSingleTop = true
+                                }
+                            },
+                            onOpenMatrix = {
+                                navController.navigate(CalqRoutes.MATRIX) {
+                                    launchSingleTop = true
+                                }
+                            },
+                            onOpenConversions = { navigateToTopLevel(CalqRoutes.CONVERSIONS) },
                             onShowMessage = showStatusSnackbar
                         )
                     }
@@ -699,7 +711,7 @@ private fun CalqNavigationDrawerSheet(
 
             HorizontalDivider(thickness = CalqSpacing.divider, color = colors.gridBorder)
 
-            // Hairline-divided Destinations List
+            // Grouped Destinations List
             Column(
                 modifier = Modifier
                     .weight(1f)
@@ -708,47 +720,61 @@ private fun CalqNavigationDrawerSheet(
                         else Modifier
                     )
                     .verticalScroll(scrollState, enabled = isInteractive)
+                    .padding(vertical = 8.dp)
             ) {
-                DrawerDestination.entries.forEachIndexed { index, destination ->
-                    val selected = destination == activeDestination
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .defaultMinSize(minHeight = 60.dp)
-                            .background(
-                                if (selected) colors.primaryContainer.copy(alpha = 0.45f)
-                                else colors.background
-                            )
-                            .clickable(
-                                enabled = isInteractive,
-                                role = Role.Tab
-                            ) { onSelectDestination(destination) }
-                            .padding(horizontal = CalqSpacing.lg20, vertical = 14.dp)
-                            .testTag("drawer_item_${destination.route}"),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(14.dp)
-                    ) {
-                        Icon(
-                            imageVector = destination.icon,
-                            contentDescription = null,
-                            tint = if (selected) colors.primary else colors.onSurfaceVariant,
-                            modifier = Modifier.size(22.dp)
-                        )
-                        Text(
-                            text = destination.label,
-                            style = MaterialTheme.typography.titleLarge.copy(
-                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
-                            ),
-                            color = if (selected) colors.primary else colors.onSurface,
-                            modifier = Modifier.weight(1f)
-                        )
-                    }
-                    if (index < DrawerDestination.entries.lastIndex) {
+                DrawerSection.entries.forEachIndexed { sectionIndex, section ->
+                    val sectionDestinations = DrawerDestination.entries.filter { it.section == section }
+                    if (sectionIndex > 0) {
                         HorizontalDivider(
                             thickness = CalqSpacing.divider,
                             color = colors.outlineVariant,
-                            modifier = Modifier.padding(horizontal = CalqSpacing.lg20)
+                            modifier = Modifier.padding(horizontal = CalqSpacing.lg20, vertical = 6.dp)
                         )
+                    }
+                    Text(
+                        text = section.title,
+                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                        color = colors.onSurfaceVariant,
+                        modifier = Modifier
+                            .padding(horizontal = CalqSpacing.lg20, vertical = 6.dp)
+                            .testTag("drawer_section_${section.name.lowercase()}")
+                    )
+                    sectionDestinations.forEach { destination ->
+                        val selected = destination == activeDestination
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 12.dp, vertical = 2.dp)
+                                .clip(CalqShapes.default)
+                                .background(
+                                    if (selected) colors.primaryContainer.copy(alpha = 0.7f)
+                                    else Color.Transparent
+                                )
+                                .defaultMinSize(minHeight = 52.dp)
+                                .clickable(
+                                    enabled = isInteractive,
+                                    role = Role.Tab
+                                ) { onSelectDestination(destination) }
+                                .padding(horizontal = 12.dp, vertical = 12.dp)
+                                .testTag("drawer_item_${destination.route}"),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(14.dp)
+                        ) {
+                            Icon(
+                                imageVector = destination.icon,
+                                contentDescription = null,
+                                tint = if (selected) colors.primary else colors.onSurfaceVariant,
+                                modifier = Modifier.size(22.dp)
+                            )
+                            Text(
+                                text = destination.label,
+                                style = MaterialTheme.typography.titleMedium.copy(
+                                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
+                                ),
+                                color = if (selected) colors.primary else colors.onSurface,
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
                     }
                 }
             }

@@ -31,7 +31,7 @@ val StitchOutlineLight = Color(0xFF8C8881)
 val StitchOutlineVariantLight = Color(0xFFE2DFD9)
 val StitchInverseSurfaceLight = Color(0xFF1C1C1A)
 val StitchInverseOnSurfaceLight = Color(0xFFF5F3EE)
-val StitchGridBorderLight = Color(0xFF111111)
+val StitchGridBorderLight = Color(0xFFCFC9BE)
 
 // Light Theme Semantic Accents
 val StitchPrimaryLight = Color(0xFFC91F30)
@@ -67,7 +67,7 @@ val StitchOutlineDark = Color(0xFF73706A)
 val StitchOutlineVariantDark = Color(0xFF2F2F2C)
 val StitchInverseSurfaceDark = Color(0xFFF5F3EE)
 val StitchInverseOnSurfaceDark = Color(0xFF1C1C1A)
-val StitchGridBorderDark = Color(0xFFF5F3EE)
+val StitchGridBorderDark = Color(0xFF383834)
 
 // Dark Theme Semantic Accents
 val StitchPrimaryDark = Color(0xFFFF5A68)
@@ -283,9 +283,9 @@ val LocalCalqColors = staticCompositionLocalOf {
         gridBorder = StitchGridBorderLight,
         keypadCellBg = StitchSurfaceContainerLowestLight,
         keypadCellPressedBg = StitchSurfaceContainerLowLight,
-        keypadOperatorBg = StitchAccent,
+        keypadOperatorBg = StitchPrimaryLight,
         keypadOperatorContent = Color.White,
-        keypadOperatorPressedBg = StitchPrimaryLight,
+        keypadOperatorPressedBg = StitchOnPrimaryContainerLight,
         isDark = false
     )
 }

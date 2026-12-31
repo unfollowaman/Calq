@@ -14,23 +14,23 @@ import com.example.R
 
 val MulishFontFamily = FontFamily(
     Font(R.font.mulish, FontWeight.Normal),
-    Font(R.font.mulish, FontWeight.Medium),
-    Font(R.font.mulish, FontWeight.SemiBold),
-    Font(R.font.mulish, FontWeight.Bold)
+    Font(R.font.mulish_medium, FontWeight.Medium),
+    Font(R.font.mulish_semibold, FontWeight.SemiBold),
+    Font(R.font.mulish_bold, FontWeight.Bold)
 )
 
 val InstrumentSansFontFamily = FontFamily(
     Font(R.font.instrument_sans, FontWeight.Normal),
-    Font(R.font.instrument_sans, FontWeight.Medium),
-    Font(R.font.instrument_sans, FontWeight.SemiBold),
-    Font(R.font.instrument_sans, FontWeight.Bold)
+    Font(R.font.instrument_sans_medium, FontWeight.Medium),
+    Font(R.font.instrument_sans_semibold, FontWeight.SemiBold),
+    Font(R.font.instrument_sans_bold, FontWeight.Bold)
 )
 
 val SplineSansMonoFontFamily = FontFamily(
     Font(R.font.spline_sans_mono, FontWeight.Normal),
-    Font(R.font.spline_sans_mono, FontWeight.Medium),
-    Font(R.font.spline_sans_mono, FontWeight.SemiBold),
-    Font(R.font.spline_sans_mono, FontWeight.Bold)
+    Font(R.font.spline_sans_mono_medium, FontWeight.Medium),
+    Font(R.font.spline_sans_mono_semibold, FontWeight.SemiBold),
+    Font(R.font.spline_sans_mono_bold, FontWeight.Bold)
 )
 
 // Backwards-compatible aliases mapped directly to Stitch fonts
@@ -68,7 +68,7 @@ object CalqMonoTypography {
 
     val keypadDigit = TextStyle(
         fontFamily = MulishFontFamily,
-        fontWeight = FontWeight.Normal,
+        fontWeight = FontWeight.Medium,
         fontSize = 26.sp,
         lineHeight = 32.sp,
         fontFeatureSettings = "tnum"
@@ -76,7 +76,7 @@ object CalqMonoTypography {
 
     val keypadOperator = TextStyle(
         fontFamily = MulishFontFamily,
-        fontWeight = FontWeight.Medium,
+        fontWeight = FontWeight.SemiBold,
         fontSize = 28.sp,
         lineHeight = 32.sp,
         fontFeatureSettings = "tnum"
@@ -84,7 +84,7 @@ object CalqMonoTypography {
 
     val keypadUtility = TextStyle(
         fontFamily = InstrumentSansFontFamily,
-        fontWeight = FontWeight.Medium,
+        fontWeight = FontWeight.SemiBold,
         fontSize = 22.sp,
         lineHeight = 26.sp,
         fontFeatureSettings = "tnum"
@@ -108,7 +108,7 @@ object CalqMonoTypography {
 val CalqTypography = Typography(
     displayLarge = TextStyle(
         fontFamily = MulishFontFamily,
-        fontWeight = FontWeight.Medium,
+        fontWeight = FontWeight.Bold,
         fontSize = 48.sp,
         lineHeight = 54.sp,
         letterSpacing = (-0.75).sp,
@@ -116,7 +116,7 @@ val CalqTypography = Typography(
     ),
     displayMedium = TextStyle(
         fontFamily = MulishFontFamily,
-        fontWeight = FontWeight.Medium,
+        fontWeight = FontWeight.SemiBold,
         fontSize = 32.sp,
         lineHeight = 38.sp,
         letterSpacing = (-0.25).sp,
@@ -132,7 +132,7 @@ val CalqTypography = Typography(
     ),
     headlineLarge = TextStyle(
         fontFamily = MulishFontFamily,
-        fontWeight = FontWeight.SemiBold,
+        fontWeight = FontWeight.Bold,
         fontSize = 28.sp,
         lineHeight = 34.sp,
         letterSpacing = (-0.25).sp,
@@ -153,7 +153,7 @@ val CalqTypography = Typography(
     ),
     titleLarge = TextStyle(
         fontFamily = MulishFontFamily,
-        fontWeight = FontWeight.SemiBold,
+        fontWeight = FontWeight.Bold,
         fontSize = 20.sp,
         lineHeight = 26.sp
     ),

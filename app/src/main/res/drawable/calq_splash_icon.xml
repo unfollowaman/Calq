@@ -9,10 +9,10 @@
             <solid android:color="@android:color/transparent" />
         </shape>
     </item>
-    <!-- 144dp centered foreground matches 432x432px native bitmap cleanly without upscaling blur or circular mask cropping -->
+    <!-- Light Mode 144dp centered foreground (#111111 ink + coral accent on warm paper) -->
     <item
         android:width="144dp"
         android:height="144dp"
-        android:drawable="@drawable/ic_launcher_foreground"
+        android:drawable="@drawable/calq_splash_foreground_light"
         android:gravity="center" />
 </layer-list>

@@ -149,13 +149,13 @@ object FormulaCardRenderer {
         }
 
         return Fonts(
-            displayBold = safeFont(R.font.mulish, Typeface.SANS_SERIF, Typeface.BOLD),
-            displaySemiBold = safeFont(R.font.mulish, Typeface.SANS_SERIF, Typeface.BOLD),
+            displayBold = safeFont(R.font.mulish_bold, Typeface.SANS_SERIF, Typeface.BOLD),
+            displaySemiBold = safeFont(R.font.mulish_semibold, Typeface.SANS_SERIF, Typeface.BOLD),
             bodyRegular = safeFont(R.font.instrument_sans, Typeface.SANS_SERIF, Typeface.NORMAL),
-            bodyMedium = safeFont(R.font.instrument_sans, Typeface.SANS_SERIF, Typeface.NORMAL),
-            bodyBold = safeFont(R.font.instrument_sans, Typeface.SANS_SERIF, Typeface.BOLD),
+            bodyMedium = safeFont(R.font.instrument_sans_medium, Typeface.SANS_SERIF, Typeface.NORMAL),
+            bodyBold = safeFont(R.font.instrument_sans_bold, Typeface.SANS_SERIF, Typeface.BOLD),
             monoRegular = safeFont(R.font.spline_sans_mono, Typeface.MONOSPACE, Typeface.NORMAL),
-            monoSemiBold = safeFont(R.font.spline_sans_mono, Typeface.MONOSPACE, Typeface.BOLD)
+            monoSemiBold = safeFont(R.font.spline_sans_mono_semibold, Typeface.MONOSPACE, Typeface.BOLD)
         )
     }
 

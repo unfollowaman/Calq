@@ -1,5 +1,12 @@
 package com.example.ui
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.Orientation
@@ -21,19 +28,27 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.outlined.KeyboardArrowDown
+import androidx.compose.material.icons.outlined.KeyboardArrowUp
+import androidx.compose.material.icons.outlined.SportsEsports
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.example.BuildConfig
 import com.example.ui.components.CalqDialog
@@ -44,8 +59,11 @@ import com.example.ui.components.CalqSectionTopBar
 import com.example.ui.components.LateStudentRunnerGame
 import com.example.ui.components.elasticOverscroll
 import com.example.ui.theme.CalqMonoTypography
+import com.example.ui.theme.CalqMotion
+import com.example.ui.theme.CalqShapes
 import com.example.ui.theme.CalqSpacing
 import com.example.ui.theme.LocalCalqColors
+import com.example.ui.theme.rememberReducedMotion
 
 @Composable
 fun AboutScreen(
@@ -56,9 +74,13 @@ fun AboutScreen(
     modifier: Modifier = Modifier
 ) {
     val colors = LocalCalqColors.current
+    val reducedMotion = rememberReducedMotion()
     var showLicensesDialog by remember { mutableStateOf(false) }
     var showAcknowledgmentsDialog by remember { mutableStateOf(false) }
     var showPrivacyDialog by remember { mutableStateOf(false) }
+    var isRunnerExpanded by rememberSaveable { mutableStateOf(false) }
+
+    val cardContainer = if (colors.isDark) colors.surfaceContainerLow else colors.surfaceContainerLowest
 
     Column(
         modifier = modifier
@@ -83,18 +105,26 @@ fun AboutScreen(
                 .widthIn(max = 600.dp)
                 .align(Alignment.CenterHorizontally)
                 .elasticOverscroll(Orientation.Vertical),
-            contentPadding = PaddingValues(vertical = 24.dp),
-            verticalArrangement = Arrangement.spacedBy(28.dp)
+            contentPadding = PaddingValues(
+                horizontal = CalqSpacing.pageMargin,
+                vertical = CalqSpacing.lg20
+            ),
+            verticalArrangement = Arrangement.spacedBy(20.dp)
         ) {
             // 1. Brand Identity Block
             item {
-                Column(modifier = Modifier.fillMaxWidth()) {
+                Surface(
+                    shape = CalqShapes.md,
+                    color = cardContainer,
+                    tonalElevation = 1.dp,
+                    border = BorderStroke(CalqSpacing.divider, colors.gridBorder),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = CalqSpacing.pageMargin)
-                            .padding(bottom = 20.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                            .padding(CalqSpacing.md),
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
                         CalqLogo(
                             size = CalqLogoSizes.About,
@@ -107,77 +137,190 @@ fun AboutScreen(
                             color = colors.onSurfaceVariant
                         )
                     }
-                    HorizontalDivider(thickness = CalqSpacing.divider, color = colors.gridBorder)
                 }
             }
 
             // 2. Application Details
             item {
-                Column(modifier = Modifier.fillMaxWidth()) {
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
                     Text(
                         text = "Application",
                         style = MaterialTheme.typography.labelMedium,
                         color = colors.onSurfaceVariant,
-                        modifier = Modifier.padding(horizontal = CalqSpacing.pageMargin, vertical = 6.dp)
+                        modifier = Modifier.padding(horizontal = 4.dp)
                     )
-                    HorizontalDivider(thickness = CalqSpacing.divider, color = colors.gridBorder)
-                    AboutKeyValueRow(
-                        label = "Version",
-                        value = BuildConfig.VERSION_NAME,
-                        monospaceValue = true,
-                        valueTestTag = "about_version_text"
-                    )
-                    HorizontalDivider(thickness = CalqSpacing.divider, color = colors.gridBorder)
-                    AboutKeyValueRow(
-                        label = "Platform",
-                        value = "Android (Jetpack Compose)"
-                    )
-                    HorizontalDivider(thickness = CalqSpacing.divider, color = colors.gridBorder)
-                    AboutKeyValueRow(
-                        label = "Storage",
-                        value = "On-device Room & DataStore"
-                    )
-                    HorizontalDivider(thickness = CalqSpacing.divider, color = colors.gridBorder)
+                    Surface(
+                        shape = CalqShapes.md,
+                        color = cardContainer,
+                        tonalElevation = 1.dp,
+                        border = BorderStroke(CalqSpacing.divider, colors.gridBorder),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(modifier = Modifier.fillMaxWidth()) {
+                            AboutKeyValueRow(
+                                label = "Version",
+                                value = BuildConfig.VERSION_NAME,
+                                monospaceValue = true,
+                                valueTestTag = "about_version_text"
+                            )
+                            HorizontalDivider(thickness = CalqSpacing.divider, color = colors.outlineVariant)
+                            AboutKeyValueRow(
+                                label = "Platform",
+                                value = "Android (Jetpack Compose)"
+                            )
+                            HorizontalDivider(thickness = CalqSpacing.divider, color = colors.outlineVariant)
+                            AboutKeyValueRow(
+                                label = "Storage",
+                                value = "On-device Room & DataStore"
+                            )
+                        }
+                    }
                 }
             }
 
             // 3. Credits & Licenses
             item {
-                Column(modifier = Modifier.fillMaxWidth()) {
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
                     Text(
                         text = "Credits & Licenses",
                         style = MaterialTheme.typography.labelMedium,
                         color = colors.onSurfaceVariant,
-                        modifier = Modifier.padding(horizontal = CalqSpacing.pageMargin, vertical = 6.dp)
+                        modifier = Modifier.padding(horizontal = 4.dp)
                     )
-                    HorizontalDivider(thickness = CalqSpacing.divider, color = colors.gridBorder)
-                    AboutActionRow(
-                        label = "Open-source licenses",
-                        testTag = "about_licenses_button",
-                        onClick = { showLicensesDialog = true }
-                    )
-                    HorizontalDivider(thickness = CalqSpacing.divider, color = colors.gridBorder)
-                    AboutActionRow(
-                        label = "Acknowledgments",
-                        testTag = "about_acknowledgments_button",
-                        onClick = { showAcknowledgmentsDialog = true }
-                    )
-                    HorizontalDivider(thickness = CalqSpacing.divider, color = colors.gridBorder)
-                    AboutActionRow(
-                        label = "Privacy notice",
-                        testTag = "about_privacy_button",
-                        onClick = { showPrivacyDialog = true }
-                    )
-                    HorizontalDivider(thickness = CalqSpacing.divider, color = colors.gridBorder)
+                    Surface(
+                        shape = CalqShapes.md,
+                        color = cardContainer,
+                        tonalElevation = 1.dp,
+                        border = BorderStroke(CalqSpacing.divider, colors.gridBorder),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(modifier = Modifier.fillMaxWidth()) {
+                            AboutActionRow(
+                                label = "Open-source licenses",
+                                testTag = "about_licenses_button",
+                                onClick = { showLicensesDialog = true }
+                            )
+                            HorizontalDivider(thickness = CalqSpacing.divider, color = colors.outlineVariant)
+                            AboutActionRow(
+                                label = "Acknowledgments",
+                                testTag = "about_acknowledgments_button",
+                                onClick = { showAcknowledgmentsDialog = true }
+                            )
+                            HorizontalDivider(thickness = CalqSpacing.divider, color = colors.outlineVariant)
+                            AboutActionRow(
+                                label = "Privacy notice",
+                                testTag = "about_privacy_button",
+                                onClick = { showPrivacyDialog = true }
+                            )
+                        }
+                    }
                 }
             }
 
-            // 4. Playable Native Late Student Runner Mini-Game
+            // 4. Optional Collapsible Study Break Card (Morning Rush Mini-Game)
             item {
-                LateStudentRunnerGame(
-                    persistedHighScore = runnerHighScore,
-                    onHighScoreUpdated = onRunnerHighScoreChanged
-                )
+                Surface(
+                    shape = CalqShapes.md,
+                    color = cardContainer,
+                    tonalElevation = 1.dp,
+                    border = BorderStroke(CalqSpacing.divider, colors.gridBorder),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("about_runner_card")
+                ) {
+                    Column(modifier = Modifier.fillMaxWidth()) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .defaultMinSize(minHeight = 60.dp)
+                                .clickable(role = Role.Button) {
+                                    isRunnerExpanded = !isRunnerExpanded
+                                }
+                                .semantics {
+                                    stateDescription = if (isRunnerExpanded) "Expanded" else "Collapsed"
+                                }
+                                .padding(horizontal = CalqSpacing.md, vertical = 12.dp)
+                                .testTag("about_runner_toggle"),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.SportsEsports,
+                                contentDescription = null,
+                                tint = colors.primary,
+                                modifier = Modifier.size(22.dp)
+                            )
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "Morning Rush · Study Break",
+                                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                                    color = colors.onSurface
+                                )
+                                Text(
+                                    text = if (isRunnerExpanded) "Tap to collapse mini-game" else "Optional offline mini-game · Tap to play",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = colors.onSurfaceVariant
+                                )
+                            }
+                            Surface(
+                                shape = CalqShapes.sm,
+                                color = colors.surfaceContainer,
+                                border = BorderStroke(CalqSpacing.divider, colors.outlineVariant)
+                            ) {
+                                Text(
+                                    text = "HI ${runnerHighScore.coerceAtLeast(0).toString().padStart(4, '0')}",
+                                    style = CalqMonoTypography.monoSmall,
+                                    color = colors.onSurfaceVariant,
+                                    modifier = Modifier
+                                        .padding(horizontal = 8.dp, vertical = 4.dp)
+                                        .testTag("about_runner_high_score_badge")
+                                )
+                            }
+                            Icon(
+                                imageVector = if (isRunnerExpanded) {
+                                    Icons.Outlined.KeyboardArrowUp
+                                } else {
+                                    Icons.Outlined.KeyboardArrowDown
+                                },
+                                contentDescription = if (isRunnerExpanded) "Collapse study break game" else "Expand study break game",
+                                tint = colors.onSurfaceVariant,
+                                modifier = Modifier.size(22.dp)
+                            )
+                        }
+
+                        AnimatedVisibility(
+                            visible = isRunnerExpanded,
+                            enter = if (reducedMotion) {
+                                fadeIn(tween(0))
+                            } else {
+                                expandVertically(tween(CalqMotion.enterDurationMs)) +
+                                    fadeIn(tween(CalqMotion.enterDurationMs))
+                            },
+                            exit = if (reducedMotion) {
+                                fadeOut(tween(0))
+                            } else {
+                                shrinkVertically(tween(CalqMotion.exitDurationMs)) +
+                                    fadeOut(tween(CalqMotion.exitDurationMs))
+                            }
+                        ) {
+                            Column(modifier = Modifier.fillMaxWidth()) {
+                                HorizontalDivider(thickness = CalqSpacing.divider, color = colors.outlineVariant)
+                                Spacer(modifier = Modifier.height(12.dp))
+                                LateStudentRunnerGame(
+                                    persistedHighScore = runnerHighScore,
+                                    onHighScoreUpdated = onRunnerHighScoreChanged
+                                )
+                                Spacer(modifier = Modifier.height(12.dp))
+                            }
+                        }
+                    }
+                }
             }
 
             item { Spacer(modifier = Modifier.height(12.dp)) }

@@ -135,11 +135,11 @@ fun UnitConverterKeypad(
     val digitBorder = colors.outlineVariant
 
     val clearBg = colors.surfaceContainerHigh
-    val clearPressedBg = colors.errorContainer
+    val clearPressedBg = lerp(colors.surfaceContainerHighest, colors.onSurface, 0.08f)
     val clearBorder = colors.outlineVariant
 
     val backspaceBg = colors.primaryContainer
-    val backspacePressedBg = colors.errorContainer
+    val backspacePressedBg = lerp(colors.primaryContainer, colors.primary, 0.22f)
     val backspaceBorder = colors.primaryContainer
 
     val isCompact = rowHeight < 56.dp
