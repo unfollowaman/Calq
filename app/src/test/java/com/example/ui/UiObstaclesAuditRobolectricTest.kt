@@ -110,20 +110,19 @@ class UiObstaclesAuditRobolectricTest {
             }
             composeTestRule.waitForIdle()
 
-            // Portrait: [Hamburger] [ModeSwitcher] ... [Share] [Save] [Scientific]
+            // Portrait: [Hamburger] ... [Share] [Save] [Scientific]
             composeTestRule.onNodeWithTag("calculator_portrait_layout").assertIsDisplayed()
             composeTestRule.onNodeWithTag("calculator_brand_logo").assertDoesNotExist()
+            composeTestRule.onNodeWithTag("mode_switcher_button").assertDoesNotExist()
             val pMenu = composeTestRule.onNodeWithTag("hamburger_menu_button").getUnclippedBoundsInRoot()
-            val pSwitcher = composeTestRule.onNodeWithTag("mode_switcher_button").getUnclippedBoundsInRoot()
             val pShare = composeTestRule.onNodeWithTag("share_calculation_button").getUnclippedBoundsInRoot()
             val pSave = composeTestRule.onNodeWithTag("save_calculation_button").getUnclippedBoundsInRoot()
             val pSci = composeTestRule.onNodeWithTag("toggle_mode_button").getUnclippedBoundsInRoot()
 
             assertTrue("Portrait hamburger must sit at top-left leading edge (left=${pMenu.left})", pMenu.left <= 24.dp)
             assertTrue(
-                "Portrait header must be Hamburger < ModeSwitcher < Share < Save < Scientific",
-                pMenu.right <= pSwitcher.left + 1.dp &&
-                    pSwitcher.right <= pShare.left + 1.dp &&
+                "Portrait header must be Hamburger < Share < Save < Scientific",
+                pMenu.right <= pShare.left + 1.dp &&
                     pShare.left < pSave.left &&
                     pSave.left < pSci.left
             )
@@ -261,7 +260,7 @@ class UiObstaclesAuditRobolectricTest {
 
         // 1. Tap the second plotted function row ("0.2x^2 - 2") to load it into f(x) = editor
         composeTestRule.onNodeWithTag("graph_function_list").assertIsDisplayed()
-        composeTestRule.onNodeWithText("0.2x^2 - 2").performClick()
+        composeTestRule.onNodeWithTag("graph_function_row_${originalQuadId}").performClick()
         composeTestRule.waitForIdle()
         assertEquals("0.2x^2 - 2", vm.uiState.value.inputExpression)
         composeTestRule.onNodeWithTag("graph_add_function_button").assertTextContains("Save")

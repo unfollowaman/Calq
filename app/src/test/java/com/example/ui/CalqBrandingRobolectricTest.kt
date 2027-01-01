@@ -234,27 +234,25 @@ class CalqBrandingRobolectricTest {
             composeTestRule.waitForIdle()
 
             val menuNode = composeTestRule.onNodeWithTag("hamburger_menu_button")
-            val switcherNode = composeTestRule.onNodeWithTag("mode_switcher_button")
             val shareNode = composeTestRule.onNodeWithTag("share_calculation_button")
             val saveNode = composeTestRule.onNodeWithTag("save_calculation_button")
             val sciNode = composeTestRule.onNodeWithTag("toggle_mode_button")
 
             composeTestRule.onNodeWithTag("calculator_brand_logo").assertDoesNotExist()
+            composeTestRule.onNodeWithTag("mode_switcher_button").assertDoesNotExist()
             menuNode.assertIsDisplayed()
-            switcherNode.assertIsDisplayed()
             shareNode.assertIsDisplayed()
             saveNode.assertIsDisplayed()
             sciNode.assertIsDisplayed()
 
             val menuLeft = menuNode.getUnclippedBoundsInRoot().left
-            val switcherLeft = switcherNode.getUnclippedBoundsInRoot().left
             val shareLeft = shareNode.getUnclippedBoundsInRoot().left
             val saveLeft = saveNode.getUnclippedBoundsInRoot().left
             val sciLeft = sciNode.getUnclippedBoundsInRoot().left
 
             assertTrue(
-                "Header order must be Hamburger < ModeSwitcher < Share < Save < Scientific",
-                menuLeft < switcherLeft && switcherLeft < shareLeft && shareLeft < saveLeft && saveLeft < sciLeft
+                "Header order must be Hamburger < Share < Save < Scientific",
+                menuLeft < shareLeft && shareLeft < saveLeft && saveLeft < sciLeft
             )
         } finally {
             tactile.release()

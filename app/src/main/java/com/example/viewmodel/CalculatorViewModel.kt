@@ -1094,6 +1094,46 @@ class CalculatorViewModel(
         }
     }
 
+    fun loadExternalValue(rawValue: String) {
+        val cleaned = rawValue.trim()
+            .replace(",", "")
+            .replace(" ", "")
+            .replace('−', '-')
+        val parsed = cleaned.toDoubleOrNull() ?: return
+        if (!parsed.isFinite()) return
+
+        val normalized = if (!cleaned.contains('e', ignoreCase = true) &&
+            cleaned.toBigDecimalOrNull() != null &&
+            cleaned.length <= 16
+        ) {
+            cleaned
+        } else {
+            MathEngine.formatDisplayNumber(MathEngine.cleanupDouble(parsed))
+        }
+
+        updateSession { state ->
+            val validation = computeSaveValidationForState(
+                expression = normalized,
+                displayValue = normalized,
+                hasError = false,
+                errorMessage = null,
+                angleUnit = state.angleUnit
+            )
+            state.copy(
+                expression = normalized,
+                cursorIndex = normalized.length,
+                displayValue = normalized,
+                liveResultPreview = null,
+                livePreviewError = null,
+                livePreviewErrorDetail = null,
+                isNewCalculation = true,
+                hasError = false,
+                errorMessage = null,
+                saveValidation = validation
+            )
+        }
+    }
+
     fun clearHistory() {
         repository?.let { repo ->
             viewModelScope.launch {

@@ -123,14 +123,9 @@ class ThemeWipeTest {
 
         composeTestRule.mainClock.autoAdvance = false
 
-        // Open Theme dropdown and switch Light -> Dark
-        composeTestRule.onNodeWithTag("settings_dark_theme_switch")
-            .performScrollTo()
-            .performClick()
-        composeTestRule.mainClock.advanceTimeByFrame()
-        composeTestRule.waitForIdle()
-
+        // Scroll to the Theme segmented control and switch Light -> Dark in 1 tap
         composeTestRule.onNodeWithTag("settings_theme_dark")
+            .performScrollTo()
             .assertIsDisplayed()
             .performClick()
 
@@ -138,7 +133,10 @@ class ThemeWipeTest {
         composeTestRule.mainClock.advanceTimeBy(100L)
         val recordedOrigin = controller.pendingOrigin
         // Pending origin should be consumed as soon as wipe starts, and overlay should be active mid-wipe
-        assertTrue(recordedOrigin == null)
+        assertTrue(
+            "Expected pendingOrigin to be null, was $recordedOrigin, prefs=${settingsVm.preferences.value.themeMode}, renderedIsDark=$renderedIsDark",
+            recordedOrigin == null
+        )
         composeTestRule.onNodeWithTag("theme_wipe_overlay").assertExists()
         assertTrue(renderedIsDark)
 
@@ -149,15 +147,11 @@ class ThemeWipeTest {
         assertTrue(renderedIsDark)
 
         // Selecting Dark again while already Dark must NOT trigger a redundant wipe
-        composeTestRule.onNodeWithTag("settings_dark_theme_switch").performClick()
-        composeTestRule.mainClock.advanceTimeByFrame()
         composeTestRule.onNodeWithTag("settings_theme_dark").performClick()
         composeTestRule.mainClock.advanceTimeBy(100L)
         composeTestRule.onNodeWithTag("theme_wipe_overlay").assertDoesNotExist()
 
-        // Switch Dark -> Light and verify reverse radial wipe runs and completes
-        composeTestRule.onNodeWithTag("settings_dark_theme_switch").performClick()
-        composeTestRule.mainClock.advanceTimeByFrame()
+        // Switch Dark -> Light in 1 tap and verify reverse radial wipe runs and completes
         composeTestRule.onNodeWithTag("settings_theme_light").performClick()
 
         composeTestRule.mainClock.advanceTimeBy(100L)
@@ -201,11 +195,9 @@ class ThemeWipeTest {
         }
         composeTestRule.waitForIdle()
 
-        composeTestRule.onNodeWithTag("settings_dark_theme_switch")
+        composeTestRule.onNodeWithTag("settings_theme_dark")
             .performScrollTo()
             .performClick()
-        composeTestRule.waitForIdle()
-        composeTestRule.onNodeWithTag("settings_theme_dark").performClick()
         composeTestRule.waitForIdle()
 
         // Reduced motion switches theme immediately with no wipe overlay

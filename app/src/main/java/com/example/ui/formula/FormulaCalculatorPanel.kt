@@ -22,6 +22,7 @@ import androidx.compose.material.icons.outlined.Calculate
 import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.ErrorOutline
+import androidx.compose.material.icons.outlined.SwapHoriz
 import androidx.compose.material.icons.outlined.WarningAmber
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -57,6 +58,8 @@ import com.example.formula.FormulaCalculationResult
 import com.example.formula.FormulaMathHelpers
 import com.example.formula.FormulaUnitSupport
 import com.example.formula.OutputItem
+import com.example.formula.SolverValue
+import com.example.math.MathEngine
 import com.example.ui.components.CalqChip
 import com.example.ui.theme.CalqMonoTypography
 import com.example.ui.theme.CalqShapes
@@ -125,6 +128,8 @@ fun FormulaCalculatorPanel(
     onPairedPasteBulk: (String, String) -> String?,
     onCalculate: () -> Unit,
     onClear: () -> Unit,
+    onSendToCalculator: ((String) -> Unit)? = null,
+    onSendToConverter: ((String) -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     val spec = state.spec ?: return
@@ -324,7 +329,9 @@ fun FormulaCalculatorPanel(
                         result = result,
                         supportsUnitConversion = spec.supportsUnitConversion,
                         outputUnits = state.outputUnits,
-                        onSelectOutputUnit = onOutputUnitChange
+                        onSelectOutputUnit = onOutputUnitChange,
+                        onSendToCalculator = onSendToCalculator,
+                        onSendToConverter = onSendToConverter
                     )
                 }
             }
@@ -424,7 +431,9 @@ private fun FormulaResultSection(
     result: FormulaCalculationResult,
     supportsUnitConversion: Boolean,
     outputUnits: Map<String, String>,
-    onSelectOutputUnit: (String, String) -> Unit
+    onSelectOutputUnit: (String, String) -> Unit,
+    onSendToCalculator: ((String) -> Unit)? = null,
+    onSendToConverter: ((String) -> Unit)? = null
 ) {
     val colors = LocalCalqColors.current
     val clipboard = LocalClipboardManager.current
@@ -515,6 +524,78 @@ private fun FormulaResultSection(
                                 style = MaterialTheme.typography.bodySmall,
                                 color = colors.onSurfaceVariant
                             )
+                        }
+                    }
+                    val primaryNumericRaw = remember(result) {
+                        when (val value = result.primaryOutput.value) {
+                            is SolverValue.Scalar -> if (value.value.isFinite()) {
+                                MathEngine.formatDisplayNumber(MathEngine.cleanupDouble(value.value))
+                            } else {
+                                null
+                            }
+                            is SolverValue.ExactInteger -> value.value.toString().takeIf { it.length <= 24 }
+                                ?: value.approxDouble?.takeIf { it.isFinite() }?.let { MathEngine.formatDisplayNumber(it) }
+                            else -> null
+                        }
+                    }
+
+                    if (primaryNumericRaw != null && (onSendToCalculator != null || onSendToConverter != null)) {
+                        HorizontalDivider(thickness = CalqSpacing.divider, color = colors.outlineVariant)
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            if (onSendToCalculator != null) {
+                                OutlinedButton(
+                                    onClick = { onSendToCalculator(primaryNumericRaw) },
+                                    shape = CalqShapes.default,
+                                    border = BorderStroke(CalqSpacing.divider, colors.primary),
+                                    colors = ButtonDefaults.outlinedButtonColors(contentColor = colors.primary),
+                                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .defaultMinSize(minHeight = CalqSpacing.touchTarget)
+                                        .testTag("formula_send_to_calc_button")
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Outlined.Calculate,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Text(
+                                        text = "Use in Calc",
+                                        style = MaterialTheme.typography.labelLarge,
+                                        maxLines = 1
+                                    )
+                                }
+                            }
+                            if (onSendToConverter != null) {
+                                OutlinedButton(
+                                    onClick = { onSendToConverter(primaryNumericRaw) },
+                                    shape = CalqShapes.default,
+                                    border = BorderStroke(CalqSpacing.divider, colors.gridBorder),
+                                    colors = ButtonDefaults.outlinedButtonColors(contentColor = colors.onSurface),
+                                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .defaultMinSize(minHeight = CalqSpacing.touchTarget)
+                                        .testTag("formula_send_to_converter_button")
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Outlined.SwapHoriz,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Text(
+                                        text = "Convert",
+                                        style = MaterialTheme.typography.labelLarge,
+                                        maxLines = 1
+                                    )
+                                }
+                            }
                         }
                     }
                 }

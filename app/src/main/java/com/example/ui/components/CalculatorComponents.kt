@@ -62,6 +62,7 @@ import androidx.compose.runtime.Stable
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
@@ -83,6 +84,8 @@ import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.node.CompositionLocalConsumerModifierNode
 import androidx.compose.ui.node.DrawModifierNode
 import androidx.compose.ui.node.ModifierNodeElement
@@ -94,6 +97,7 @@ import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -724,6 +728,105 @@ fun CalqChip(
                     color = fgColor,
                     maxLines = 1
                 )
+            }
+        }
+    }
+}
+
+/**
+ * Tactile multi-option segmented control with >= 48dp touch targets per segment,
+ * crisp 1dp border housing, smooth selection transition, reduced-motion support,
+ * and optional root-coordinate origin reporting for radial theme wipes.
+ */
+@Composable
+fun <T> CalqSegmentedControl(
+    options: List<T>,
+    selectedOption: T,
+    optionLabel: (T) -> String,
+    onSelect: (T) -> Unit,
+    modifier: Modifier = Modifier,
+    useMonospace: Boolean = false,
+    reducedMotion: Boolean = rememberReducedMotion(),
+    optionTestTag: ((T) -> String)? = null,
+    onBeforeSelect: ((T, Offset?) -> Unit)? = null
+) {
+    val colors = LocalCalqColors.current
+    val tactile = LocalTactileFeedback.current
+    val view = LocalView.current
+    val animDuration = if (reducedMotion) 0 else CalqMotion.exitDurationMs
+
+    Surface(
+        shape = CalqShapes.default,
+        color = colors.surfaceContainerLow,
+        border = BorderStroke(CalqSpacing.divider, colors.outlineVariant),
+        modifier = modifier.fillMaxWidth()
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(3.dp),
+            horizontalArrangement = Arrangement.spacedBy(3.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            options.forEach { option ->
+                val isSelected = option == selectedOption
+                var segmentOriginInRoot by remember(option) { mutableStateOf<Offset?>(null) }
+
+                val bgColor by animateColorAsState(
+                    targetValue = if (isSelected) colors.primary else Color.Transparent,
+                    animationSpec = if (reducedMotion) snap() else tween(durationMillis = animDuration),
+                    label = "segmentedBg"
+                )
+                val fgColor by animateColorAsState(
+                    targetValue = if (isSelected) colors.onPrimary else colors.onSurfaceVariant,
+                    animationSpec = if (reducedMotion) snap() else tween(durationMillis = animDuration),
+                    label = "segmentedFg"
+                )
+
+                val tagModifier = if (optionTestTag != null) {
+                    Modifier.testTag(optionTestTag(option))
+                } else {
+                    Modifier
+                }
+
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .defaultMinSize(minHeight = CalqSpacing.touchTarget)
+                        .clip(CalqShapes.default)
+                        .background(bgColor)
+                        .onGloballyPositioned { coords ->
+                            segmentOriginInRoot = coords.boundsInRoot().center
+                        }
+                        .clickable(role = Role.RadioButton) {
+                            onBeforeSelect?.invoke(option, segmentOriginInRoot)
+                            if (!isSelected) {
+                                tactile?.performHaptic(view, HapticType.TICK)
+                            }
+                            onSelect(option)
+                        }
+                        .then(tagModifier)
+                        .semantics {
+                            selected = isSelected
+                            contentDescription = "${optionLabel(option)}${if (isSelected) ", selected" else ""}"
+                        },
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = optionLabel(option),
+                        style = if (useMonospace) {
+                            CalqMonoTypography.monoMedium
+                        } else {
+                            MaterialTheme.typography.labelLarge
+                        },
+                        fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
+                        color = fgColor,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 10.dp)
+                    )
+                }
             }
         }
     }

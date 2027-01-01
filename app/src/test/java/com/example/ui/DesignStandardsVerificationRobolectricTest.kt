@@ -223,39 +223,41 @@ class DesignStandardsVerificationRobolectricTest {
             }
             composeTestRule.waitForIdle()
 
-            // Verify Calculator header has accessible mode switcher
-            composeTestRule.onNodeWithTag("mode_switcher_button").assertIsDisplayed()
+            // Verify Calculator header omits mode switcher while drawer exposes Modes & Converter
+            composeTestRule.onNodeWithTag("mode_switcher_button").assertDoesNotExist()
 
-            // Tap mode switcher -> switch to Scientific in 1 tap
-            composeTestRule.onNodeWithTag("mode_switcher_button").performClick()
+            // Open Drawer -> Modes -> switch to Scientific
+            composeTestRule.onNodeWithTag("hamburger_menu_button").performClick()
             composeTestRule.waitForIdle()
-            composeTestRule.onNodeWithTag("mode_menu_scientific").assertIsDisplayed().performClick()
+            composeTestRule.onNodeWithTag("drawer_item_modes").assertIsDisplayed().performClick()
+            composeTestRule.waitForIdle()
+            composeTestRule.onNodeWithTag("mode_card_scientific").performScrollTo().performClick()
             composeTestRule.waitForIdle()
             assertEquals(CalculatorMode.SCIENTIFIC, calcVm.uiState.value.mode)
 
-            // Tap mode switcher -> jump directly to Graphing and return via Back
-            composeTestRule.onNodeWithTag("mode_switcher_button").performClick()
+            // Open Drawer -> Modes -> jump to Graphing and return via Back
+            composeTestRule.onNodeWithTag("hamburger_menu_button").performClick()
             composeTestRule.waitForIdle()
-            composeTestRule.onNodeWithTag("mode_menu_graphing").assertIsDisplayed().performClick()
+            composeTestRule.onNodeWithTag("drawer_item_modes").assertIsDisplayed().performClick()
+            composeTestRule.waitForIdle()
+            composeTestRule.onNodeWithTag("mode_card_graphing").performScrollTo().performClick()
             composeTestRule.waitForIdle()
             composeTestRule.onNodeWithTag("graphing_screen").assertIsDisplayed()
             composeTestRule.onNodeWithTag("section_back_button").performClick()
             composeTestRule.waitForIdle()
-            composeTestRule.onNodeWithTag("calculator_portrait_layout").assertIsDisplayed()
+            composeTestRule.onNodeWithTag("modes_screen").assertIsDisplayed()
 
-            // Tap mode switcher -> jump directly to Matrix and return via Back
-            composeTestRule.onNodeWithTag("mode_switcher_button").performClick()
-            composeTestRule.waitForIdle()
-            composeTestRule.onNodeWithTag("mode_menu_matrix").assertIsDisplayed().performClick()
+            // Modes -> jump to Matrix and return via Back
+            composeTestRule.onNodeWithTag("mode_card_matrix").performScrollTo().performClick()
             composeTestRule.waitForIdle()
             composeTestRule.onNodeWithTag("matrix_screen").assertIsDisplayed()
             composeTestRule.onNodeWithTag("section_back_button").performClick()
             composeTestRule.waitForIdle()
 
-            // Tap mode switcher -> jump directly to Unit Converter
-            composeTestRule.onNodeWithTag("mode_switcher_button").performClick()
+            // Open Drawer -> Unit Converter
+            composeTestRule.onNodeWithTag("hamburger_menu_button").performClick()
             composeTestRule.waitForIdle()
-            composeTestRule.onNodeWithTag("mode_menu_conversions").assertIsDisplayed().performClick()
+            composeTestRule.onNodeWithTag("drawer_item_conversions").assertIsDisplayed().performClick()
             composeTestRule.waitForIdle()
             composeTestRule.onNodeWithTag("unit_converter_category_screen").assertIsDisplayed()
 
@@ -330,19 +332,18 @@ class DesignStandardsVerificationRobolectricTest {
             composeTestRule.waitForIdle()
 
             composeTestRule.onNodeWithTag("calculator_brand_logo").assertDoesNotExist()
+            composeTestRule.onNodeWithTag("mode_switcher_button").assertDoesNotExist()
             val menu = composeTestRule.onNodeWithTag("hamburger_menu_button").assertIsDisplayed().getUnclippedBoundsInRoot()
-            val switcher = composeTestRule.onNodeWithTag("mode_switcher_button").assertIsDisplayed().getUnclippedBoundsInRoot()
             val share = composeTestRule.onNodeWithTag("share_calculation_button").assertIsDisplayed().getUnclippedBoundsInRoot()
             val save = composeTestRule.onNodeWithTag("save_calculation_button").assertIsDisplayed().getUnclippedBoundsInRoot()
             val sci = composeTestRule.onNodeWithTag("toggle_mode_button").assertIsDisplayed().getUnclippedBoundsInRoot()
 
-            assertTrue("Menu < ModeSwitcher < Share < Save < Scientific",
-                menu.right <= switcher.left + 1.dp &&
-                    switcher.right <= share.left + 1.dp &&
+            assertTrue(
+                "Menu < Share < Save < Scientific",
+                menu.right <= share.left + 1.dp &&
                     share.right <= save.left + 1.dp &&
                     save.right <= sci.left + 1.dp
             )
-            assertTrue("Mode switcher must reserve 48dp touch target", switcher.width >= 48.dp && switcher.height >= 48.dp)
         } finally {
             tactile.release()
         }

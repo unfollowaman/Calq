@@ -256,9 +256,7 @@ class UxRefinementRobolectricTest {
 
             composeTestRule.onNodeWithTag("calculator_portrait_layout").assertIsDisplayed()
             composeTestRule.onNodeWithTag("calculator_brand_logo").assertDoesNotExist()
-            val portraitSwitcherBounds = composeTestRule.onNodeWithTag("mode_switcher_button")
-                .assertIsDisplayed()
-                .getUnclippedBoundsInRoot()
+            composeTestRule.onNodeWithTag("mode_switcher_button").assertDoesNotExist()
             val portraitShareBounds = composeTestRule.onNodeWithTag("share_calculation_button")
                 .assertIsDisplayed()
                 .getUnclippedBoundsInRoot()
@@ -272,14 +270,12 @@ class UxRefinementRobolectricTest {
                 .assertIsDisplayed()
                 .getUnclippedBoundsInRoot()
             assertTrue(
-                "Portrait header order must be Hamburger < ModeSwitcher < Share < Save < Scientific",
-                portraitMenuBounds.left < portraitSwitcherBounds.left &&
-                    portraitSwitcherBounds.left < portraitShareBounds.left &&
+                "Portrait header order must be Hamburger < Share < Save < Scientific",
+                portraitMenuBounds.left < portraitShareBounds.left &&
                     portraitShareBounds.left < portraitBookmarkBounds.left &&
                     portraitBookmarkBounds.left < portraitSciBounds.left
             )
             composeTestRule.onNodeWithTag("toggle_angle_button").assertIsDisplayed()
-            composeTestRule.onNodeWithTag("mode_menu_standard").assertDoesNotExist()
 
             // Persisted mode and active calculation state must remain intact
             assertEquals(CalculatorMode.STANDARD, calcVm.uiState.value.mode)

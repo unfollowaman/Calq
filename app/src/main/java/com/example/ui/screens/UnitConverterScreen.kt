@@ -46,6 +46,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.SwapVert
+import androidx.compose.material.icons.outlined.Calculate
 import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.ErrorOutline
@@ -126,6 +127,7 @@ fun UnitConverterScreen(
     numberFormat: NumberFormatStyle,
     onOpenMenu: (() -> Unit)? = null,
     onNavigateBack: (() -> Unit)? = null,
+    onSendToCalculator: ((String) -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
@@ -307,6 +309,16 @@ fun UnitConverterScreen(
                                     tactile?.performHaptic(view, HapticType.CONFIRM)
                                 }
                             },
+                            onSendToCalculator = if (onSendToCalculator != null) {
+                                {
+                                    if (uiState.outputRaw.isNotEmpty()) {
+                                        tactile?.performHaptic(view, HapticType.TICK)
+                                        onSendToCalculator(uiState.outputRaw)
+                                    }
+                                }
+                            } else {
+                                null
+                            },
                             onSelectSourceUnit = viewModel::selectSourceUnit,
                             onSelectTargetUnit = viewModel::selectTargetUnit,
                             onToggleSign = handleToggleSign,
@@ -379,6 +391,16 @@ fun UnitConverterScreen(
                                     tactile?.performHaptic(view, HapticType.CONFIRM)
                                 }
                             },
+                            onSendToCalculator = if (onSendToCalculator != null) {
+                                {
+                                    if (uiState.outputRaw.isNotEmpty()) {
+                                        tactile?.performHaptic(view, HapticType.TICK)
+                                        onSendToCalculator(uiState.outputRaw)
+                                    }
+                                }
+                            } else {
+                                null
+                            },
                             onSelectSourceUnit = viewModel::selectSourceUnit,
                             onSelectTargetUnit = viewModel::selectTargetUnit,
                             onToggleSign = handleToggleSign,
@@ -423,6 +445,7 @@ private fun ConverterCardsContent(
     onInputFocusChanged: (Boolean) -> Unit,
     onCursorChange: (Int) -> Unit,
     onCopyOutput: () -> Unit,
+    onSendToCalculator: (() -> Unit)? = null,
     onSelectSourceUnit: (ConversionUnit) -> Unit,
     onSelectTargetUnit: (ConversionUnit) -> Unit,
     onToggleSign: () -> Unit,
@@ -626,6 +649,22 @@ private fun ConverterCardsContent(
                     )
                 }
 
+                if (onSendToCalculator != null) {
+                    IconButton(
+                        onClick = onSendToCalculator,
+                        enabled = hasValidResult,
+                        modifier = Modifier
+                            .size(CalqSpacing.touchTarget)
+                            .testTag("converter_send_to_calc_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.Calculate,
+                            contentDescription = "Use result in Calculator",
+                            tint = if (hasValidResult) colors.primary else colors.onSurfaceVariant.copy(alpha = 0.38f),
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
+                }
                 IconButton(
                     onClick = {
                         onCopyOutput()

@@ -211,6 +211,72 @@ class GraphingViewModel(
         }
     }
 
+    fun prepareExpressionFromCalculator(rawExprOrValue: String) {
+        val normalized = rawExprOrValue.trim()
+            .replace(",", "")
+            .replace('×', '*')
+            .replace('÷', '/')
+            .replace('−', '-')
+            .replace("π", "pi")
+            .replace("√(", "sqrt(")
+        if (normalized.isEmpty()) return
+
+        when (val result = GraphEvaluator.compile(normalized)) {
+            is GraphCompileResult.Success -> {
+                val compiledExpr = result.compiled.sourceExpression
+                val currentFunctions = _uiState.value.functions
+                val existing = currentFunctions.firstOrNull {
+                    it.expression.equals(compiledExpr, ignoreCase = true)
+                }
+                val updatedFunctions = if (existing != null) {
+                    currentFunctions.map { fn ->
+                        if (fn.id == existing.id) {
+                            fn.copy(isEnabled = true, compiled = result.compiled, error = null)
+                        } else {
+                            fn
+                        }
+                    }
+                } else {
+                    currentFunctions + PlottedFunction(
+                        expression = compiledExpr,
+                        colorArgb = nextColor(),
+                        isEnabled = true,
+                        compiled = result.compiled,
+                        error = null
+                    )
+                }
+                _uiState.update { state ->
+                    val updatedTrace = refreshTraceForAngleUnit(state.tracePoint, updatedFunctions, state.angleUnit)
+                    state.copy(
+                        functions = updatedFunctions,
+                        inputExpression = "",
+                        inputSelectionStart = 0,
+                        inputSelectionEnd = 0,
+                        editingFunctionId = null,
+                        inputError = null,
+                        tracePoint = updatedTrace,
+                        addSuccessEventId = state.addSuccessEventId + 1L
+                    )
+                }
+                val latest = _uiState.value
+                persistFunctionsState(latest.functions)
+                persistInputState(latest)
+            }
+            is GraphCompileResult.Error -> {
+                _uiState.update { state ->
+                    state.copy(
+                        inputExpression = normalized,
+                        inputSelectionStart = normalized.length,
+                        inputSelectionEnd = normalized.length,
+                        editingFunctionId = null,
+                        inputError = null
+                    )
+                }
+                persistInputState(_uiState.value)
+            }
+        }
+    }
+
     fun toggleFunctionEnabled(id: String) {
         _uiState.update { state ->
             val updated = state.functions.map { fn ->

@@ -66,9 +66,12 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -209,6 +212,7 @@ private fun CalqAppShellContent(
     val drawerScrollState = rememberScrollState()
     val scope = rememberCoroutineScope()
     val snackbarHostState = remember { SnackbarHostState() }
+    var pendingConverterValue by rememberSaveable { mutableStateOf<String?>(null) }
 
     val historyUndoBatch = remember { PendingUndoBatch<CalculationEntity, Long> { it.id } }
     val savedUndoBatch = remember { PendingUndoBatch<SavedCalculationEntity, Long> { it.id } }
@@ -490,6 +494,17 @@ private fun CalqAppShellContent(
                                 }
                             },
                             onOpenConversions = { navigateToTopLevel(CalqRoutes.CONVERSIONS) },
+                            onSendToConverter = { numericValue ->
+                                pendingConverterValue = numericValue
+                                navigateToTopLevel(CalqRoutes.CONVERSIONS)
+                            },
+                            onSendToGraph = { exprOrValue ->
+                                resolveGraphingViewModel().prepareExpressionFromCalculator(exprOrValue)
+                                showStatusSnackbar("Sent to Graphing")
+                                navController.navigate(CalqRoutes.GRAPHING) {
+                                    launchSingleTop = true
+                                }
+                            },
                             onShowMessage = showStatusSnackbar
                         )
                     }
@@ -537,8 +552,17 @@ private fun CalqAppShellContent(
 
                     composable(CalqRoutes.CONVERSIONS) {
                         UnitConverterCategoryScreen(
+                            carriedValue = pendingConverterValue,
+                            onClearCarriedValue = { pendingConverterValue = null },
                             onSelectCategory = { category ->
-                                resolveUnitConverterViewModel().selectCategory(category)
+                                val unitVm = resolveUnitConverterViewModel()
+                                val carried = pendingConverterValue
+                                if (carried != null) {
+                                    unitVm.prefillValue(carried, targetCategory = category)
+                                    pendingConverterValue = null
+                                } else {
+                                    unitVm.selectCategory(category)
+                                }
                                 navController.navigate(CalqRoutes.conversionDetailRoute(category)) {
                                     launchSingleTop = true
                                 }
@@ -570,7 +594,12 @@ private fun CalqAppShellContent(
                             viewModel = unitConverterViewModel,
                             numberFormat = prefs.numberFormat,
                             onOpenMenu = null,
-                            onNavigateBack = navigateBackToPrevious
+                            onNavigateBack = navigateBackToPrevious,
+                            onSendToCalculator = { rawValue ->
+                                calculatorViewModel.loadExternalValue(rawValue)
+                                navigateToTopLevel(CalqRoutes.CALCULATOR)
+                                showStatusSnackbar("Loaded value into Calculator")
+                            }
                         )
                     }
 
@@ -600,7 +629,16 @@ private fun CalqAppShellContent(
                         FormulaLibraryScreen(
                             viewModel = formulaLibraryViewModel,
                             onOpenMenu = openDrawer,
-                            onNavigateBack = null
+                            onNavigateBack = null,
+                            onSendToCalculator = { rawValue ->
+                                calculatorViewModel.loadExternalValue(rawValue)
+                                navigateToTopLevel(CalqRoutes.CALCULATOR)
+                                showStatusSnackbar("Loaded value into Calculator")
+                            },
+                            onSendToConverter = { rawValue ->
+                                pendingConverterValue = rawValue
+                                navigateToTopLevel(CalqRoutes.CONVERSIONS)
+                            }
                         )
                     }
 
@@ -640,7 +678,12 @@ private fun CalqAppShellContent(
                             viewModel = matrixViewModel,
                             numberFormat = prefs.numberFormat,
                             onOpenMenu = null,
-                            onNavigateBack = navigateBackToPrevious
+                            onNavigateBack = navigateBackToPrevious,
+                            onSendToCalculator = { rawValue ->
+                                calculatorViewModel.loadExternalValue(rawValue)
+                                navigateToTopLevel(CalqRoutes.CALCULATOR)
+                                showStatusSnackbar("Loaded value into Calculator")
+                            }
                         )
                     }
                 }

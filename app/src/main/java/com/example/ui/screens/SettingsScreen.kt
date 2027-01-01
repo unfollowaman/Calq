@@ -1,10 +1,5 @@
 package com.example.ui.screens
 
-import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.snap
-import androidx.compose.animation.core.tween
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -28,33 +23,23 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
-import androidx.compose.material.icons.filled.KeyboardArrowDown
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.layout.boundsInRoot
-import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.audio.LocalTactileFeedback
@@ -65,14 +50,13 @@ import com.example.math.NumberFormatStyle
 import com.example.math.NumberFormatter
 import com.example.ui.components.CalqPillSwitch
 import com.example.ui.components.CalqSectionTopBar
+import com.example.ui.components.CalqSegmentedControl
 import com.example.ui.components.elasticOverscroll
 import com.example.ui.theme.CalqMonoTypography
-import com.example.ui.theme.CalqMotion
 import com.example.ui.theme.CalqShapes
 import com.example.ui.theme.CalqSpacing
 import com.example.ui.theme.LocalCalqColors
 import com.example.ui.theme.LocalThemeWipeController
-import com.example.ui.theme.rememberReducedMotion
 import com.example.viewmodel.SettingsViewModel
 
 @Composable
@@ -113,36 +97,40 @@ fun SettingsScreen(
                 .elasticOverscroll(Orientation.Vertical),
             contentPadding = PaddingValues(bottom = 32.dp)
         ) {
-            // 1. Angle Unit Dropdown Row
+            // 1. Angle Unit Tactile Segmented Control (DEG | RAD)
             item {
-                SettingsDropdownRow(
+                SettingsSegmentedRow(
                     title = "Angle Unit",
                     subtitle = "Trigonometric input and evaluation unit",
-                    selectedLabel = if (prefs.angleUnit == AngleUnit.DEG) "Degree (DEG)" else "Radian (RAD)",
+                    trailingValue = if (prefs.angleUnit == AngleUnit.DEG) "Degree (DEG)" else "Radian (RAD)",
                     options = AngleUnit.entries,
-                    optionLabel = { unit -> if (unit == AngleUnit.DEG) "Degree (DEG)" else "Radian (RAD)" },
-                    isOptionSelected = { it == prefs.angleUnit },
+                    selectedOption = prefs.angleUnit,
+                    optionLabel = { unit -> unit.name },
+                    useMonospace = true,
                     onSelect = { viewModel.setAngleUnit(it) },
-                    testTag = "settings_angle_${prefs.angleUnit.name}",
                     optionTestTag = { "settings_angle_${it.name}" }
                 )
                 SettingsRowDivider()
             }
 
-            // 2. Display Format Dropdown Row (with live numeric preview)
+            // 2. Display Format Tactile Segmented Control (Standard | Grouped | Scientific)
             item {
                 val currentSample = NumberFormatter.formatDouble(12345.6789, prefs.numberFormat)
-                SettingsDropdownRow(
+                SettingsSegmentedRow(
                     title = "Display Format",
-                    subtitle = "Preview: $currentSample",
-                    selectedLabel = prefs.numberFormat.label,
+                    subtitle = prefs.numberFormat.description,
+                    trailingValue = currentSample,
+                    useMonospaceTrailing = true,
                     options = NumberFormatStyle.entries,
+                    selectedOption = prefs.numberFormat,
                     optionLabel = { style ->
-                        "${style.label}  (${NumberFormatter.formatDouble(12345.6789, style)})"
+                        when (style) {
+                            NumberFormatStyle.STANDARD -> "Standard"
+                            NumberFormatStyle.THOUSANDS_SEPARATORS -> "Grouped"
+                            NumberFormatStyle.SCIENTIFIC -> "Scientific"
+                        }
                     },
-                    isOptionSelected = { it == prefs.numberFormat },
                     onSelect = { viewModel.setNumberFormat(it) },
-                    testTag = "settings_format_${prefs.numberFormat.name}",
                     optionTestTag = { "settings_format_${it.name}" }
                 )
                 SettingsRowDivider()
@@ -267,22 +255,22 @@ fun SettingsScreen(
                 SettingsRowDivider()
             }
 
-            // 6. Theme Selector Row (Light / Dark / System)
+            // 6. Theme Selector Tactile Segmented Control (Light | Dark | System)
             item {
-                SettingsDropdownRow(
+                SettingsSegmentedRow(
                     title = "Theme",
                     subtitle = prefs.themeMode.subtitle,
-                    selectedLabel = prefs.themeMode.displayName,
+                    trailingValue = prefs.themeMode.displayName,
                     options = AppThemeMode.entries,
+                    selectedOption = prefs.themeMode,
                     optionLabel = { mode -> mode.displayName },
-                    isOptionSelected = { it == prefs.themeMode },
-                    onBeforeSelect = { toggleOrigin ->
-                        if (toggleOrigin != null) {
-                            themeWipeController?.prepareWipeFrom(toggleOrigin)
+                    onBeforeSelect = { chosenMode, segmentOrigin ->
+                        if (chosenMode != prefs.themeMode && segmentOrigin != null) {
+                            themeWipeController?.prepareWipeFrom(segmentOrigin)
                         }
                     },
                     onSelect = { viewModel.setThemeMode(it) },
-                    testTag = "settings_dark_theme_switch",
+                    rowModifier = Modifier.testTag("settings_dark_theme_switch"),
                     optionTestTag = { mode ->
                         when (mode) {
                             AppThemeMode.LIGHT -> "settings_theme_light"
@@ -362,56 +350,45 @@ private fun SettingsToggleRow(
 }
 
 @Composable
-private fun <T> SettingsDropdownRow(
+private fun <T> SettingsSegmentedRow(
     title: String,
     subtitle: String,
-    selectedLabel: String,
+    trailingValue: String,
     options: List<T>,
+    selectedOption: T,
     optionLabel: (T) -> String,
-    isOptionSelected: (T) -> Boolean,
-    onBeforeSelect: ((Offset?) -> Unit)? = null,
     onSelect: (T) -> Unit,
-    testTag: String,
-    optionTestTag: (T) -> String
+    optionTestTag: (T) -> String,
+    useMonospace: Boolean = false,
+    useMonospaceTrailing: Boolean = false,
+    onBeforeSelect: ((T, Offset?) -> Unit)? = null,
+    rowModifier: Modifier = Modifier
 ) {
     val colors = LocalCalqColors.current
-    val reducedMotion = rememberReducedMotion()
-    var expanded by remember { mutableStateOf(false) }
-    var anchorCenterInRoot by remember { mutableStateOf<Offset?>(null) }
-    val chevronRotation by animateFloatAsState(
-        targetValue = if (expanded) 180f else 0f,
-        animationSpec = if (reducedMotion) {
-            snap()
-        } else {
-            tween(
-                durationMillis = CalqMotion.dropdownChevronDurationMs,
-                easing = FastOutSlowInEasing
-            )
-        },
-        label = "settingsDropdownChevronRotation"
-    )
-
-    Row(
+    Column(
         modifier = Modifier
             .fillMaxWidth()
-            .defaultMinSize(minHeight = 72.dp)
-            .clickable(role = Role.DropdownList) { expanded = true }
-            .padding(horizontal = CalqSpacing.pageMargin, vertical = 12.dp)
-            .testTag(testTag),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically
+            .then(rowModifier)
+            .padding(horizontal = CalqSpacing.pageMargin, vertical = 16.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
-        Column(
-            modifier = Modifier
-                .weight(1f)
-                .padding(end = 12.dp),
-            verticalArrangement = Arrangement.spacedBy(2.dp)
-        ) {
-            Text(
-                text = title,
-                style = MaterialTheme.typography.titleMedium,
-                color = colors.onSurface
-            )
+        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.titleMedium,
+                    color = colors.onSurface
+                )
+                Text(
+                    text = trailingValue,
+                    style = if (useMonospaceTrailing) CalqMonoTypography.monoSmall else MaterialTheme.typography.labelLarge,
+                    color = colors.onSurfaceVariant
+                )
+            }
             Text(
                 text = subtitle,
                 style = MaterialTheme.typography.bodySmall,
@@ -419,66 +396,14 @@ private fun <T> SettingsDropdownRow(
             )
         }
 
-        Box {
-            Surface(
-                onClick = { expanded = true },
-                shape = CalqShapes.default,
-                color = colors.surfaceContainerLow,
-                border = BorderStroke(CalqSpacing.divider, colors.outlineVariant),
-                modifier = Modifier
-                    .defaultMinSize(minHeight = CalqSpacing.touchTarget)
-                    .onGloballyPositioned { coords ->
-                        anchorCenterInRoot = coords.boundsInRoot().center
-                    }
-            ) {
-                Row(
-                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    Text(
-                        text = selectedLabel,
-                        style = MaterialTheme.typography.labelLarge,
-                        color = colors.onSurface
-                    )
-                    Icon(
-                        imageVector = Icons.Default.KeyboardArrowDown,
-                        contentDescription = "Change $title",
-                        tint = colors.onSurface,
-                        modifier = Modifier
-                            .size(18.dp)
-                            .graphicsLayer { rotationZ = chevronRotation }
-                    )
-                }
-            }
-
-            DropdownMenu(
-                expanded = expanded,
-                onDismissRequest = { expanded = false },
-                modifier = Modifier
-                    .background(if (colors.isDark) colors.surfaceContainerLow else colors.surfaceContainerLowest)
-                    .border(CalqSpacing.divider, colors.outlineVariant, CalqShapes.default)
-            ) {
-                options.forEach { option ->
-                    val selected = isOptionSelected(option)
-                    DropdownMenuItem(
-                        text = {
-                            Text(
-                                text = optionLabel(option),
-                                style = MaterialTheme.typography.bodyMedium,
-                                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
-                                color = if (selected) colors.primary else colors.onSurface
-                            )
-                        },
-                        onClick = {
-                            onBeforeSelect?.invoke(anchorCenterInRoot)
-                            onSelect(option)
-                            expanded = false
-                        },
-                        modifier = Modifier.testTag(optionTestTag(option))
-                    )
-                }
-            }
-        }
+        CalqSegmentedControl(
+            options = options,
+            selectedOption = selectedOption,
+            optionLabel = optionLabel,
+            onSelect = onSelect,
+            useMonospace = useMonospace,
+            optionTestTag = optionTestTag,
+            onBeforeSelect = onBeforeSelect
+        )
     }
 }

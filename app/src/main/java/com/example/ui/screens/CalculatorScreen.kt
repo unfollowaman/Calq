@@ -56,18 +56,11 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.Backspace
 import androidx.compose.material.icons.automirrored.outlined.ShowChart
 import androidx.compose.material.icons.outlined.BookmarkBorder
-import androidx.compose.material.icons.outlined.Calculate
 import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.ContentCopy
-import androidx.compose.material.icons.outlined.Functions
-import androidx.compose.material.icons.outlined.GridOn
-import androidx.compose.material.icons.outlined.GridView
 import androidx.compose.material.icons.outlined.History
-import androidx.compose.material.icons.outlined.KeyboardArrowDown
 import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material.icons.outlined.SwapHoriz
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -142,6 +135,8 @@ import com.example.ui.calculator.CalculationPngExporter
 import com.example.ui.components.CalqScientificKey
 import com.example.ui.components.CalqScientificModeIcon
 import com.example.ui.components.LocalIsDrawerOpen
+import com.example.ui.components.TypesetMathText
+import com.example.ui.components.buildInteractiveTypesetMath
 import com.example.ui.components.calqDottedSurface
 import com.example.ui.components.elasticOverscroll
 import com.example.ui.theme.CalqMonoTypography
@@ -207,6 +202,8 @@ fun CalculatorScreen(
     onOpenGraphing: (() -> Unit)? = null,
     onOpenMatrix: (() -> Unit)? = null,
     onOpenConversions: (() -> Unit)? = null,
+    onSendToConverter: ((numericValue: String) -> Unit)? = null,
+    onSendToGraph: ((expressionOrValue: String) -> Unit)? = null,
     onShowMessage: ((String) -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
@@ -241,6 +238,18 @@ fun CalculatorScreen(
         animationSpec = tween(durationMillis = if (reducedMotion) 0 else CalqMotion.exitDurationMs),
         label = "sciToggleBg"
     )
+    val rawNumericForHandoff = remember(sessionState.expression, primaryResultText, isResultErrorState) {
+        if (isResultErrorState) return@remember null
+        val cleaned = primaryResultText.trim().replace(",", "")
+        val num = cleaned.toDoubleOrNull() ?: return@remember null
+        if (!num.isFinite()) return@remember null
+        if (sessionState.expression.isBlank() && cleaned == "0") return@remember null
+        cleaned
+    }
+    val exprForGraphHandoff = remember(sessionState.expression, rawNumericForHandoff, isResultErrorState) {
+        if (isResultErrorState) return@remember null
+        sessionState.expression.trim().takeIf { it.isNotEmpty() } ?: rawNumericForHandoff
+    }
     val sciToggleTint by animateColorAsState(
         targetValue = if (isScientific) colors.primary else colors.onSurface,
         animationSpec = tween(durationMillis = if (reducedMotion) 0 else CalqMotion.exitDurationMs),
@@ -317,6 +326,18 @@ fun CalculatorScreen(
                 onOpenGraphing = onOpenGraphing,
                 onOpenMatrix = onOpenMatrix,
                 onOpenConversions = onOpenConversions,
+                onSendToConverter = if (onSendToConverter != null) {
+                    { rawNumericForHandoff?.let(onSendToConverter) }
+                } else {
+                    null
+                },
+                canSendToConverter = rawNumericForHandoff != null,
+                onSendToGraph = if (onSendToGraph != null) {
+                    { exprForGraphHandoff?.let(onSendToGraph) }
+                } else {
+                    null
+                },
+                canSendToGraph = exprForGraphHandoff != null,
                 availableHeight = maxHeight,
                 modifier = Modifier.fillMaxSize()
             )
@@ -347,7 +368,7 @@ fun CalculatorScreen(
                     .fillMaxSize()
                     .testTag("calculator_portrait_layout")
             ) {
-                // 1. Refined Home Header: Menu → Mode Switcher (Left) | Share → Save → Scientific (Right)
+                // 1. Refined Home Header: Menu (Left) | Share → Save → Scientific (Right)
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -356,37 +377,17 @@ fun CalculatorScreen(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(2.dp)
+                    IconButton(
+                        onClick = onOpenMenu,
+                        modifier = Modifier
+                            .size(CalqSpacing.touchTarget)
+                            .testTag("hamburger_menu_button")
                     ) {
-                        IconButton(
-                            onClick = onOpenMenu,
-                            modifier = Modifier
-                                .size(CalqSpacing.touchTarget)
-                                .testTag("hamburger_menu_button")
-                        ) {
-                            CalqHamburgerCloseIcon(
-                                isOpen = isDrawerOpen,
-                                tint = colors.onSurface,
-                                iconSize = 25.dp,
-                                contentDescription = if (isDrawerOpen) "Close Navigation Menu" else "Open Navigation Menu"
-                            )
-                        }
-
-                        TopBarModeSwitcher(
-                            currentMode = sessionState.mode,
-                            onSelectStandard = {
-                                soundManager.performHaptic(view, HapticType.TOGGLE)
-                                viewModel.setMode(CalculatorMode.STANDARD)
-                            },
-                            onSelectScientific = {
-                                soundManager.performHaptic(view, HapticType.TOGGLE)
-                                viewModel.setMode(CalculatorMode.SCIENTIFIC)
-                            },
-                            onOpenGraphing = onOpenGraphing,
-                            onOpenMatrix = onOpenMatrix,
-                            onOpenConversions = onOpenConversions
+                        CalqHamburgerCloseIcon(
+                            isOpen = isDrawerOpen,
+                            tint = colors.onSurface,
+                            iconSize = 25.dp,
+                            contentDescription = if (isDrawerOpen) "Close Navigation Menu" else "Open Navigation Menu"
                         )
                     }
 
@@ -492,6 +493,28 @@ fun CalculatorScreen(
                         soundManager.performHaptic(view, HapticType.TICK)
                         showQuickHistory = true
                     },
+                    onSendToConverter = if (onSendToConverter != null) {
+                        {
+                            rawNumericForHandoff?.let { value ->
+                                soundManager.performHaptic(view, HapticType.TICK)
+                                onSendToConverter(value)
+                            }
+                        }
+                    } else {
+                        null
+                    },
+                    canSendToConverter = rawNumericForHandoff != null,
+                    onSendToGraph = if (onSendToGraph != null) {
+                        {
+                            exprForGraphHandoff?.let { expr ->
+                                soundManager.performHaptic(view, HapticType.TICK)
+                                onSendToGraph(expr)
+                            }
+                        }
+                    } else {
+                        null
+                    },
+                    canSendToGraph = exprForGraphHandoff != null,
                     modifier = Modifier
                         .weight(1f)
                         .fillMaxWidth()
@@ -784,8 +807,9 @@ private fun QuickHistoryDialog(
                                     .weight(1f)
                                     .padding(end = 8.dp)
                             ) {
-                                Text(
-                                    text = entry.expression,
+                                TypesetMathText(
+                                    expression = entry.expression,
+                                    enableSubscripts = false,
                                     style = CalqMonoTypography.monoSmall,
                                     color = colors.onSurfaceVariant,
                                     maxLines = 1,
@@ -934,6 +958,10 @@ private fun StitchCalculatorDisplay(
     onToggleAngleUnit: () -> Unit,
     onCursorChange: (Int) -> Unit = {},
     onOpenRecentHistory: (() -> Unit)? = null,
+    onSendToConverter: (() -> Unit)? = null,
+    canSendToConverter: Boolean = false,
+    onSendToGraph: (() -> Unit)? = null,
+    canSendToGraph: Boolean = false,
     modifier: Modifier = Modifier
 ) {
     val colors = LocalCalqColors.current
@@ -947,6 +975,17 @@ private fun StitchCalculatorDisplay(
     val lifecycleOwner = LocalLifecycleOwner.current
     var exprTextLayout by remember { mutableStateOf<TextLayoutResult?>(null) }
     val clampedCursor = cursorIndex.coerceIn(0, expression.length)
+    val typesetExpr = remember(expression, colors.primary) {
+        buildInteractiveTypesetMath(
+            rawExpression = expression,
+            caretHintColor = colors.primary.copy(alpha = 0.7f),
+            operatorTint = null
+        )
+    }
+    val visualCursor = remember(typesetExpr, clampedCursor) {
+        typesetExpr.toVisualOffset(clampedCursor)
+            .coerceIn(0, typesetExpr.annotatedText.length)
+    }
     val caretAlphaAnim = remember { Animatable(if (showExpressionCursor) 1f else 0f) }
     var caretActivityNonce by remember { mutableLongStateOf(0L) }
     LaunchedEffect(
@@ -1069,13 +1108,14 @@ private fun StitchCalculatorDisplay(
     val hasNonZeroContent = expression.isNotEmpty() || primaryResult != "0" || isErrorState
     val isPendingClearLaunch = clearEventId > lastHandledClearEventId
 
-    LaunchedEffect(expression, clampedCursor, exprTextLayout, exprScrollState.maxValue, isLandscape) {
+    LaunchedEffect(expression, visualCursor, exprTextLayout, exprScrollState.maxValue, isLandscape) {
         if (expression.isEmpty() || clampedCursor >= expression.length) {
             exprScrollState.scrollTo(exprScrollState.maxValue)
         } else {
             val layout = exprTextLayout
             if (layout != null && exprScrollState.viewportSize > 0) {
-                val caretRect = layout.getCursorRect(clampedCursor)
+                val safeVisualCursor = visualCursor.coerceIn(0, layout.layoutInput.text.length)
+                val caretRect = layout.getCursorRect(safeVisualCursor)
                 val viewport = exprScrollState.viewportSize
                 val margin = with(density) { 24.dp.roundToPx() }
                 if (isLandscape) {
@@ -1409,6 +1449,38 @@ private fun StitchCalculatorDisplay(
                                 modifier = Modifier.size(18.dp)
                             )
                         }
+                        if (onSendToConverter != null) {
+                            IconButton(
+                                onClick = onSendToConverter,
+                                enabled = canSendToConverter,
+                                modifier = Modifier
+                                    .size(CalqSpacing.touchTarget)
+                                    .testTag("calc_send_to_converter_button")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Outlined.SwapHoriz,
+                                    contentDescription = "Send to Unit Converter",
+                                    tint = if (canSendToConverter) colors.onSurfaceVariant else colors.onSurfaceVariant.copy(alpha = 0.35f),
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
+                        }
+                        if (onSendToGraph != null) {
+                            IconButton(
+                                onClick = onSendToGraph,
+                                enabled = canSendToGraph,
+                                modifier = Modifier
+                                    .size(CalqSpacing.touchTarget)
+                                    .testTag("calc_send_to_graph_button")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.AutoMirrored.Outlined.ShowChart,
+                                    contentDescription = "Plot in Graphing",
+                                    tint = if (canSendToGraph) colors.onSurfaceVariant else colors.onSurfaceVariant.copy(alpha = 0.35f),
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
+                        }
                         AnimatedVisibility(
                             visible = recentlyCopied,
                             enter = if (reducedMotion) EnterTransition.None else fadeIn(tween(120)),
@@ -1442,7 +1514,7 @@ private fun StitchCalculatorDisplay(
                             contentAlignment = Alignment.CenterEnd
                         ) {
                             Text(
-                                text = expression.ifEmpty { " " },
+                                text = if (expression.isEmpty()) AnnotatedString(" ") else typesetExpr.annotatedText,
                                 style = MaterialTheme.typography.headlineMedium.copy(
                                     fontWeight = FontWeight.Normal,
                                     fontSize = expressionFontSize,
@@ -1454,14 +1526,15 @@ private fun StitchCalculatorDisplay(
                                 onTextLayout = { exprTextLayout = it },
                                 modifier = Modifier
                                     .padding(vertical = 2.dp)
-                                    .pointerInput(expression, isErrorState) {
+                                    .pointerInput(expression, typesetExpr, isErrorState) {
                                         if (expression.isNotEmpty() && !isErrorState) {
                                             detectTapGestures { tapOffset ->
                                                 val layout = exprTextLayout
                                                 if (layout != null) {
-                                                    val offset = layout.getOffsetForPosition(tapOffset)
+                                                    val visualOffset = layout.getOffsetForPosition(tapOffset)
+                                                    val rawOffset = typesetExpr.toRawOffset(visualOffset)
                                                     caretActivityNonce += 1L
-                                                    onCursorChange(offset.coerceIn(0, expression.length))
+                                                    onCursorChange(rawOffset.coerceIn(0, expression.length))
                                                 }
                                             }
                                         }
@@ -1470,7 +1543,10 @@ private fun StitchCalculatorDisplay(
                                         drawContent()
                                         val currentCaretAlpha = caretAlphaAnim.value
                                         if (showExpressionCursor && activeGhost == null && currentCaretAlpha > 0.01f && expression.isNotEmpty()) {
-                                            val caretRect = exprTextLayout?.getCursorRect(clampedCursor)
+                                            val layout = exprTextLayout
+                                            val caretRect = layout?.let {
+                                                it.getCursorRect(visualCursor.coerceIn(0, it.layoutInput.text.length))
+                                            }
                                             if (caretRect != null) {
                                                 val strokeWidthPx = 2.dp.toPx()
                                                 val x = caretRect.left.coerceIn(strokeWidthPx / 2f, size.width - strokeWidthPx / 2f)
@@ -1570,29 +1646,73 @@ private fun StitchCalculatorDisplay(
                     modifier = Modifier.fillMaxSize(),
                     horizontalAlignment = Alignment.End
                 ) {
-                    // Top Row: Interactive DEG/RAD Pill + Quick History (Top-Left)
+                    // Top Row: Interactive DEG/RAD Pill + Quick History (Top-Left) & Cross-Tool Actions (Top-Right)
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.Start
+                        horizontalArrangement = Arrangement.SpaceBetween
                     ) {
-                        AngleUnitBadgePill(
-                            angleUnit = angleUnit,
-                            onClick = onToggleAngleUnit
-                        )
-                        if (onOpenRecentHistory != null) {
-                            IconButton(
-                                onClick = onOpenRecentHistory,
-                                modifier = Modifier
-                                    .size(CalqSpacing.touchTarget)
-                                    .testTag("calculator_history_button")
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.Start
+                        ) {
+                            AngleUnitBadgePill(
+                                angleUnit = angleUnit,
+                                onClick = onToggleAngleUnit
+                            )
+                            if (onOpenRecentHistory != null) {
+                                IconButton(
+                                    onClick = onOpenRecentHistory,
+                                    modifier = Modifier
+                                        .size(CalqSpacing.touchTarget)
+                                        .testTag("calculator_history_button")
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Outlined.History,
+                                        contentDescription = "Quick History",
+                                        tint = if (hasHistory) colors.onSurfaceVariant else colors.onSurfaceVariant.copy(alpha = 0.55f),
+                                        modifier = Modifier.size(19.dp)
+                                    )
+                                }
+                            }
+                        }
+                        if (onSendToConverter != null || onSendToGraph != null) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.End
                             ) {
-                                Icon(
-                                    imageVector = Icons.Outlined.History,
-                                    contentDescription = "Quick History",
-                                    tint = if (hasHistory) colors.onSurfaceVariant else colors.onSurfaceVariant.copy(alpha = 0.55f),
-                                    modifier = Modifier.size(19.dp)
-                                )
+                                if (onSendToConverter != null) {
+                                    IconButton(
+                                        onClick = onSendToConverter,
+                                        enabled = canSendToConverter,
+                                        modifier = Modifier
+                                            .size(CalqSpacing.touchTarget)
+                                            .testTag("calc_send_to_converter_button")
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Outlined.SwapHoriz,
+                                            contentDescription = "Send to Unit Converter",
+                                            tint = if (canSendToConverter) colors.onSurfaceVariant else colors.onSurfaceVariant.copy(alpha = 0.35f),
+                                            modifier = Modifier.size(19.dp)
+                                        )
+                                    }
+                                }
+                                if (onSendToGraph != null) {
+                                    IconButton(
+                                        onClick = onSendToGraph,
+                                        enabled = canSendToGraph,
+                                        modifier = Modifier
+                                            .size(CalqSpacing.touchTarget)
+                                            .testTag("calc_send_to_graph_button")
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.AutoMirrored.Outlined.ShowChart,
+                                            contentDescription = "Plot in Graphing",
+                                            tint = if (canSendToGraph) colors.onSurfaceVariant else colors.onSurfaceVariant.copy(alpha = 0.35f),
+                                            modifier = Modifier.size(19.dp)
+                                        )
+                                    }
+                                }
                             }
                         }
                     }
@@ -1622,7 +1742,7 @@ private fun StitchCalculatorDisplay(
                                 contentAlignment = Alignment.BottomEnd
                             ) {
                                 Text(
-                                    text = expression.ifEmpty { " " },
+                                    text = if (expression.isEmpty()) AnnotatedString(" ") else typesetExpr.annotatedText,
                                     style = MaterialTheme.typography.headlineMedium.copy(
                                         fontWeight = FontWeight.Normal,
                                         fontSize = expressionFontSize,
@@ -1634,14 +1754,15 @@ private fun StitchCalculatorDisplay(
                                     onTextLayout = { exprTextLayout = it },
                                     modifier = Modifier
                                         .padding(vertical = 2.dp)
-                                        .pointerInput(expression, isErrorState) {
+                                        .pointerInput(expression, typesetExpr, isErrorState) {
                                             if (expression.isNotEmpty() && !isErrorState) {
                                                 detectTapGestures { tapOffset ->
                                                     val layout = exprTextLayout
                                                     if (layout != null) {
-                                                        val offset = layout.getOffsetForPosition(tapOffset)
+                                                        val visualOffset = layout.getOffsetForPosition(tapOffset)
+                                                        val rawOffset = typesetExpr.toRawOffset(visualOffset)
                                                         caretActivityNonce += 1L
-                                                        onCursorChange(offset.coerceIn(0, expression.length))
+                                                        onCursorChange(rawOffset.coerceIn(0, expression.length))
                                                     }
                                                 }
                                             }
@@ -1650,7 +1771,10 @@ private fun StitchCalculatorDisplay(
                                             drawContent()
                                             val currentCaretAlpha = caretAlphaAnim.value
                                             if (showExpressionCursor && activeGhost == null && currentCaretAlpha > 0.01f && expression.isNotEmpty()) {
-                                                val caretRect = exprTextLayout?.getCursorRect(clampedCursor)
+                                                val layout = exprTextLayout
+                                                val caretRect = layout?.let {
+                                                    it.getCursorRect(visualCursor.coerceIn(0, it.layoutInput.text.length))
+                                                }
                                                 if (caretRect != null) {
                                                     val strokeWidthPx = 2.dp.toPx()
                                                     val x = caretRect.left.coerceIn(strokeWidthPx / 2f, size.width - strokeWidthPx / 2f)
@@ -1824,8 +1948,9 @@ private fun StitchCalculatorDisplay(
                                         .clipToBounds(),
                                     contentAlignment = Alignment.BottomEnd
                                 ) {
-                                    Text(
-                                        text = activeGhost.expression.ifEmpty { " " },
+                                    TypesetMathText(
+                                        expression = activeGhost.expression.ifEmpty { " " },
+                                        enableSubscripts = false,
                                         style = MaterialTheme.typography.headlineMedium.copy(
                                             fontWeight = FontWeight.Normal,
                                             fontSize = activeGhost.expressionFontSize,
@@ -1939,8 +2064,9 @@ private fun StitchCalculatorDisplay(
                             .clipToBounds(),
                         contentAlignment = Alignment.CenterEnd
                     ) {
-                        Text(
-                            text = activeGhost.expression.ifEmpty { " " },
+                        TypesetMathText(
+                            expression = activeGhost.expression.ifEmpty { " " },
+                            enableSubscripts = false,
                             style = MaterialTheme.typography.headlineMedium.copy(
                                 fontWeight = FontWeight.Normal,
                                 fontSize = activeGhost.expressionFontSize,
@@ -2622,6 +2748,10 @@ private fun LandscapeCalculatorLayout(
     onOpenGraphing: (() -> Unit)?,
     onOpenMatrix: (() -> Unit)?,
     onOpenConversions: (() -> Unit)?,
+    onSendToConverter: (() -> Unit)? = null,
+    canSendToConverter: Boolean = false,
+    onSendToGraph: (() -> Unit)? = null,
+    canSendToGraph: Boolean = false,
     availableHeight: Dp,
     modifier: Modifier = Modifier
 ) {
@@ -2716,20 +2846,6 @@ private fun LandscapeCalculatorLayout(
                         modifier = Modifier.size(20.dp)
                     )
                 }
-                TopBarModeSwitcher(
-                    currentMode = sessionState.mode,
-                    onSelectStandard = {
-                        soundManager.performHaptic(view, HapticType.TOGGLE)
-                        viewModel.setMode(CalculatorMode.STANDARD)
-                    },
-                    onSelectScientific = {
-                        soundManager.performHaptic(view, HapticType.TOGGLE)
-                        viewModel.setMode(CalculatorMode.SCIENTIFIC)
-                    },
-                    onOpenGraphing = onOpenGraphing,
-                    onOpenMatrix = onOpenMatrix,
-                    onOpenConversions = onOpenConversions
-                )
             }
 
             VerticalDivider(thickness = CalqSpacing.divider, color = colors.gridBorder)
@@ -2761,6 +2877,10 @@ private fun LandscapeCalculatorLayout(
                     viewModel.setCursorIndex(index)
                 },
                 onOpenRecentHistory = onOpenRecentHistory,
+                onSendToConverter = onSendToConverter,
+                canSendToConverter = canSendToConverter,
+                onSendToGraph = onSendToGraph,
+                canSendToGraph = canSendToGraph,
                 modifier = Modifier
                     .weight(1f)
                     .fillMaxHeight()
@@ -3255,178 +3375,5 @@ private fun LandscapeSciCell(
         modifier = modifier,
         onClick = onClick
     )
-}
-
-@Composable
-private fun TopBarModeSwitcher(
-    currentMode: CalculatorMode,
-    onSelectStandard: () -> Unit,
-    onSelectScientific: () -> Unit,
-    onOpenGraphing: (() -> Unit)?,
-    onOpenMatrix: (() -> Unit)?,
-    onOpenConversions: (() -> Unit)?,
-    modifier: Modifier = Modifier
-) {
-    val colors = LocalCalqColors.current
-    var expanded by remember { mutableStateOf(false) }
-
-    Box(modifier = modifier) {
-        IconButton(
-            onClick = { expanded = true },
-            modifier = Modifier
-                .size(CalqSpacing.touchTarget)
-                .testTag("mode_switcher_button")
-        ) {
-            Surface(
-                shape = CalqShapes.default,
-                color = colors.surfaceContainerLow,
-                border = BorderStroke(CalqSpacing.divider, colors.gridBorder),
-                modifier = Modifier.size(width = 38.dp, height = 30.dp)
-            ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .padding(horizontal = 4.dp),
-                    horizontalArrangement = Arrangement.Center,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Icon(
-                        imageVector = Icons.Outlined.GridView,
-                        contentDescription = "Switch Calculator Mode",
-                        tint = colors.onSurface,
-                        modifier = Modifier.size(16.dp)
-                    )
-                    Icon(
-                        imageVector = Icons.Outlined.KeyboardArrowDown,
-                        contentDescription = null,
-                        tint = colors.onSurfaceVariant,
-                        modifier = Modifier.size(14.dp)
-                    )
-                }
-            }
-        }
-
-        DropdownMenu(
-            expanded = expanded,
-            onDismissRequest = { expanded = false },
-            modifier = Modifier
-                .background(if (colors.isDark) colors.surfaceContainerHigh else colors.surfaceContainerLowest)
-                .testTag("mode_switcher_menu")
-        ) {
-            DropdownMenuItem(
-                text = { Text("Standard", style = MaterialTheme.typography.bodyMedium) },
-                leadingIcon = {
-                    Icon(
-                        imageVector = Icons.Outlined.Calculate,
-                        contentDescription = null,
-                        tint = if (currentMode == CalculatorMode.STANDARD) colors.primary else colors.onSurfaceVariant
-                    )
-                },
-                trailingIcon = if (currentMode == CalculatorMode.STANDARD) {
-                    {
-                        Icon(
-                            imageVector = Icons.Outlined.Check,
-                            contentDescription = "Active",
-                            tint = colors.primary,
-                            modifier = Modifier.size(18.dp)
-                        )
-                    }
-                } else null,
-                onClick = {
-                    expanded = false
-                    onSelectStandard()
-                },
-                modifier = Modifier.testTag("mode_menu_standard")
-            )
-
-            DropdownMenuItem(
-                text = { Text("Scientific", style = MaterialTheme.typography.bodyMedium) },
-                leadingIcon = {
-                    Icon(
-                        imageVector = Icons.Outlined.Functions,
-                        contentDescription = null,
-                        tint = if (currentMode == CalculatorMode.SCIENTIFIC) colors.primary else colors.onSurfaceVariant
-                    )
-                },
-                trailingIcon = if (currentMode == CalculatorMode.SCIENTIFIC) {
-                    {
-                        Icon(
-                            imageVector = Icons.Outlined.Check,
-                            contentDescription = "Active",
-                            tint = colors.primary,
-                            modifier = Modifier.size(18.dp)
-                        )
-                    }
-                } else null,
-                onClick = {
-                    expanded = false
-                    onSelectScientific()
-                },
-                modifier = Modifier.testTag("mode_menu_scientific")
-            )
-
-            if (onOpenGraphing != null || onOpenMatrix != null || onOpenConversions != null) {
-                HorizontalDivider(
-                    thickness = CalqSpacing.divider,
-                    color = colors.outlineVariant,
-                    modifier = Modifier.padding(vertical = 4.dp)
-                )
-            }
-
-            if (onOpenGraphing != null) {
-                DropdownMenuItem(
-                    text = { Text("Graphing", style = MaterialTheme.typography.bodyMedium) },
-                    leadingIcon = {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Outlined.ShowChart,
-                            contentDescription = null,
-                            tint = colors.onSurfaceVariant
-                        )
-                    },
-                    onClick = {
-                        expanded = false
-                        onOpenGraphing()
-                    },
-                    modifier = Modifier.testTag("mode_menu_graphing")
-                )
-            }
-
-            if (onOpenMatrix != null) {
-                DropdownMenuItem(
-                    text = { Text("Matrix", style = MaterialTheme.typography.bodyMedium) },
-                    leadingIcon = {
-                        Icon(
-                            imageVector = Icons.Outlined.GridOn,
-                            contentDescription = null,
-                            tint = colors.onSurfaceVariant
-                        )
-                    },
-                    onClick = {
-                        expanded = false
-                        onOpenMatrix()
-                    },
-                    modifier = Modifier.testTag("mode_menu_matrix")
-                )
-            }
-
-            if (onOpenConversions != null) {
-                DropdownMenuItem(
-                    text = { Text("Unit Converter", style = MaterialTheme.typography.bodyMedium) },
-                    leadingIcon = {
-                        Icon(
-                            imageVector = Icons.Outlined.SwapHoriz,
-                            contentDescription = null,
-                            tint = colors.onSurfaceVariant
-                        )
-                    },
-                    onClick = {
-                        expanded = false
-                        onOpenConversions()
-                    },
-                    modifier = Modifier.testTag("mode_menu_conversions")
-                )
-            }
-        }
-    }
 }
 

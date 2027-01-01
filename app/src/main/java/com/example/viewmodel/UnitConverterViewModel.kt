@@ -143,6 +143,32 @@ class UnitConverterViewModel(
         }
     }
 
+    fun prefillValue(rawNumeric: String, targetCategory: ConversionCategory? = null) {
+        val cleaned = rawNumeric.trim()
+            .replace(",", "")
+            .replace(" ", "")
+            .replace('−', '-')
+        val parsed = cleaned.toDoubleOrNull() ?: return
+        if (!parsed.isFinite()) return
+
+        updateAndPersist { state ->
+            val category = targetCategory ?: state.selectedCategory
+            val baseState = if (category != state.selectedCategory) {
+                val units = UnitConverterEngine.unitsForCategory(category)
+                val (defaultFrom, defaultTo) = UnitConverterEngine.defaultPair(category)
+                state.copy(
+                    selectedCategory = category,
+                    availableUnits = units,
+                    sourceUnit = defaultFrom,
+                    targetUnit = defaultTo
+                )
+            } else {
+                state
+            }
+            recompute(baseState.copy(inputText = cleaned))
+        }
+    }
+
     private inline fun updateAndPersist(
         crossinline transform: (UnitConverterUiState) -> UnitConverterUiState
     ) {

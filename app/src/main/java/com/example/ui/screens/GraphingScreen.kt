@@ -139,6 +139,7 @@ import com.example.math.GraphEvaluator
 import com.example.ui.components.CalqEmptyState
 import com.example.ui.components.CalqPrimaryButton
 import com.example.ui.components.CalqSectionTopBar
+import com.example.ui.components.TypesetMathText
 import com.example.ui.components.elasticOverscroll
 import com.example.ui.theme.CalqMonoTypography
 import com.example.ui.theme.CalqMotion
@@ -474,8 +475,9 @@ fun GraphingScreen(
                         Column(
                             modifier = Modifier.semantics(mergeDescendants = true) {}
                         ) {
-                            Text(
-                                text = "f(x) = ${trace.expression}",
+                            TypesetMathText(
+                                expression = "f(x) = ${trace.expression}",
+                                enableSubscripts = false,
                                 style = CalqMonoTypography.monoSmall,
                                 color = colors.onSurfaceVariant,
                                 maxLines = 1,
@@ -893,8 +895,9 @@ private fun PlottedFunctionRow(
             style = CalqMonoTypography.monoMedium,
             color = colors.onSurfaceVariant
         )
-        Text(
-            text = fn.expression,
+        TypesetMathText(
+            expression = fn.expression,
+            enableSubscripts = false,
             style = CalqMonoTypography.monoMedium.copy(fontWeight = FontWeight.Medium),
             color = expressionColor,
             maxLines = 1,

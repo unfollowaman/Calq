@@ -29,7 +29,11 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.outlined.SwapHoriz
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -56,6 +60,7 @@ import com.example.audio.LocalTactileFeedback
 import com.example.math.ConversionCategory
 import com.example.ui.components.CalqSectionTopBar
 import com.example.ui.components.elasticOverscroll
+import com.example.ui.theme.CalqMonoTypography
 import com.example.ui.theme.CalqMotion
 import com.example.ui.theme.CalqShapes
 import com.example.ui.theme.CalqSpacing
@@ -84,6 +89,8 @@ fun UnitConverterCategoryScreen(
     onSelectCategory: (ConversionCategory) -> Unit,
     onOpenMenu: () -> Unit,
     onNavigateBack: (() -> Unit)? = null,
+    carriedValue: String? = null,
+    onClearCarriedValue: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     val colors = LocalCalqColors.current
@@ -124,6 +131,61 @@ fun UnitConverterCategoryScreen(
                     .testTag("converter_category_grid"),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
+                if (!carriedValue.isNullOrBlank()) {
+                    Surface(
+                        shape = CalqShapes.default,
+                        color = colors.primaryContainer.copy(alpha = 0.5f),
+                        border = BorderStroke(CalqSpacing.divider, colors.primary),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .semantics(mergeDescendants = true) {}
+                            .testTag("converter_carried_value_banner")
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(start = 12.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.SwapHoriz,
+                                contentDescription = null,
+                                tint = colors.primary,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "Convert value: $carriedValue",
+                                    style = CalqMonoTypography.monoMedium.copy(fontWeight = FontWeight.SemiBold),
+                                    color = colors.onSurface,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Text(
+                                    text = "Choose a category below to convert",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = colors.onSurfaceVariant
+                                )
+                            }
+                            if (onClearCarriedValue != null) {
+                                IconButton(
+                                    onClick = onClearCarriedValue,
+                                    modifier = Modifier
+                                        .size(CalqSpacing.touchTarget)
+                                        .testTag("converter_clear_carried_value_button")
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.Close,
+                                        contentDescription = "Clear carried value",
+                                        tint = colors.onSurfaceVariant,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
                 categoryRows.forEach { rowCategories ->
                     Row(
                         modifier = Modifier

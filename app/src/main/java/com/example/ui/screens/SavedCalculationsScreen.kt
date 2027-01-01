@@ -71,6 +71,7 @@ import com.example.ui.components.CalqEmptyState
 import com.example.ui.components.CalqOutlinedButton
 import com.example.ui.components.CalqPrimaryButton
 import com.example.ui.components.CalqSectionTopBar
+import com.example.ui.components.TypesetMathText
 import com.example.ui.components.elasticOverscroll
 import com.example.ui.theme.CalqMonoTypography
 import com.example.ui.theme.CalqShapes
@@ -555,8 +556,9 @@ private fun SavedCalculationRow(
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.Bottom
         ) {
-            Text(
-                text = item.expression,
+            TypesetMathText(
+                expression = item.expression,
+                enableSubscripts = false,
                 style = CalqMonoTypography.monoMedium,
                 color = colors.onSurfaceVariant,
                 maxLines = 2,

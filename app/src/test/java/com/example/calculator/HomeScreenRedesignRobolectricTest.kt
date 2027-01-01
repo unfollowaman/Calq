@@ -120,14 +120,13 @@ class HomeScreenRedesignRobolectricTest {
             composeTestRule.waitForIdle()
 
             composeTestRule.onNodeWithTag("calculator_brand_logo").assertDoesNotExist()
+            composeTestRule.onNodeWithTag("mode_switcher_button").assertDoesNotExist()
             val menu = composeTestRule.onNodeWithTag("hamburger_menu_button").assertIsDisplayed().getUnclippedBoundsInRoot()
-            val switcher = composeTestRule.onNodeWithTag("mode_switcher_button").assertIsDisplayed().getUnclippedBoundsInRoot()
             val share = composeTestRule.onNodeWithTag("share_calculation_button").assertIsDisplayed().getUnclippedBoundsInRoot()
             val save = composeTestRule.onNodeWithTag("save_calculation_button").assertIsDisplayed().getUnclippedBoundsInRoot()
             val sci = composeTestRule.onNodeWithTag("toggle_mode_button").assertIsDisplayed().getUnclippedBoundsInRoot()
 
-            assertTrue(menu.left < switcher.left)
-            assertTrue(switcher.left < share.left)
+            assertTrue(menu.left < share.left)
             assertTrue(share.left < save.left)
             assertTrue(save.left < sci.left)
 
@@ -150,7 +149,7 @@ class HomeScreenRedesignRobolectricTest {
     }
 
     @Test
-    fun narrowViewport_headerModeSwitcherAndActionsDoNotCollide() {
+    fun narrowViewport_headerActionsDoNotCollide() {
         val calcVm = CalculatorViewModel()
         val tactile = TactileFeedbackManager(context)
         try {
@@ -169,9 +168,10 @@ class HomeScreenRedesignRobolectricTest {
             composeTestRule.waitForIdle()
 
             composeTestRule.onNodeWithTag("calculator_brand_logo").assertDoesNotExist()
-            val switcher = composeTestRule.onNodeWithTag("mode_switcher_button").assertIsDisplayed().getUnclippedBoundsInRoot()
+            composeTestRule.onNodeWithTag("mode_switcher_button").assertDoesNotExist()
+            val menu = composeTestRule.onNodeWithTag("hamburger_menu_button").assertIsDisplayed().getUnclippedBoundsInRoot()
             val share = composeTestRule.onNodeWithTag("share_calculation_button").assertIsDisplayed().getUnclippedBoundsInRoot()
-            assertTrue("Mode switcher must not collide with Share button on 320dp screen", switcher.right <= share.left)
+            assertTrue("Hamburger must not collide with Share button on 320dp screen", menu.right <= share.left)
         } finally {
             tactile.release()
         }

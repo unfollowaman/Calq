@@ -72,6 +72,7 @@ import com.example.ui.components.CalqEmptyState
 import com.example.ui.components.CalqOutlinedButton
 import com.example.ui.components.CalqPrimaryButton
 import com.example.ui.components.CalqSectionTopBar
+import com.example.ui.components.TypesetMathText
 import com.example.ui.components.elasticOverscroll
 import com.example.ui.theme.CalqMonoTypography
 import com.example.ui.theme.CalqShapes
@@ -426,8 +427,9 @@ fun HistoryScreen(
                 border = BorderStroke(CalqSpacing.divider, colors.outlineVariant),
                 modifier = Modifier.fillMaxWidth()
             ) {
-                Text(
-                    text = "${entry.expression} = ${entry.result}",
+                TypesetMathText(
+                    expression = "${entry.expression} = ${entry.result}",
+                    enableSubscripts = false,
                     style = CalqMonoTypography.monoMedium,
                     color = colors.onSurface,
                     modifier = Modifier.padding(12.dp)
@@ -505,8 +507,9 @@ private fun HistoryRedesignedRow(
                     color = colors.onSurfaceVariant.copy(alpha = 0.75f)
                 )
                 Spacer(modifier = Modifier.height(4.dp))
-                Text(
-                    text = item.expression,
+                TypesetMathText(
+                    expression = item.expression,
+                    enableSubscripts = false,
                     style = CalqMonoTypography.monoMedium,
                     color = colors.onSurfaceVariant,
                     maxLines = 3,

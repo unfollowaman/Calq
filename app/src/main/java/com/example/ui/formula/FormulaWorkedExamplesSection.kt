@@ -56,6 +56,7 @@ import com.example.formula.examples.ExampleDifficulty
 import com.example.formula.examples.FormulaWorkedExample
 import com.example.formula.examples.WorkedExampleStep
 import com.example.ui.components.CalqChip
+import com.example.ui.components.TypesetMathText
 import com.example.ui.components.elasticOverscroll
 import com.example.ui.theme.CalqMonoTypography
 import com.example.ui.theme.CalqMotion
@@ -310,8 +311,8 @@ private fun WorkedExampleCard(
                             verticalAlignment = Alignment.Top,
                             horizontalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
-                            Text(
-                                text = gv.symbol,
+                            TypesetMathText(
+                                expression = gv.symbol,
                                 style = CalqMonoTypography.monoSmall.copy(fontWeight = FontWeight.SemiBold),
                                 color = colors.primary,
                                 modifier = Modifier.widthIn(min = 48.dp, max = 88.dp)
@@ -479,8 +480,8 @@ private fun WorkedExampleStepRow(step: WorkedExampleStep) {
                 border = BorderStroke(CalqSpacing.divider, colors.outlineVariant),
                 modifier = Modifier.fillMaxWidth()
             ) {
-                Text(
-                    text = step.expression,
+                TypesetMathText(
+                    expression = step.expression,
                     style = CalqMonoTypography.monoSmall.copy(fontWeight = FontWeight.Medium),
                     color = colors.onSurface,
                     modifier = Modifier
@@ -489,8 +490,8 @@ private fun WorkedExampleStepRow(step: WorkedExampleStep) {
                 )
             }
             if (!step.substitution.isNullOrBlank()) {
-                Text(
-                    text = step.substitution,
+                TypesetMathText(
+                    expression = step.substitution,
                     style = CalqMonoTypography.monoSmall,
                     color = colors.onSurfaceVariant,
                     modifier = Modifier.horizontalScroll(rememberScrollState())
@@ -528,8 +529,8 @@ private fun WorkedExampleAnswerBox(example: FormulaWorkedExample) {
                 style = MaterialTheme.typography.labelSmall,
                 color = colors.primary
             )
-            Text(
-                text = example.finalAnswerSummary,
+            TypesetMathText(
+                expression = example.finalAnswerSummary,
                 style = CalqMonoTypography.monoMedium.copy(fontWeight = FontWeight.SemiBold),
                 color = colors.onSurface,
                 modifier = Modifier.horizontalScroll(rememberScrollState())

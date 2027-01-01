@@ -99,6 +99,7 @@ import com.example.formula.FormulaSolverRegistry
 import com.example.ui.components.CalqChip
 import com.example.ui.components.CalqEmptyState
 import com.example.ui.components.CalqSectionTopBar
+import com.example.ui.components.TypesetMathText
 import com.example.ui.components.elasticOverscroll
 import com.example.ui.formula.FormulaCalculatorPanel
 import com.example.ui.formula.ReferenceOnlyFormulaBanner
@@ -125,6 +126,8 @@ fun FormulaLibraryScreen(
     viewModel: FormulaLibraryViewModel,
     onOpenMenu: () -> Unit,
     onNavigateBack: (() -> Unit)? = null,
+    onSendToCalculator: ((String) -> Unit)? = null,
+    onSendToConverter: ((String) -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
@@ -241,7 +244,9 @@ fun FormulaLibraryScreen(
                     onTryExample = { ex ->
                         tactile?.performHaptic(view, HapticType.CONFIRM)
                         viewModel.applyWorkedExampleToCalculator(ex)
-                    }
+                    },
+                    onSendToCalculator = onSendToCalculator,
+                    onSendToConverter = onSendToConverter
                 )
             } else {
                 FormulaListContent(
@@ -597,8 +602,8 @@ private fun FormulaListRow(
                 overflow = TextOverflow.Ellipsis
             )
             Spacer(modifier = Modifier.height(4.dp))
-            Text(
-                text = entry.expression,
+            TypesetMathText(
+                expression = entry.expression,
                 style = CalqMonoTypography.monoMedium.copy(fontWeight = FontWeight.Medium),
                 color = colors.primary,
                 maxLines = 2,
@@ -669,6 +674,8 @@ private fun FormulaDetailContent(
     onToggleExamplesExpanded: () -> Unit,
     onSelectExample: (String) -> Unit,
     onTryExample: (FormulaWorkedExample) -> Unit,
+    onSendToCalculator: ((String) -> Unit)? = null,
+    onSendToConverter: ((String) -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     val colors = LocalCalqColors.current
@@ -759,8 +766,8 @@ private fun FormulaDetailContent(
                     border = BorderStroke(CalqSpacing.divider, colors.gridBorder),
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    Text(
-                        text = formula.expression,
+                    TypesetMathText(
+                        expression = formula.expression,
                         style = CalqMonoTypography.monoLarge.copy(fontWeight = FontWeight.SemiBold),
                         color = colors.onSurface,
                         modifier = Modifier.padding(18.dp)
@@ -887,7 +894,9 @@ private fun FormulaDetailContent(
                         onPairedRemoveRow = onPairedRemoveRow,
                         onPairedPasteBulk = onPairedPasteBulk,
                         onCalculate = onCalculate,
-                        onClear = onClear
+                        onClear = onClear,
+                        onSendToCalculator = onSendToCalculator,
+                        onSendToConverter = onSendToConverter
                     )
                 } else {
                     ReferenceOnlyFormulaBanner()
@@ -916,8 +925,8 @@ private fun FormulaDetailContent(
                                         .padding(vertical = 6.dp),
                                     verticalAlignment = Alignment.Top
                                 ) {
-                                    Text(
-                                        text = v.symbol,
+                                    TypesetMathText(
+                                        expression = v.symbol,
                                         style = CalqMonoTypography.monoMedium.copy(fontWeight = FontWeight.SemiBold),
                                         color = colors.primary,
                                         modifier = Modifier

@@ -48,6 +48,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.SwapVert
+import androidx.compose.material.icons.outlined.Calculate
 import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material3.ButtonDefaults
@@ -111,6 +112,8 @@ import com.example.math.NumberFormatter
 import com.example.ui.components.CalqChip
 import com.example.ui.components.CalqPrimaryButton
 import com.example.ui.components.CalqSectionTopBar
+import com.example.ui.components.MatrixBracketContainer
+import com.example.ui.components.calqDottedSurface
 import com.example.ui.components.elasticOverscroll
 import com.example.ui.theme.CalqMonoTypography
 import com.example.ui.theme.CalqMotion
@@ -141,6 +144,7 @@ fun MatrixScreen(
     numberFormat: NumberFormatStyle,
     onOpenMenu: (() -> Unit)? = null,
     onNavigateBack: (() -> Unit)? = null,
+    onSendToCalculator: ((String) -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
@@ -590,6 +594,7 @@ fun MatrixScreen(
                     result = result,
                     numberFormat = numberFormat,
                     reducedMotion = reducedMotion,
+                    onSendToCalculator = onSendToCalculator,
                     modifier = Modifier.onGloballyPositioned { coords ->
                         val top = coords.positionInParent().y
                         resultTopPx = top
@@ -698,49 +703,56 @@ private fun MatrixEditorCard(
                 )
             }
 
-            // Matrix Input Grid (KeyboardType.Text supports negative signs across keyboards, with Next/Done traversal)
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                for (r in 0 until state.rows) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        for (c in 0 until state.cols) {
-                            val cellBringIntoView = remember(tagPrefix, r, c) { BringIntoViewRequester() }
-                            val isLastCellInMatrix = r == state.rows - 1 && c == state.cols - 1
-                            val imeAction = if (!isLastCellInMatrix || hasFollowingSection) {
-                                ImeAction.Next
-                            } else {
-                                ImeAction.Done
-                            }
-                            val nextCellRequester = when {
-                                c + 1 < state.cols -> cellFocusRequesters[r][c + 1]
-                                r + 1 < state.rows -> cellFocusRequesters[r + 1][0]
-                                else -> null
-                            }
+            // Matrix Input Grid framed in architectural square brackets [  ]
+            MatrixBracketContainer(
+                bracketColor = colors.onSurfaceVariant,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("${tagPrefix}_bracket_grid")
+            ) {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    for (r in 0 until state.rows) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            for (c in 0 until state.cols) {
+                                val cellBringIntoView = remember(tagPrefix, r, c) { BringIntoViewRequester() }
+                                val isLastCellInMatrix = r == state.rows - 1 && c == state.cols - 1
+                                val imeAction = if (!isLastCellInMatrix || hasFollowingSection) {
+                                    ImeAction.Next
+                                } else {
+                                    ImeAction.Done
+                                }
+                                val nextCellRequester = when {
+                                    c + 1 < state.cols -> cellFocusRequesters[r][c + 1]
+                                    r + 1 < state.rows -> cellFocusRequesters[r + 1][0]
+                                    else -> null
+                                }
 
-                            MatrixCellField(
-                                value = state.cells[r][c],
-                                imeAction = imeAction,
-                                focusRequester = cellFocusRequesters[r][c],
-                                bringIntoViewRequester = cellBringIntoView,
-                                onValueChange = { onCellChange(r, c, it) },
-                                onFocusChanged = { focused ->
-                                    onCellFocusChanged(r, c, focused)
-                                    if (focused) {
-                                        onRequestBringIntoView(cellBringIntoView)
-                                    }
-                                },
-                                onNextOrDone = {
-                                    if (nextCellRequester != null) {
-                                        runCatching { nextCellRequester.requestFocus() }
-                                    } else {
-                                        onAdvancePastLastCell()
-                                    }
-                                },
-                                testTag = "${tagPrefix}_cell_${r}_${c}",
-                                modifier = Modifier.weight(1f)
-                            )
+                                MatrixCellField(
+                                    value = state.cells[r][c],
+                                    imeAction = imeAction,
+                                    focusRequester = cellFocusRequesters[r][c],
+                                    bringIntoViewRequester = cellBringIntoView,
+                                    onValueChange = { onCellChange(r, c, it) },
+                                    onFocusChanged = { focused ->
+                                        onCellFocusChanged(r, c, focused)
+                                        if (focused) {
+                                            onRequestBringIntoView(cellBringIntoView)
+                                        }
+                                    },
+                                    onNextOrDone = {
+                                        if (nextCellRequester != null) {
+                                            runCatching { nextCellRequester.requestFocus() }
+                                        } else {
+                                            onAdvancePastLastCell()
+                                        }
+                                    },
+                                    testTag = "${tagPrefix}_cell_${r}_${c}",
+                                    modifier = Modifier.weight(1f)
+                                )
+                            }
                         }
                     }
                 }
@@ -954,6 +966,7 @@ private fun MatrixResultCard(
     result: MatrixResult,
     numberFormat: NumberFormatStyle,
     reducedMotion: Boolean,
+    onSendToCalculator: ((String) -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     val colors = LocalCalqColors.current
@@ -981,6 +994,9 @@ private fun MatrixResultCard(
             }
         }
     }
+    val scalarRaw = (result as? MatrixResult.ScalarOutput)
+        ?.takeIf { it.value.isFinite() }
+        ?.let { com.example.math.MathEngine.formatDisplayNumber(com.example.math.MathEngine.cleanupDouble(it.value)) }
 
     Column(
         modifier = modifier
@@ -999,46 +1015,81 @@ private fun MatrixResultCard(
                 style = MaterialTheme.typography.titleMedium,
                 color = if (result is MatrixResult.Error) colors.error else colors.onSurface
             )
-            if (copyableText != null) {
-                TextButton(
-                    onClick = {
-                        clipboard.setText(AnnotatedString(copyableText))
-                        tactile?.performHaptic(view, HapticType.CONFIRM)
-                        copied = true
-                    },
-                    modifier = Modifier
-                        .defaultMinSize(minHeight = CalqSpacing.touchTarget)
-                        .testTag("matrix_copy_result_button")
-                ) {
-                    AnimatedContent(
-                        targetState = copied,
-                        transitionSpec = {
-                            if (reducedMotion) {
-                                EnterTransition.None togetherWith ExitTransition.None
-                            } else {
-                                fadeIn(tween(CalqMotion.microDurationMs)) togetherWith
-                                    fadeOut(tween(CalqMotion.microDurationMs))
-                            }
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(2.dp)
+            ) {
+                if (scalarRaw != null && onSendToCalculator != null) {
+                    TextButton(
+                        onClick = {
+                            tactile?.performHaptic(view, HapticType.TICK)
+                            onSendToCalculator(scalarRaw)
                         },
-                        label = "matrixCopyState"
-                    ) { isCopied ->
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Icon(
-                                imageVector = if (isCopied) Icons.Outlined.Check else Icons.Outlined.ContentCopy,
-                                contentDescription = "Copy Result",
-                                tint = if (isCopied) colors.tertiary else colors.onSurface,
-                                modifier = Modifier.size(16.dp)
-                            )
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text(
-                                text = if (isCopied) "Copied" else "Copy",
-                                style = MaterialTheme.typography.labelLarge,
-                                color = if (isCopied) colors.tertiary else colors.onSurface
-                            )
+                        modifier = Modifier
+                            .defaultMinSize(minHeight = CalqSpacing.touchTarget)
+                            .testTag("matrix_send_to_calc_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.Calculate,
+                            contentDescription = "Use result in Calculator",
+                            tint = colors.primary,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(
+                            text = "Use in Calc",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = colors.primary
+                        )
+                    }
+                }
+                if (copyableText != null) {
+                    TextButton(
+                        onClick = {
+                            clipboard.setText(AnnotatedString(copyableText))
+                            tactile?.performHaptic(view, HapticType.CONFIRM)
+                            copied = true
+                        },
+                        modifier = Modifier
+                            .defaultMinSize(minHeight = CalqSpacing.touchTarget)
+                            .testTag("matrix_copy_result_button")
+                    ) {
+                        AnimatedContent(
+                            targetState = copied,
+                            transitionSpec = {
+                                if (reducedMotion) {
+                                    EnterTransition.None togetherWith ExitTransition.None
+                                } else {
+                                    fadeIn(tween(CalqMotion.microDurationMs)) togetherWith
+                                        fadeOut(tween(CalqMotion.microDurationMs))
+                                }
+                            },
+                            label = "matrixCopyState"
+                        ) { isCopied ->
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Icon(
+                                    imageVector = if (isCopied) Icons.Outlined.Check else Icons.Outlined.ContentCopy,
+                                    contentDescription = "Copy Result",
+                                    tint = if (isCopied) colors.tertiary else colors.onSurface,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text(
+                                    text = if (isCopied) "Copied" else "Copy",
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = if (isCopied) colors.tertiary else colors.onSurface
+                                )
+                            }
                         }
                     }
                 }
             }
+        }
+
+        val dotColor = if (colors.isDark) {
+            colors.onSurfaceVariant.copy(alpha = 0.14f)
+        } else {
+            colors.outline.copy(alpha = 0.22f)
         }
 
         Surface(
@@ -1050,7 +1101,22 @@ private fun MatrixResultCard(
             ),
             modifier = Modifier.fillMaxWidth()
         ) {
-            Box(modifier = Modifier.padding(16.dp)) {
+            Box(
+                modifier = Modifier
+                    .then(
+                        if (result !is MatrixResult.Error) {
+                            Modifier.calqDottedSurface(
+                                dotColor = dotColor,
+                                dotDiameter = 2.dp,
+                                spacing = 26.dp,
+                                edgePadding = 12.dp
+                            )
+                        } else {
+                            Modifier
+                        }
+                    )
+                    .padding(16.dp)
+            ) {
                 when (result) {
                     is MatrixResult.Error -> {
                         Text(
@@ -1072,26 +1138,33 @@ private fun MatrixResultCard(
 
                     is MatrixResult.MatrixOutput -> {
                         val m = result.matrix
-                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            for (r in 0 until m.rows) {
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                ) {
-                                    for (c in 0 until m.cols) {
-                                        Surface(
-                                            shape = CalqShapes.default,
-                                            color = if (colors.isDark) colors.surfaceContainer else colors.surfaceContainerLowest,
-                                            border = BorderStroke(CalqSpacing.divider, colors.outlineVariant),
-                                            modifier = Modifier.weight(1f)
-                                        ) {
-                                            Text(
-                                                text = NumberFormatter.formatDouble(m[r, c], numberFormat),
-                                                style = CalqMonoTypography.monoLarge,
-                                                color = colors.onSurface,
-                                                textAlign = TextAlign.Center,
-                                                modifier = Modifier.padding(vertical = 10.dp, horizontal = 4.dp)
-                                            )
+                        MatrixBracketContainer(
+                            bracketColor = colors.primary,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("matrix_output_brackets")
+                        ) {
+                            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                for (r in 0 until m.rows) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        for (c in 0 until m.cols) {
+                                            Surface(
+                                                shape = CalqShapes.default,
+                                                color = if (colors.isDark) colors.surfaceContainer else colors.surfaceContainerLowest,
+                                                border = BorderStroke(CalqSpacing.divider, colors.outlineVariant),
+                                                modifier = Modifier.weight(1f)
+                                            ) {
+                                                Text(
+                                                    text = NumberFormatter.formatDouble(m[r, c], numberFormat),
+                                                    style = CalqMonoTypography.monoLarge,
+                                                    color = colors.onSurface,
+                                                    textAlign = TextAlign.Center,
+                                                    modifier = Modifier.padding(vertical = 10.dp, horizontal = 4.dp)
+                                                )
+                                            }
                                         }
                                     }
                                 }
