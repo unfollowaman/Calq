@@ -1,8 +1,8 @@
 package com.example.formula
 
-import com.example.data.AngleUnit
-import com.example.data.FormulaCalculationSpec
-import com.example.data.SolverMode
+import com.example.data.catalog.AngleUnit
+import com.example.data.catalog.FormulaCalculationSpec
+import com.example.data.catalog.SolverMode
 import java.math.BigInteger
 
 /**

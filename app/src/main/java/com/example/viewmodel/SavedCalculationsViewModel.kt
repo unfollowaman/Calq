@@ -2,8 +2,8 @@ package com.example.viewmodel
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import com.example.data.SavedCalculationEntity
-import com.example.data.SavedCalculationRepository
+import com.example.data.local.SavedCalculationEntity
+import com.example.data.local.SavedCalculationRepository
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.stateIn

@@ -3,9 +3,9 @@ package com.example.viewmodel
 import androidx.compose.runtime.Immutable
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import com.example.data.CalculationEntity
-import com.example.data.CalculationRepository
-import com.example.data.SavedCalculationEntity
+import com.example.data.local.CalculationEntity
+import com.example.data.local.CalculationRepository
+import com.example.data.local.SavedCalculationEntity
 import com.example.data.preferences.AccentColorPreset
 import com.example.data.preferences.PreferencesRepository
 import com.example.math.AngleUnit

@@ -40,8 +40,8 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
-import com.example.data.FormulaInputSchema
-import com.example.data.UnitDimension
+import com.example.data.catalog.FormulaInputSchema
+import com.example.data.catalog.UnitDimension
 import com.example.formula.FormulaMathHelpers
 import com.example.formula.FormulaUnitSupport
 import com.example.ui.theme.CalqMonoTypography

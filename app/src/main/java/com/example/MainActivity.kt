@@ -24,10 +24,10 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.createSavedStateHandle
 import androidx.lifecycle.viewmodel.CreationExtras
-import com.example.data.CalculationRepository
-import com.example.data.CalqDatabase
-import com.example.data.FormulaBookmarkRepository
-import com.example.data.SavedCalculationRepository
+import com.example.data.local.CalculationRepository
+import com.example.data.local.CalqDatabase
+import com.example.data.local.FormulaBookmarkRepository
+import com.example.data.local.SavedCalculationRepository
 import com.example.data.preferences.DataStorePreferencesRepository
 import com.example.ui.CalqAppShell
 import com.example.ui.theme.CalqTheme

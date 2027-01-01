@@ -1,6 +1,6 @@
 package com.example.formula.examples
 
-import com.example.data.AngleUnit
+import com.example.data.catalog.AngleUnit
 import com.example.formula.SolverValue
 
 /**

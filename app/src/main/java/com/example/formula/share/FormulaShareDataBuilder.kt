@@ -1,9 +1,9 @@
 package com.example.formula.share
 
-import com.example.data.FormulaEntry
-import com.example.data.FormulaInputSchema
-import com.example.data.SolverMode
-import com.example.data.UnitDimension
+import com.example.data.catalog.FormulaEntry
+import com.example.data.catalog.FormulaInputSchema
+import com.example.data.catalog.SolverMode
+import com.example.data.catalog.UnitDimension
 import com.example.formula.FormulaCalculationResult
 import com.example.formula.FormulaMathHelpers
 import com.example.formula.FormulaSolverRegistry

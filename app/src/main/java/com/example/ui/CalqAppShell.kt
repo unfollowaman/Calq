@@ -1,5 +1,17 @@
 package com.example.ui
 
+import com.example.ui.screens.AboutScreen
+import com.example.ui.screens.CalculatorScreen
+import com.example.ui.screens.FormulaLibraryScreen
+import com.example.ui.screens.GraphingScreen
+import com.example.ui.screens.HistoryScreen
+import com.example.ui.screens.MatrixScreen
+import com.example.ui.screens.ModesScreen
+import com.example.ui.screens.SavedCalculationsScreen
+import com.example.ui.screens.SettingsScreen
+import com.example.ui.screens.UnitConverterCategoryScreen
+import com.example.ui.screens.UnitConverterScreen
+
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
@@ -81,8 +93,8 @@ import com.example.BuildConfig
 import com.example.audio.HapticType
 import com.example.audio.LocalTactileFeedback
 import com.example.audio.TactileFeedbackManager
-import com.example.data.CalculationEntity
-import com.example.data.SavedCalculationEntity
+import com.example.data.local.CalculationEntity
+import com.example.data.local.SavedCalculationEntity
 import com.example.math.ConversionCategory
 import com.example.navigation.CalqRoutes
 import com.example.navigation.DrawerDestination

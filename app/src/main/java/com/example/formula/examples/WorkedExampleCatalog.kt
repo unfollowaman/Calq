@@ -1,9 +1,9 @@
 package com.example.formula.examples
 
-import com.example.data.CalculationReadiness
-import com.example.data.FormulaCatalog
-import com.example.data.FormulaInputSchema
-import com.example.data.VariableDataType
+import com.example.data.catalog.CalculationReadiness
+import com.example.data.catalog.FormulaCatalog
+import com.example.data.catalog.FormulaInputSchema
+import com.example.data.catalog.VariableDataType
 import com.example.formula.FormulaMathHelpers
 import com.example.formula.FormulaSolveRequest
 import com.example.formula.FormulaSolverRegistry
@@ -270,7 +270,7 @@ object WorkedExampleCatalog {
                     for (inp in mode.inputs) {
                         if (inp is FormulaInputSchema.Scalar) {
                             val unitId = ex.inputUnits[inp.variableId]
-                            if (unitId != null && inp.dimension != com.example.data.UnitDimension.NONE) {
+                            if (unitId != null && inp.dimension != com.example.data.catalog.UnitDimension.NONE) {
                                 val validIds = FormulaUnitSupport.unitsFor(inp.dimension).map { it.id }.toSet()
                                 if (unitId !in validIds) {
                                     errors.add("Example '${ex.id}' uses invalid input unit '$unitId' for '${inp.variableId}' (${inp.dimension}).")

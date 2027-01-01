@@ -3,11 +3,11 @@ package com.example.viewmodel
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import com.example.data.AngleUnit
-import com.example.data.FormulaBookmarkRepository
-import com.example.data.FormulaCatalog
-import com.example.data.FormulaCategory
-import com.example.data.FormulaEntry
+import com.example.data.catalog.AngleUnit
+import com.example.data.local.FormulaBookmarkRepository
+import com.example.data.catalog.FormulaCatalog
+import com.example.data.catalog.FormulaCategory
+import com.example.data.catalog.FormulaEntry
 import com.example.formula.FormulaCalculationResult
 import com.example.formula.FormulaMathHelpers
 import com.example.formula.examples.FormulaWorkedExample

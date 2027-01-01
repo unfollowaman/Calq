@@ -1,6 +1,6 @@
 package com.example.formula.search
 
-import com.example.data.FormulaEntry
+import com.example.data.catalog.FormulaEntry
 
 /**
  * Ranked classification of how a formula matched a search query.

@@ -1,11 +1,11 @@
 package com.example.formula.search
 
-import com.example.data.FormulaBookmarkCompat
-import com.example.data.FormulaCatalog
-import com.example.data.FormulaCategory
-import com.example.data.FormulaEntry
-import com.example.data.FormulaInputSchema
-import com.example.data.UnitDimension
+import com.example.data.local.FormulaBookmarkCompat
+import com.example.data.catalog.FormulaCatalog
+import com.example.data.catalog.FormulaCategory
+import com.example.data.catalog.FormulaEntry
+import com.example.data.catalog.FormulaInputSchema
+import com.example.data.catalog.UnitDimension
 import com.example.formula.FormulaSolverRegistry
 import com.example.formula.FormulaUnitSupport
 

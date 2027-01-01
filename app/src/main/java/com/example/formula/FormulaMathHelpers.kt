@@ -1,6 +1,6 @@
 package com.example.formula
 
-import com.example.data.AngleUnit
+import com.example.data.catalog.AngleUnit
 import java.math.BigInteger
 import java.text.DecimalFormat
 import java.text.DecimalFormatSymbols

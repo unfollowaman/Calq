@@ -1,6 +1,6 @@
 package com.example.formula
 
-import com.example.data.UnitDimension
+import com.example.data.catalog.UnitDimension
 import com.example.math.ConversionCategory
 import com.example.math.UnitConverterEngine
 import kotlin.math.PI

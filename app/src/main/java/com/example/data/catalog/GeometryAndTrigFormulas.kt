@@ -1,13 +1,5 @@
 package com.example.data.catalog
 
-import com.example.data.CalculationReadiness
-import com.example.data.FormulaCategory
-import com.example.data.FormulaConstant
-import com.example.data.FormulaEntry
-import com.example.data.UnitDimension
-import com.example.data.VariableDataType
-import com.example.data.VariableDefinition
-import com.example.data.VariableRole
 
 /**
  * Verified formulas for Geometry, Mensuration, Trigonometry, and Coordinate Geometry.

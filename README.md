@@ -71,18 +71,33 @@ Only active dependencies declared in `app/build.gradle.kts` and `gradle/libs.ver
 app/src/main/java/com/example/
 ├── MainActivity.kt          # Edge-to-edge host, SplashScreen, lazy ViewModelFactory
 ├── audio/                   # Tactile sound & haptic feedback manager
-├── data/                    # Room DB (v2), DAOs, entities, repositories, FormulaCatalog
-│   ├── catalog/             # Modular formula definitions (core, geometry/trig, advanced)
+├── data/
+│   ├── catalog/             # FormulaCatalog, models, modular formula collections
+│   ├── local/               # Room DB (v2), DAOs, entities, repositories, bookmark compat
 │   └── preferences/         # DataStore repository, theme modes, accent presets
 ├── formula/                 # Solver registry, search engine, worked examples, share cards
 ├── game/                    # Morning Rush mini-game simulation logic
 ├── math/                    # MathEngine, GraphEvaluator, MatrixEngine, UnitConverterEngine
 ├── navigation/              # Routes and grouped drawer destinations
-├── ui/                      # Screens, CalqAppShell, graph exporter
+├── ui/
+│   ├── CalqAppShell.kt      # Top-level NavigationDrawer & NavHost coordinator
 │   ├── components/          # Shared keypad, logo, top bar, dialogs, switches, overscroll
 │   ├── formula/             # Formula calculator panels, worked examples, share preview
+│   ├── graph/               # High-res 3:4 PNG graph card exporter
+│   ├── screens/             # Calculator, Graphing, Matrix, Converter, Formula, History, Saved, Settings, About
 │   └── theme/               # Color tokens, multi-weight typography, ThemeWipeHost
 └── viewmodel/               # StateFlow ViewModels and undo batch helpers
+
+app/src/test/java/com/example/
+├── calculator/              # Calculator ViewModel, clear vanish, keypad & hot-path tests
+├── converter/               # Unit converter engine, category navigation & keypad tests
+├── fakes/                   # Shared in-memory fake DAOs for unit & Robolectric suites
+├── formula/                 # Formula solver, search, worked examples & share card tests
+├── game/                    # Morning Rush simulation & visual tests
+├── math/                    # Core math, matrix & graph evaluator unit tests
+├── persistence/             # Room migrations, DataStore & transaction efficiency tests
+├── startup/                 # Cold-start theme, SplashScreen & drawer lifecycle tests
+└── ui/                      # Theme wipe, branding, UX, Play compliance & layout tests
 ```
 
 ---

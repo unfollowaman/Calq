@@ -1,8 +1,9 @@
 package com.example.formula
 
-import com.example.data.CalculationReadiness
-import com.example.data.FormulaCalculationSpec
-import com.example.data.FormulaCatalog
+import com.example.data.catalog.CalculationReadiness
+import com.example.data.catalog.FormulaCalculationSpec
+import com.example.data.catalog.FormulaCatalog
+import com.example.data.catalog.FormulaInputSchema
 import com.example.formula.solvers.AdvancedAndAppliedSolvers
 import com.example.formula.solvers.CoreMathSolvers
 import com.example.formula.solvers.GeometryAndTrigSolvers
@@ -119,22 +120,22 @@ object FormulaSolverRegistry {
                 }
                 for (inp in mode.inputs) {
                     when (inp) {
-                        is com.example.data.FormulaInputSchema.Scalar -> {
+                        is FormulaInputSchema.Scalar -> {
                             if (inp.variableId !in validIds) {
                                 errors.add("Scalar input '${inp.variableId}' missing in catalog for $fid / ${mode.modeId}")
                             }
                         }
-                        is com.example.data.FormulaInputSchema.NumberList -> {
+                        is FormulaInputSchema.NumberList -> {
                             if (inp.variableId !in varIds) {
                                 errors.add("NumberList input '${inp.variableId}' missing in catalog for $fid / ${mode.modeId}")
                             }
                         }
-                        is com.example.data.FormulaInputSchema.PairedList -> {
+                        is FormulaInputSchema.PairedList -> {
                             if (inp.xVariableId !in varIds || inp.yVariableId !in varIds) {
                                 errors.add("PairedList input '${inp.xVariableId}/${inp.yVariableId}' missing in catalog for $fid / ${mode.modeId}")
                             }
                         }
-                        is com.example.data.FormulaInputSchema.CoordinatePoint -> {
+                        is FormulaInputSchema.CoordinatePoint -> {
                             for (comp in inp.components) {
                                 if (comp.variableId !in varIds) {
                                     errors.add("Point component '${comp.variableId}' missing in catalog for $fid / ${mode.modeId}")
