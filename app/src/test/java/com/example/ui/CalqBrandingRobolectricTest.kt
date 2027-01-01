@@ -213,7 +213,7 @@ class CalqBrandingRobolectricTest {
     }
 
     @Test
-    fun calculatorScreen_displaysOfficialLogoInHeader_preservingControls() {
+    fun calculatorScreen_omitsHeaderLogoNearHamburger_preservingControls() {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val db = Room.inMemoryDatabaseBuilder(context, CalqDatabase::class.java)
             .allowMainThreadQueries()
@@ -233,28 +233,28 @@ class CalqBrandingRobolectricTest {
             }
             composeTestRule.waitForIdle()
 
-            val logoNode = composeTestRule.onNodeWithTag("calculator_brand_logo")
+            val menuNode = composeTestRule.onNodeWithTag("hamburger_menu_button")
+            val switcherNode = composeTestRule.onNodeWithTag("mode_switcher_button")
             val shareNode = composeTestRule.onNodeWithTag("share_calculation_button")
             val saveNode = composeTestRule.onNodeWithTag("save_calculation_button")
             val sciNode = composeTestRule.onNodeWithTag("toggle_mode_button")
-            val menuNode = composeTestRule.onNodeWithTag("hamburger_menu_button")
 
-            logoNode.assertIsDisplayed()
-            logoNode.assertContentDescriptionEquals("CALQ")
+            composeTestRule.onNodeWithTag("calculator_brand_logo").assertDoesNotExist()
+            menuNode.assertIsDisplayed()
+            switcherNode.assertIsDisplayed()
             shareNode.assertIsDisplayed()
             saveNode.assertIsDisplayed()
             sciNode.assertIsDisplayed()
-            menuNode.assertIsDisplayed()
 
-            val logoLeft = logoNode.getUnclippedBoundsInRoot().left
+            val menuLeft = menuNode.getUnclippedBoundsInRoot().left
+            val switcherLeft = switcherNode.getUnclippedBoundsInRoot().left
             val shareLeft = shareNode.getUnclippedBoundsInRoot().left
             val saveLeft = saveNode.getUnclippedBoundsInRoot().left
             val sciLeft = sciNode.getUnclippedBoundsInRoot().left
-            val menuLeft = menuNode.getUnclippedBoundsInRoot().left
 
             assertTrue(
-                "Header order must be Hamburger < Logo < Share < Save < Scientific",
-                menuLeft < logoLeft && logoLeft < shareLeft && shareLeft < saveLeft && saveLeft < sciLeft
+                "Header order must be Hamburger < ModeSwitcher < Share < Save < Scientific",
+                menuLeft < switcherLeft && switcherLeft < shareLeft && shareLeft < saveLeft && saveLeft < sciLeft
             )
         } finally {
             tactile.release()
@@ -313,8 +313,8 @@ class CalqBrandingRobolectricTest {
             }
             composeTestRule.waitForIdle()
 
-            // Portrait home header displays official CALQ logo at top-left
-            composeTestRule.onNodeWithTag("calculator_brand_logo").assertIsDisplayed()
+            // Top bar omits the CALQ icon near the hamburger menu
+            composeTestRule.onNodeWithTag("calculator_brand_logo").assertDoesNotExist()
 
             // Open navigation drawer and verify drawer brand logo
             composeTestRule.onNodeWithTag("hamburger_menu_button").performClick()

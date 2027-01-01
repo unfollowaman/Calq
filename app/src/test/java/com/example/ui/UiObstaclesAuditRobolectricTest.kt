@@ -110,19 +110,20 @@ class UiObstaclesAuditRobolectricTest {
             }
             composeTestRule.waitForIdle()
 
-            // Portrait: [Hamburger] [Logo] ... [Share] [Save] [Scientific]
+            // Portrait: [Hamburger] [ModeSwitcher] ... [Share] [Save] [Scientific]
             composeTestRule.onNodeWithTag("calculator_portrait_layout").assertIsDisplayed()
+            composeTestRule.onNodeWithTag("calculator_brand_logo").assertDoesNotExist()
             val pMenu = composeTestRule.onNodeWithTag("hamburger_menu_button").getUnclippedBoundsInRoot()
-            val pLogo = composeTestRule.onNodeWithTag("calculator_brand_logo").getUnclippedBoundsInRoot()
+            val pSwitcher = composeTestRule.onNodeWithTag("mode_switcher_button").getUnclippedBoundsInRoot()
             val pShare = composeTestRule.onNodeWithTag("share_calculation_button").getUnclippedBoundsInRoot()
             val pSave = composeTestRule.onNodeWithTag("save_calculation_button").getUnclippedBoundsInRoot()
             val pSci = composeTestRule.onNodeWithTag("toggle_mode_button").getUnclippedBoundsInRoot()
 
             assertTrue("Portrait hamburger must sit at top-left leading edge (left=${pMenu.left})", pMenu.left <= 24.dp)
             assertTrue(
-                "Portrait header must be Hamburger < Logo < Share < Save < Scientific",
-                pMenu.right <= pLogo.left &&
-                    pLogo.right <= pShare.left &&
+                "Portrait header must be Hamburger < ModeSwitcher < Share < Save < Scientific",
+                pMenu.right <= pSwitcher.left + 1.dp &&
+                    pSwitcher.right <= pShare.left + 1.dp &&
                     pShare.left < pSave.left &&
                     pSave.left < pSci.left
             )
@@ -152,18 +153,17 @@ class UiObstaclesAuditRobolectricTest {
             }
             composeTestRule.waitForIdle()
 
-            // Landscape: [Hamburger] [Logo] [Save] [Share] | [Display]
+            // Landscape: [Hamburger] [Save] [Share] [ModeSwitcher] | [Display]
             composeTestRule.onNodeWithTag("calculator_landscape_layout").assertIsDisplayed()
+            composeTestRule.onNodeWithTag("calculator_brand_logo").assertDoesNotExist()
             val lMenu = composeTestRule.onNodeWithTag("hamburger_menu_button").getUnclippedBoundsInRoot()
-            val lLogo = composeTestRule.onNodeWithTag("calculator_brand_logo").getUnclippedBoundsInRoot()
             val lSave = composeTestRule.onNodeWithTag("save_calculation_button").getUnclippedBoundsInRoot()
             val lShare = composeTestRule.onNodeWithTag("share_calculation_button").getUnclippedBoundsInRoot()
 
             assertTrue("Landscape hamburger must sit at top-left leading edge (left=${lMenu.left})", lMenu.left <= 24.dp)
             assertTrue(
-                "Landscape header must be Hamburger < Logo < Save < Share",
-                lMenu.right <= lLogo.left &&
-                    lLogo.right <= lSave.left &&
+                "Landscape header must be Hamburger < Save < Share",
+                lMenu.right <= lSave.left + 1.dp &&
                     lSave.left < lShare.left
             )
         } finally {

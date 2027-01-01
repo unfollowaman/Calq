@@ -49,6 +49,7 @@ import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
@@ -134,10 +135,10 @@ import com.example.math.SaveValidationResult
 import com.example.ui.components.CalqDialog
 import com.example.ui.components.CalqHamburgerCloseIcon
 import com.example.ui.components.CalqKeypadCell
-import com.example.ui.components.CalqLogo
-import com.example.ui.components.CalqLogoSizes
 import com.example.ui.components.CalqOutlinedButton
 import com.example.ui.components.CalqPrimaryButton
+import com.example.ui.calculator.CalculationExportPalette
+import com.example.ui.calculator.CalculationPngExporter
 import com.example.ui.components.CalqScientificKey
 import com.example.ui.components.CalqScientificModeIcon
 import com.example.ui.components.LocalIsDrawerOpen
@@ -155,9 +156,11 @@ import com.example.viewmodel.CalculatorMode
 import com.example.viewmodel.CalculatorSessionState
 import com.example.viewmodel.CalculatorUiState
 import com.example.viewmodel.CalculatorViewModel
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlin.math.PI
 import kotlin.math.sin
 
@@ -212,11 +215,13 @@ fun CalculatorScreen(
     val colors = LocalCalqColors.current
     val context = LocalContext.current
     val view = LocalView.current
+    val coroutineScope = rememberCoroutineScope()
     val reducedMotion = rememberReducedMotion()
 
     var showSaveDialog by remember { mutableStateOf(false) }
     var saveTitle by remember { mutableStateOf("") }
     var showQuickHistory by remember { mutableStateOf(false) }
+    var isExportingShare by remember { mutableStateOf(false) }
 
     val canSave = sessionState.canSaveCalculation
     val primaryResultText = sessionState.primaryResultText
@@ -243,15 +248,37 @@ fun CalculatorScreen(
     )
 
     val triggerShare: () -> Unit = {
-        if (canShare) {
+        if (canShare && !isExportingShare) {
             soundManager.performHaptic(view, HapticType.TICK)
             if (onShareCalculation != null) {
                 onShareCalculation(shareText)
             } else {
-                runCatching {
-                    context.startActivity(createShareCalculationIntent(shareText))
-                }.onFailure {
-                    onShowMessage?.invoke("Unable to open share sheet")
+                isExportingShare = true
+                val snapshotExpr = sessionState.expression
+                val snapshotResult = primaryResultText
+                val snapshotAngle = sessionState.angleUnit
+                val exportPalette = CalculationExportPalette.fromCalqColors(colors)
+                coroutineScope.launch {
+                    val result = withContext(Dispatchers.IO) {
+                        CalculationPngExporter.exportToCachePng(
+                            context = context,
+                            expression = snapshotExpr,
+                            primaryResult = snapshotResult,
+                            angleUnit = snapshotAngle,
+                            palette = exportPalette
+                        )
+                    }
+                    isExportingShare = false
+                    result.onSuccess { pngFile ->
+                        runCatching {
+                            context.startActivity(CalculationPngExporter.createShareIntent(context, pngFile))
+                        }.onFailure {
+                            onShowMessage?.invoke("Unable to open share sheet")
+                        }
+                    }.onFailure {
+                        soundManager.performHaptic(view, HapticType.REJECT)
+                        onShowMessage?.invoke("Unable to export calculation image")
+                    }
                 }
             }
         }
@@ -275,7 +302,7 @@ fun CalculatorScreen(
                 viewModel = viewModel,
                 soundManager = soundManager,
                 canSave = canSave,
-                canShare = canShare,
+                canShare = canShare && !isExportingShare,
                 reducedMotion = reducedMotion,
                 onOpenMenu = onOpenMenu,
                 onShare = triggerShare,
@@ -320,7 +347,7 @@ fun CalculatorScreen(
                     .fillMaxSize()
                     .testTag("calculator_portrait_layout")
             ) {
-                // 1. Refined Home Header: Menu → CALQ Logo (Left) | Share → Save → Scientific (Right)
+                // 1. Refined Home Header: Menu → Mode Switcher (Left) | Share → Save → Scientific (Right)
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -331,7 +358,7 @@ fun CalculatorScreen(
                 ) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        horizontalArrangement = Arrangement.spacedBy(2.dp)
                     ) {
                         IconButton(
                             onClick = onOpenMenu,
@@ -346,12 +373,6 @@ fun CalculatorScreen(
                                 contentDescription = if (isDrawerOpen) "Close Navigation Menu" else "Open Navigation Menu"
                             )
                         }
-
-                        CalqLogo(
-                            size = CalqLogoSizes.Header,
-                            contentDescription = "CALQ",
-                            modifier = Modifier.testTag("calculator_brand_logo")
-                        )
 
                         TopBarModeSwitcher(
                             currentMode = sessionState.mode,
@@ -375,15 +396,15 @@ fun CalculatorScreen(
                     ) {
                         IconButton(
                             onClick = triggerShare,
-                            enabled = canShare,
+                            enabled = canShare && !isExportingShare,
                             modifier = Modifier
                                 .size(CalqSpacing.touchTarget)
                                 .testTag("share_calculation_button")
                         ) {
                             Icon(
                                 imageVector = Icons.Outlined.Share,
-                                contentDescription = "Share Calculation",
-                                tint = if (canShare) colors.onSurface else colors.onSurfaceVariant.copy(alpha = 0.38f),
+                                contentDescription = "Share Calculation as PNG",
+                                tint = if (canShare && !isExportingShare) colors.onSurface else colors.onSurfaceVariant.copy(alpha = 0.38f),
                                 modifier = Modifier.size(23.dp)
                             )
                         }
@@ -1048,21 +1069,34 @@ private fun StitchCalculatorDisplay(
     val hasNonZeroContent = expression.isNotEmpty() || primaryResult != "0" || isErrorState
     val isPendingClearLaunch = clearEventId > lastHandledClearEventId
 
-    LaunchedEffect(expression, clampedCursor, exprTextLayout) {
+    LaunchedEffect(expression, clampedCursor, exprTextLayout, exprScrollState.maxValue, isLandscape) {
         if (expression.isEmpty() || clampedCursor >= expression.length) {
             exprScrollState.scrollTo(exprScrollState.maxValue)
         } else {
             val layout = exprTextLayout
             if (layout != null && exprScrollState.viewportSize > 0) {
-                val caretLeft = layout.getCursorRect(clampedCursor).left.toInt()
+                val caretRect = layout.getCursorRect(clampedCursor)
                 val viewport = exprScrollState.viewportSize
                 val margin = with(density) { 24.dp.roundToPx() }
-                if (caretLeft < exprScrollState.value + margin) {
-                    exprScrollState.animateScrollTo((caretLeft - margin).coerceAtLeast(0))
-                } else if (caretLeft > exprScrollState.value + viewport - margin) {
-                    exprScrollState.animateScrollTo(
-                        (caretLeft - viewport + margin).coerceIn(0, exprScrollState.maxValue)
-                    )
+                if (isLandscape) {
+                    val caretLeft = caretRect.left.toInt()
+                    if (caretLeft < exprScrollState.value + margin) {
+                        exprScrollState.animateScrollTo((caretLeft - margin).coerceAtLeast(0))
+                    } else if (caretLeft > exprScrollState.value + viewport - margin) {
+                        exprScrollState.animateScrollTo(
+                            (caretLeft - viewport + margin).coerceIn(0, exprScrollState.maxValue)
+                        )
+                    }
+                } else {
+                    val caretTop = caretRect.top.toInt()
+                    val caretBottom = caretRect.bottom.toInt()
+                    if (caretTop < exprScrollState.value + margin) {
+                        exprScrollState.animateScrollTo((caretTop - margin).coerceAtLeast(0))
+                    } else if (caretBottom > exprScrollState.value + viewport - margin) {
+                        exprScrollState.animateScrollTo(
+                            (caretBottom - viewport + margin).coerceIn(0, exprScrollState.maxValue)
+                        )
+                    }
                 }
             }
         }
@@ -1528,221 +1562,348 @@ private fun StitchCalculatorDisplay(
                     }
                 }
             } else {
-                // Live authoritative Portrait display column
+                // Live authoritative Portrait display column:
+                // Top-left utility row (DEG/RAD + Quick History) stays anchored at the top,
+                // while calculation steps and the answer anchor at the bottom right above the keypad
+                // and grow upward as the expression expands.
                 Column(
                     modifier = Modifier.fillMaxSize(),
-                    verticalArrangement = Arrangement.SpaceBetween,
                     horizontalAlignment = Alignment.End
                 ) {
-                    // Row 1: Interactive DEG/RAD Pill + Quick History (Top-Left) + Editable Expression (Top-Right)
+                    // Top Row: Interactive DEG/RAD Pill + Quick History (Top-Left)
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        horizontalArrangement = Arrangement.Start
                     ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(0.dp)
-                        ) {
-                            AngleUnitBadgePill(
-                                angleUnit = angleUnit,
-                                onClick = onToggleAngleUnit
-                            )
-                            if (onOpenRecentHistory != null) {
-                                IconButton(
-                                    onClick = onOpenRecentHistory,
-                                    modifier = Modifier
-                                        .size(CalqSpacing.touchTarget)
-                                        .testTag("calculator_history_button")
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Outlined.History,
-                                        contentDescription = "Quick History",
-                                        tint = if (hasHistory) colors.onSurfaceVariant else colors.onSurfaceVariant.copy(alpha = 0.55f),
-                                        modifier = Modifier.size(19.dp)
-                                    )
-                                }
+                        AngleUnitBadgePill(
+                            angleUnit = angleUnit,
+                            onClick = onToggleAngleUnit
+                        )
+                        if (onOpenRecentHistory != null) {
+                            IconButton(
+                                onClick = onOpenRecentHistory,
+                                modifier = Modifier
+                                    .size(CalqSpacing.touchTarget)
+                                    .testTag("calculator_history_button")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Outlined.History,
+                                    contentDescription = "Quick History",
+                                    tint = if (hasHistory) colors.onSurfaceVariant else colors.onSurfaceVariant.copy(alpha = 0.55f),
+                                    modifier = Modifier.size(19.dp)
+                                )
                             }
                         }
-                        Box(
-                            modifier = Modifier
-                                .weight(1f)
-                                .elasticOverscroll(
-                                    orientation = Orientation.Horizontal,
-                                    enabled = exprScrollState.maxValue > 0,
-                                    maxStretch = 28.dp
-                                )
-                                .horizontalScroll(exprScrollState),
-                            contentAlignment = Alignment.CenterEnd
+                    }
+
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxWidth(),
+                        contentAlignment = Alignment.BottomEnd
+                    ) {
+                        Column(
+                            modifier = Modifier.fillMaxSize(),
+                            verticalArrangement = Arrangement.Bottom,
+                            horizontalAlignment = Alignment.End
                         ) {
-                            Text(
-                                text = expression.ifEmpty { " " },
-                                style = MaterialTheme.typography.headlineMedium.copy(
-                                    fontWeight = FontWeight.Normal,
-                                    fontSize = expressionFontSize,
-                                    fontFeatureSettings = "tnum"
-                                ),
-                                color = colors.onSurfaceVariant,
-                                textAlign = TextAlign.End,
-                                maxLines = 1,
-                                onTextLayout = { exprTextLayout = it },
+                            // Calculation Steps: starts right above answer/keypad and expands upward
+                            Box(
                                 modifier = Modifier
-                                    .padding(vertical = 4.dp)
-                                    .pointerInput(expression, isErrorState) {
-                                        if (expression.isNotEmpty() && !isErrorState) {
-                                            detectTapGestures { tapOffset ->
-                                                val layout = exprTextLayout
-                                                if (layout != null) {
-                                                    val offset = layout.getOffsetForPosition(tapOffset)
-                                                    caretActivityNonce += 1L
-                                                    onCursorChange(offset.coerceIn(0, expression.length))
+                                    .fillMaxWidth()
+                                    .weight(1f, fill = false)
+                                    .elasticOverscroll(
+                                        orientation = Orientation.Vertical,
+                                        enabled = exprScrollState.maxValue > 0,
+                                        maxStretch = 28.dp
+                                    )
+                                    .verticalScroll(exprScrollState),
+                                contentAlignment = Alignment.BottomEnd
+                            ) {
+                                Text(
+                                    text = expression.ifEmpty { " " },
+                                    style = MaterialTheme.typography.headlineMedium.copy(
+                                        fontWeight = FontWeight.Normal,
+                                        fontSize = expressionFontSize,
+                                        lineHeight = (expressionFontSize.value + 6f).sp,
+                                        fontFeatureSettings = "tnum"
+                                    ),
+                                    color = colors.onSurfaceVariant,
+                                    textAlign = TextAlign.End,
+                                    onTextLayout = { exprTextLayout = it },
+                                    modifier = Modifier
+                                        .padding(vertical = 2.dp)
+                                        .pointerInput(expression, isErrorState) {
+                                            if (expression.isNotEmpty() && !isErrorState) {
+                                                detectTapGestures { tapOffset ->
+                                                    val layout = exprTextLayout
+                                                    if (layout != null) {
+                                                        val offset = layout.getOffsetForPosition(tapOffset)
+                                                        caretActivityNonce += 1L
+                                                        onCursorChange(offset.coerceIn(0, expression.length))
+                                                    }
                                                 }
                                             }
                                         }
-                                    }
-                                    .drawWithContent {
-                                        drawContent()
-                                        val currentCaretAlpha = caretAlphaAnim.value
-                                        if (showExpressionCursor && activeGhost == null && currentCaretAlpha > 0.01f && expression.isNotEmpty()) {
-                                            val caretRect = exprTextLayout?.getCursorRect(clampedCursor)
-                                            if (caretRect != null) {
-                                                val strokeWidthPx = 2.dp.toPx()
-                                                val x = caretRect.left.coerceIn(strokeWidthPx / 2f, size.width - strokeWidthPx / 2f)
-                                                drawLine(
-                                                    color = caretColor.copy(alpha = currentCaretAlpha),
-                                                    start = Offset(x, caretRect.top),
-                                                    end = Offset(x, caretRect.bottom),
-                                                    strokeWidth = strokeWidthPx
+                                        .drawWithContent {
+                                            drawContent()
+                                            val currentCaretAlpha = caretAlphaAnim.value
+                                            if (showExpressionCursor && activeGhost == null && currentCaretAlpha > 0.01f && expression.isNotEmpty()) {
+                                                val caretRect = exprTextLayout?.getCursorRect(clampedCursor)
+                                                if (caretRect != null) {
+                                                    val strokeWidthPx = 2.dp.toPx()
+                                                    val x = caretRect.left.coerceIn(strokeWidthPx / 2f, size.width - strokeWidthPx / 2f)
+                                                    drawLine(
+                                                        color = caretColor.copy(alpha = currentCaretAlpha),
+                                                        start = Offset(x, caretRect.top),
+                                                        end = Offset(x, caretRect.bottom),
+                                                        strokeWidth = strokeWidthPx
+                                                    )
+                                                }
+                                            }
+                                        }
+                                        .testTag("display_expression_text")
+                                )
+                            }
+
+                            Spacer(modifier = Modifier.height(lineSpacing))
+
+                            // Answer Row: Copy Action (Bottom-Left) + Result (Bottom-Right)
+                            Column(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalAlignment = Alignment.End
+                            ) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    verticalAlignment = Alignment.Bottom,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(2.dp)
+                                    ) {
+                                        IconButton(
+                                            onClick = copyResult,
+                                            enabled = canCopyResult,
+                                            modifier = Modifier
+                                                .size(CalqSpacing.touchTarget)
+                                                .testTag("copy_result_button")
+                                        ) {
+                                            Icon(
+                                                imageVector = if (recentlyCopied) Icons.Outlined.Check else Icons.Outlined.ContentCopy,
+                                                contentDescription = if (recentlyCopied) "Result copied" else "Copy Result",
+                                                tint = if (recentlyCopied) colors.primary else if (canCopyResult) colors.onSurfaceVariant else colors.onSurfaceVariant.copy(alpha = 0.35f),
+                                                modifier = Modifier.size(19.dp)
+                                            )
+                                        }
+                                        AnimatedVisibility(
+                                            visible = recentlyCopied,
+                                            enter = if (reducedMotion) EnterTransition.None else fadeIn(tween(120)),
+                                            exit = if (reducedMotion) ExitTransition.None else fadeOut(tween(180))
+                                        ) {
+                                            Surface(
+                                                shape = CalqShapes.sm,
+                                                color = colors.primaryContainer.copy(alpha = 0.72f),
+                                                modifier = Modifier.testTag("calculator_copied_feedback")
+                                            ) {
+                                                Text(
+                                                    text = "Copied",
+                                                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                                                    color = colors.primary,
+                                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
                                                 )
                                             }
                                         }
                                     }
-                                    .testTag("display_expression_text")
-                            )
-                        }
-                    }
 
-                    // Row 2: Copy Action (Bottom-Left) + Result (Bottom-Right)
-                    Column(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalAlignment = Alignment.End
-                    ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.Bottom,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
-                        ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(2.dp)
-                            ) {
-                                IconButton(
-                                    onClick = copyResult,
-                                    enabled = canCopyResult,
-                                    modifier = Modifier
-                                        .size(CalqSpacing.touchTarget)
-                                        .testTag("copy_result_button")
-                                ) {
-                                    Icon(
-                                        imageVector = if (recentlyCopied) Icons.Outlined.Check else Icons.Outlined.ContentCopy,
-                                        contentDescription = if (recentlyCopied) "Result copied" else "Copy Result",
-                                        tint = if (recentlyCopied) colors.primary else if (canCopyResult) colors.onSurfaceVariant else colors.onSurfaceVariant.copy(alpha = 0.35f),
-                                        modifier = Modifier.size(19.dp)
+                                    Box(
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .elasticOverscroll(
+                                                orientation = Orientation.Horizontal,
+                                                enabled = resultScrollState.maxValue > 0,
+                                                maxStretch = 28.dp
+                                            )
+                                            .horizontalScroll(resultScrollState),
+                                        contentAlignment = Alignment.CenterEnd
+                                    ) {
+                                        val errorLiveRegionModifier = if (isErrorState) {
+                                            Modifier.semantics { liveRegion = LiveRegionMode.Polite }
+                                        } else {
+                                            Modifier
+                                        }
+                                        Text(
+                                            text = primaryResult.ifEmpty { " " },
+                                            fontFamily = MulishFontFamily,
+                                            fontWeight = FontWeight.Medium,
+                                            fontSize = resultFontSize,
+                                            lineHeight = (resultFontSize.value + 6f).sp,
+                                            letterSpacing = (-0.75).sp,
+                                            style = MaterialTheme.typography.displayLarge.copy(
+                                                fontSize = resultFontSize,
+                                                lineHeight = (resultFontSize.value + 6f).sp,
+                                                fontFeatureSettings = "tnum"
+                                            ),
+                                            color = primaryResultColor,
+                                            textAlign = TextAlign.End,
+                                            maxLines = 1,
+                                            modifier = Modifier
+                                                .clickable(
+                                                    enabled = canCopyResult,
+                                                    interactionSource = remember { MutableInteractionSource() },
+                                                    indication = null,
+                                                    role = Role.Button,
+                                                    onClickLabel = "Copy Result",
+                                                    onClick = copyResult
+                                                )
+                                                .graphicsLayer {
+                                                    translationX = with(density) { shakeOffsetDp.value.dp.toPx() }
+                                                    translationY = liveMainTranslationY
+                                                    scaleX = liveMainScale
+                                                    scaleY = liveMainScale
+                                                    alpha = liveMainAlpha
+                                                    transformOrigin = TransformOrigin(1f, 0.5f)
+                                                }
+                                                .then(errorLiveRegionModifier)
+                                                .testTag("display_main_text")
+                                        )
+                                    }
+                                }
+
+                                // Optional supporting clarification for error / Undefined states only
+                                if (isErrorState && supportingErrorText != null) {
+                                    Spacer(modifier = Modifier.height(2.dp))
+                                    Text(
+                                        text = supportingErrorText,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = colors.error.copy(alpha = 0.85f),
+                                        textAlign = TextAlign.End,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.testTag("display_error_detail_text")
                                     )
                                 }
-                                AnimatedVisibility(
-                                    visible = recentlyCopied,
-                                    enter = if (reducedMotion) EnterTransition.None else fadeIn(tween(120)),
-                                    exit = if (reducedMotion) ExitTransition.None else fadeOut(tween(180))
+                            }
+                        }
+
+                        // Ephemeral GPU-composited vanish ghost when clearing an active portrait calculation
+                        if (activeGhost != null) {
+                            val tExpr = vanishExprProgress.value.coerceIn(0f, 1f)
+                            val exprMotionT = NumeralVanishMotionEasing.transform(tExpr)
+                            val exprAlphaT = NumeralVanishAlphaEasing.transform(tExpr)
+                            val exprAlpha = (1f - exprAlphaT).coerceIn(0f, 1f)
+                            val exprScale = 1f - (1f - CalqMotion.clearExpressionVanishScale) * exprMotionT
+                            val exprLiftPx = with(density) { (CalqMotion.clearExpressionLiftDp * exprMotionT).dp.toPx() }
+
+                            val tMain = vanishMainProgress.value.coerceIn(0f, 1f)
+                            val mainMotionT = NumeralVanishMotionEasing.transform(tMain)
+                            val mainAlphaT = NumeralVanishAlphaEasing.transform(tMain)
+                            val mainAlpha = (1f - mainAlphaT).coerceIn(0f, 1f)
+                            val mainScale = 1f - (1f - CalqMotion.clearVanishScale) * mainMotionT
+                            val mainLiftPx = with(density) { (CalqMotion.clearVanishLiftDp * mainMotionT).dp.toPx() }
+
+                            Column(
+                                modifier = Modifier
+                                    .matchParentSize()
+                                    .clearAndSetSemantics {},
+                                verticalArrangement = Arrangement.Bottom,
+                                horizontalAlignment = Alignment.End
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .weight(1f, fill = false)
+                                        .graphicsLayer {
+                                            translationY = -exprLiftPx
+                                            scaleX = exprScale
+                                            scaleY = exprScale
+                                            alpha = exprAlpha
+                                            transformOrigin = TransformOrigin(1f, 0.5f)
+                                        }
+                                        .clipToBounds(),
+                                    contentAlignment = Alignment.BottomEnd
                                 ) {
-                                    Surface(
-                                        shape = CalqShapes.sm,
-                                        color = colors.primaryContainer.copy(alpha = 0.72f),
-                                        modifier = Modifier.testTag("calculator_copied_feedback")
+                                    Text(
+                                        text = activeGhost.expression.ifEmpty { " " },
+                                        style = MaterialTheme.typography.headlineMedium.copy(
+                                            fontWeight = FontWeight.Normal,
+                                            fontSize = activeGhost.expressionFontSize,
+                                            lineHeight = (activeGhost.expressionFontSize.value + 6f).sp,
+                                            fontFeatureSettings = "tnum"
+                                        ),
+                                        color = colors.onSurfaceVariant,
+                                        textAlign = TextAlign.End,
+                                        modifier = Modifier.padding(vertical = 2.dp)
+                                    )
+                                }
+
+                                Spacer(modifier = Modifier.height(activeGhost.lineSpacing))
+
+                                Column(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalAlignment = Alignment.End
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .graphicsLayer {
+                                                translationY = -mainLiftPx
+                                                scaleX = mainScale
+                                                scaleY = mainScale
+                                                alpha = mainAlpha
+                                                transformOrigin = TransformOrigin(1f, 0.5f)
+                                            }
+                                            .clipToBounds(),
+                                        contentAlignment = Alignment.CenterEnd
                                     ) {
                                         Text(
-                                            text = "Copied",
-                                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
-                                            color = colors.primary,
-                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                                            text = activeGhost.primaryResult.ifEmpty { " " },
+                                            fontFamily = MulishFontFamily,
+                                            fontWeight = FontWeight.Medium,
+                                            fontSize = activeGhost.resultFontSize,
+                                            lineHeight = (activeGhost.resultFontSize.value + 6f).sp,
+                                            letterSpacing = (-0.75).sp,
+                                            style = MaterialTheme.typography.displayLarge.copy(
+                                                fontSize = activeGhost.resultFontSize,
+                                                lineHeight = (activeGhost.resultFontSize.value + 6f).sp,
+                                                fontFeatureSettings = "tnum"
+                                            ),
+                                            color = activeGhost.primaryResultColor,
+                                            textAlign = TextAlign.End,
+                                            maxLines = 1,
+                                            softWrap = false,
+                                            modifier = Modifier.wrapContentWidth(align = Alignment.End, unbounded = true)
+                                        )
+                                    }
+
+                                    if (activeGhost.isErrorState && activeGhost.supportingErrorText != null) {
+                                        Spacer(modifier = Modifier.height(2.dp))
+                                        Text(
+                                            text = activeGhost.supportingErrorText,
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = colors.error.copy(alpha = 0.85f),
+                                            textAlign = TextAlign.End,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                            modifier = Modifier.graphicsLayer {
+                                                translationY = -exprLiftPx
+                                                scaleX = exprScale
+                                                scaleY = exprScale
+                                                alpha = exprAlpha
+                                                transformOrigin = TransformOrigin(1f, 0.5f)
+                                            }
                                         )
                                     }
                                 }
                             }
-
-                            Box(
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .elasticOverscroll(
-                                        orientation = Orientation.Horizontal,
-                                        enabled = resultScrollState.maxValue > 0,
-                                        maxStretch = 28.dp
-                                    )
-                                    .horizontalScroll(resultScrollState),
-                                contentAlignment = Alignment.CenterEnd
-                            ) {
-                                val errorLiveRegionModifier = if (isErrorState) {
-                                    Modifier.semantics { liveRegion = LiveRegionMode.Polite }
-                                } else {
-                                    Modifier
-                                }
-                                Text(
-                                    text = primaryResult.ifEmpty { " " },
-                                    fontFamily = MulishFontFamily,
-                                    fontWeight = FontWeight.Medium,
-                                    fontSize = resultFontSize,
-                                    lineHeight = (resultFontSize.value + 6f).sp,
-                                    letterSpacing = (-0.75).sp,
-                                    style = MaterialTheme.typography.displayLarge.copy(
-                                        fontSize = resultFontSize,
-                                        lineHeight = (resultFontSize.value + 6f).sp,
-                                        fontFeatureSettings = "tnum"
-                                    ),
-                                    color = primaryResultColor,
-                                    textAlign = TextAlign.End,
-                                    maxLines = 1,
-                                    modifier = Modifier
-                                        .clickable(
-                                            enabled = canCopyResult,
-                                            interactionSource = remember { MutableInteractionSource() },
-                                            indication = null,
-                                            role = Role.Button,
-                                            onClickLabel = "Copy Result",
-                                            onClick = copyResult
-                                        )
-                                        .graphicsLayer {
-                                            translationX = with(density) { shakeOffsetDp.value.dp.toPx() }
-                                            translationY = liveMainTranslationY
-                                            scaleX = liveMainScale
-                                            scaleY = liveMainScale
-                                            alpha = liveMainAlpha
-                                            transformOrigin = TransformOrigin(1f, 0.5f)
-                                        }
-                                        .then(errorLiveRegionModifier)
-                                        .testTag("display_main_text")
-                                )
-                            }
-                        }
-
-                        // Optional supporting clarification for error / Undefined states only
-                        if (isErrorState && supportingErrorText != null) {
-                            Spacer(modifier = Modifier.height(2.dp))
-                            Text(
-                                text = supportingErrorText,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = colors.error.copy(alpha = 0.85f),
-                                textAlign = TextAlign.End,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.testTag("display_error_detail_text")
-                            )
                         }
                     }
                 }
             }
 
-            // Ephemeral GPU-composited vanish ghost when clearing an active calculation
-            if (activeGhost != null) {
+            // Ephemeral GPU-composited vanish ghost when clearing an active landscape calculation
+            if (isLandscape && activeGhost != null) {
                 val tExpr = vanishExprProgress.value.coerceIn(0f, 1f)
                 val exprMotionT = NumeralVanishMotionEasing.transform(tExpr)
                 val exprAlphaT = NumeralVanishAlphaEasing.transform(tExpr)
@@ -1758,17 +1919,11 @@ private fun StitchCalculatorDisplay(
                 val mainLiftPx = with(density) { (CalqMotion.clearVanishLiftDp * mainMotionT).dp.toPx() }
 
                 Column(
-                    modifier = if (isLandscape) {
-                        Modifier
-                            .matchParentSize()
-                            .wrapContentHeight(align = Alignment.Bottom, unbounded = true)
-                            .clearAndSetSemantics {}
-                    } else {
-                        Modifier
-                            .matchParentSize()
-                            .clearAndSetSemantics {}
-                    },
-                    verticalArrangement = if (isLandscape) Arrangement.Bottom else Arrangement.SpaceBetween,
+                    modifier = Modifier
+                        .matchParentSize()
+                        .wrapContentHeight(align = Alignment.Bottom, unbounded = true)
+                        .clearAndSetSemantics {},
+                    verticalArrangement = Arrangement.Bottom,
                     horizontalAlignment = Alignment.End
                 ) {
                     Box(
@@ -1799,7 +1954,7 @@ private fun StitchCalculatorDisplay(
                         )
                     }
 
-                    Spacer(modifier = if (isLandscape) Modifier.height(activeGhost.lineSpacing) else Modifier.height(0.dp))
+                    Spacer(modifier = Modifier.height(activeGhost.lineSpacing))
 
                     Column(
                         modifier = Modifier.fillMaxWidth(),
@@ -2479,7 +2634,6 @@ private fun LandscapeCalculatorLayout(
         availableHeight < 460.dp -> 90.dp
         else -> 104.dp
     }
-    val logoSize = if (availableHeight < 380.dp) 32.dp else 36.dp
     val keyDigitStyle = if (availableHeight < 420.dp) {
         CalqMonoTypography.keypadDigit.copy(fontSize = 20.sp, lineHeight = 24.sp)
     } else {
@@ -2506,7 +2660,7 @@ private fun LandscapeCalculatorLayout(
             .fillMaxSize()
             .testTag("calculator_landscape_layout")
     ) {
-        // 1. Landscape Top Band: Menu + Brand + Save/Share (Left) + Display (Right)
+        // 1. Landscape Top Band: Menu + Save/Share/Mode (Left) + Display (Right)
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -2534,11 +2688,6 @@ private fun LandscapeCalculatorLayout(
                         contentDescription = if (isDrawerOpen) "Close Navigation Menu" else "Open Navigation Menu"
                     )
                 }
-                CalqLogo(
-                    size = logoSize,
-                    contentDescription = "CALQ",
-                    modifier = Modifier.testTag("calculator_brand_logo")
-                )
                 IconButton(
                     onClick = onOpenSaveDialog,
                     enabled = canSave,

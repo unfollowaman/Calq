@@ -101,7 +101,7 @@ class HomeScreenRedesignRobolectricTest {
     }
 
     @Test
-    fun portraitHeader_ordersLogoShareSaveScientificMenu_andRemovesModeRow() {
+    fun portraitHeader_ordersMenuModeSwitcherShareSaveScientific_withoutHeaderLogo() {
         val calcVm = CalculatorViewModel()
         val tactile = TactileFeedbackManager(context)
         try {
@@ -119,14 +119,15 @@ class HomeScreenRedesignRobolectricTest {
             }
             composeTestRule.waitForIdle()
 
-            val logo = composeTestRule.onNodeWithTag("calculator_brand_logo").assertIsDisplayed().getUnclippedBoundsInRoot()
+            composeTestRule.onNodeWithTag("calculator_brand_logo").assertDoesNotExist()
+            val menu = composeTestRule.onNodeWithTag("hamburger_menu_button").assertIsDisplayed().getUnclippedBoundsInRoot()
+            val switcher = composeTestRule.onNodeWithTag("mode_switcher_button").assertIsDisplayed().getUnclippedBoundsInRoot()
             val share = composeTestRule.onNodeWithTag("share_calculation_button").assertIsDisplayed().getUnclippedBoundsInRoot()
             val save = composeTestRule.onNodeWithTag("save_calculation_button").assertIsDisplayed().getUnclippedBoundsInRoot()
             val sci = composeTestRule.onNodeWithTag("toggle_mode_button").assertIsDisplayed().getUnclippedBoundsInRoot()
-            val menu = composeTestRule.onNodeWithTag("hamburger_menu_button").assertIsDisplayed().getUnclippedBoundsInRoot()
 
-            assertTrue(menu.left < logo.left)
-            assertTrue(logo.left < share.left)
+            assertTrue(menu.left < switcher.left)
+            assertTrue(switcher.left < share.left)
             assertTrue(share.left < save.left)
             assertTrue(save.left < sci.left)
 
@@ -136,7 +137,7 @@ class HomeScreenRedesignRobolectricTest {
             assertTrue(sci.width >= 48.dp)
             assertTrue(menu.width >= 48.dp)
 
-            // Inline angle unit pill is displayed; old mode dropdown / horizontal strip must not exist
+            // Inline angle unit pill is displayed; old horizontal mode strip is not expanded
             composeTestRule.onNodeWithTag("toggle_angle_button").assertIsDisplayed()
             composeTestRule.onNodeWithText("Standard").assertDoesNotExist()
             composeTestRule.onNodeWithText("Scientific").assertDoesNotExist()
@@ -149,7 +150,7 @@ class HomeScreenRedesignRobolectricTest {
     }
 
     @Test
-    fun narrowViewport_headerLogoAndActionsDoNotCollide() {
+    fun narrowViewport_headerModeSwitcherAndActionsDoNotCollide() {
         val calcVm = CalculatorViewModel()
         val tactile = TactileFeedbackManager(context)
         try {
@@ -167,9 +168,10 @@ class HomeScreenRedesignRobolectricTest {
             }
             composeTestRule.waitForIdle()
 
-            val logo = composeTestRule.onNodeWithTag("calculator_brand_logo").assertIsDisplayed().getUnclippedBoundsInRoot()
+            composeTestRule.onNodeWithTag("calculator_brand_logo").assertDoesNotExist()
+            val switcher = composeTestRule.onNodeWithTag("mode_switcher_button").assertIsDisplayed().getUnclippedBoundsInRoot()
             val share = composeTestRule.onNodeWithTag("share_calculation_button").assertIsDisplayed().getUnclippedBoundsInRoot()
-            assertTrue("Logo must not collide with Share button on 320dp screen", logo.right <= share.left)
+            assertTrue("Mode switcher must not collide with Share button on 320dp screen", switcher.right <= share.left)
         } finally {
             tactile.release()
         }

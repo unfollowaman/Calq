@@ -345,16 +345,15 @@ class DesignStandardsVerificationRobolectricTest {
             }
             composeTestRule.waitForIdle()
 
+            composeTestRule.onNodeWithTag("calculator_brand_logo").assertDoesNotExist()
             val menu = composeTestRule.onNodeWithTag("hamburger_menu_button").assertIsDisplayed().getUnclippedBoundsInRoot()
-            val logo = composeTestRule.onNodeWithTag("calculator_brand_logo").assertIsDisplayed().getUnclippedBoundsInRoot()
             val switcher = composeTestRule.onNodeWithTag("mode_switcher_button").assertIsDisplayed().getUnclippedBoundsInRoot()
             val share = composeTestRule.onNodeWithTag("share_calculation_button").assertIsDisplayed().getUnclippedBoundsInRoot()
             val save = composeTestRule.onNodeWithTag("save_calculation_button").assertIsDisplayed().getUnclippedBoundsInRoot()
             val sci = composeTestRule.onNodeWithTag("toggle_mode_button").assertIsDisplayed().getUnclippedBoundsInRoot()
 
-            assertTrue("Menu < Logo < ModeSwitcher < Share < Save < Scientific",
-                menu.right <= logo.left + 1.dp &&
-                    logo.right <= switcher.left + 1.dp &&
+            assertTrue("Menu < ModeSwitcher < Share < Save < Scientific",
+                menu.right <= switcher.left + 1.dp &&
                     switcher.right <= share.left + 1.dp &&
                     share.right <= save.left + 1.dp &&
                     save.right <= sci.left + 1.dp

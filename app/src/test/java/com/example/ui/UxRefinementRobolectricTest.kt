@@ -211,22 +211,18 @@ class UxRefinementRobolectricTest {
             composeTestRule.onNodeWithTag("calculator_landscape_layout").assertIsDisplayed()
             composeTestRule.onNodeWithTag("calculator_landscape_header").assertIsDisplayed()
 
-            val logoNode = composeTestRule.onNodeWithTag("calculator_brand_logo")
+            composeTestRule.onNodeWithTag("calculator_brand_logo").assertDoesNotExist()
+            val menuNode = composeTestRule.onNodeWithTag("hamburger_menu_button")
             val bookmarkNode = composeTestRule.onNodeWithTag("save_calculation_button")
-            logoNode.assertIsDisplayed().assertContentDescriptionEquals("CALQ")
+            menuNode.assertIsDisplayed()
             bookmarkNode.assertIsDisplayed()
 
-            // Verify square logo aspect ratio and restrained spacing immediately next to bookmark
-            val logoBounds = logoNode.getUnclippedBoundsInRoot()
+            val menuBounds = menuNode.getUnclippedBoundsInRoot()
             val bookmarkBounds = bookmarkNode.getUnclippedBoundsInRoot()
+            assertTrue("Bookmark must sit to the right of menu", bookmarkBounds.left >= menuBounds.right)
             assertTrue(
-                "Landscape logo must stay 1:1 square",
-                abs(logoBounds.width.value - logoBounds.height.value) <= 0.5f
-            )
-            assertTrue("Bookmark must sit to the right of logo", bookmarkBounds.left >= logoBounds.right)
-            assertTrue(
-                "Spacing between logo and bookmark should remain compact (got ${bookmarkBounds.left - logoBounds.right})",
-                (bookmarkBounds.left - logoBounds.right) <= 16.dp
+                "Spacing between menu and bookmark should remain compact (got ${bookmarkBounds.left - menuBounds.right})",
+                (bookmarkBounds.left - menuBounds.right) <= 16.dp
             )
 
             // Verify full Landscape parity controls are present and mode dropdown/expand button stays hidden
@@ -259,7 +255,8 @@ class UxRefinementRobolectricTest {
             composeTestRule.waitForIdle()
 
             composeTestRule.onNodeWithTag("calculator_portrait_layout").assertIsDisplayed()
-            val portraitLogoBounds = composeTestRule.onNodeWithTag("calculator_brand_logo")
+            composeTestRule.onNodeWithTag("calculator_brand_logo").assertDoesNotExist()
+            val portraitSwitcherBounds = composeTestRule.onNodeWithTag("mode_switcher_button")
                 .assertIsDisplayed()
                 .getUnclippedBoundsInRoot()
             val portraitShareBounds = composeTestRule.onNodeWithTag("share_calculation_button")
@@ -275,9 +272,9 @@ class UxRefinementRobolectricTest {
                 .assertIsDisplayed()
                 .getUnclippedBoundsInRoot()
             assertTrue(
-                "Portrait header order must be Hamburger < Logo < Share < Save < Scientific",
-                portraitMenuBounds.left < portraitLogoBounds.left &&
-                    portraitLogoBounds.left < portraitShareBounds.left &&
+                "Portrait header order must be Hamburger < ModeSwitcher < Share < Save < Scientific",
+                portraitMenuBounds.left < portraitSwitcherBounds.left &&
+                    portraitSwitcherBounds.left < portraitShareBounds.left &&
                     portraitShareBounds.left < portraitBookmarkBounds.left &&
                     portraitBookmarkBounds.left < portraitSciBounds.left
             )
