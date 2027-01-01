@@ -27,10 +27,10 @@ enum class MorningRushStage(
     /** Stage 2: Introduces wider fallen schoolbooks alongside speed breakers. */
     GROUND_VARIATION(minDistanceMeters = 60f, reactionMarginSeconds = 0.55f),
 
-    /** Stage 3: Introduces airborne paper airplanes (safe to run underneath). */
+    /** Stage 3: Introduces airborne paper airplanes (high & low variants). */
     AIRBORNE_VARIATION(minDistanceMeters = 150f, reactionMarginSeconds = 0.46f),
 
-    /** Stage 4: All three obstacle families eligible with controlled spacing and speed ceiling. */
+    /** Stage 4: All four obstacle families eligible with controlled spacing and speed ceiling. */
     ENDLESS_PROGRESSION(minDistanceMeters = 260f, reactionMarginSeconds = 0.36f);
 
     companion object {
@@ -44,20 +44,24 @@ enum class MorningRushStage(
 }
 
 /**
- * The three distinct obstacle families in Morning Rush.
+ * Distinct obstacle families in Morning Rush.
  */
 enum class ObstacleFamily(
     val requiresJump: Boolean,
-    val isAirborne: Boolean
+    val isAirborne: Boolean,
+    val requiresDuck: Boolean = false
 ) {
     /** Introductory ground speed breaker — easy to clear with a jump. */
-    SPEED_BREAKER(requiresJump = true, isAirborne = false),
+    SPEED_BREAKER(requiresJump = true, isAirborne = false, requiresDuck = false),
 
     /** Wider ground-level fallen schoolbook / pencil case — requires a jump. */
-    FALLEN_SCHOOLBOOK(requiresJump = true, isAirborne = false),
+    FALLEN_SCHOOLBOOK(requiresJump = true, isAirborne = false, requiresDuck = false),
 
-    /** Airborne flying paper airplane — safe to run underneath, collides if player jumps into it. */
-    PAPER_AIRPLANE(requiresJump = false, isAirborne = true)
+    /** High airborne flying paper airplane — safe to run underneath, collides if player jumps into it. */
+    PAPER_AIRPLANE(requiresJump = false, isAirborne = true, requiresDuck = false),
+
+    /** Low-sweeping paper airplane at head height — collides with standing/jumping players, cleared by sliding/ducking. */
+    LOW_PAPER_AIRPLANE(requiresJump = false, isAirborne = true, requiresDuck = true)
 }
 
 /**
@@ -116,9 +120,30 @@ class ActiveObstacle(
     val visualHeight: Float get() = spec.visualHeight
     val bottomY: Float get() = spec.bottomY
 
+    var evaluatedCloseCall: Boolean = false
+
     fun collisionBounds(): CollisionBounds = spec.collisionBoundsAt(x)
 
     fun isOffScreen(cullMargin: Float = 28f): Boolean = x + visualWidth < -cullMargin
+}
+
+/**
+ * Lightweight collectible study-note sheet placed along jump parabolas or slide corridors.
+ */
+class CollectibleNote(
+    val id: Long,
+    var x: Float,
+    val y: Float,
+    var collected: Boolean = false
+) {
+    fun collisionBounds(): CollisionBounds = CollisionBounds(
+        left = x - 8f,
+        top = y - 9f,
+        right = x + 8f,
+        bottom = y + 9f
+    )
+
+    fun isOffScreen(cullMargin: Float = 24f): Boolean = x < -cullMargin
 }
 
 /**
@@ -127,16 +152,23 @@ class ActiveObstacle(
 class PlayerPhysicsState(
     var y: Float,
     var velocityY: Float = 0f,
-    var onGround: Boolean = true
+    var onGround: Boolean = true,
+    var isDucking: Boolean = false,
+    var lastLandingImpactVelocity: Float = 0f,
+    var wasFastFalling: Boolean = false
 )
 
 /**
- * Lightweight HUD snapshot emitted only when discrete UI values change (state, whole meters, high score, stage).
+ * Lightweight HUD snapshot emitted only when discrete UI values change.
  */
 data class MorningRushHudState(
     val gameState: MorningRushGameState = MorningRushGameState.READY,
     val distanceMeters: Int = 0,
     val highScoreMeters: Int = 0,
     val stage: MorningRushStage = MorningRushStage.LEARNING,
-    val sessionId: Long = 0L
+    val sessionId: Long = 0L,
+    val notesCollected: Int = 0,
+    val activeMilestoneMeters: Int = 0,
+    val closeCallCount: Int = 0,
+    val isDucking: Boolean = false
 )

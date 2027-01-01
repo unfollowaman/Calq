@@ -3,20 +3,21 @@ package com.example.game
 import kotlin.random.Random
 
 /**
- * Decision emitted by [MorningRushObstacleSpawner] describing the next obstacle to place
- * and the exact safe horizontal gap (trailing edge of previous -> leading edge of next).
+ * Decision emitted by [MorningRushObstacleSpawner] describing the next obstacle to place,
+ * its safe horizontal gap, and whether a bonus study-note sheet should arc over or beneath it.
  */
 data class ObstacleSpawnPlan(
     val spec: ObstacleSpec,
     val minSafeGap: Float,
-    val selectedGap: Float
+    val selectedGap: Float,
+    val spawnBonusNote: Boolean = false
 )
 
 /**
  * Speed-aware, fairness-first obstacle generator inspired by Chrome Dino.
  *
  * Guarantees:
- * - Progression stage eligibility (Stage 1: Speed breaker; Stage 2: +Schoolbook; Stage 3: +Airplane; Stage 4: Endless).
+ * - Progression stage eligibility (Stage 1: Speed breaker; Stage 2: +Schoolbook; Stage 3: +High & Low Airplanes; Stage 4: Endless).
  * - Purposeful first-appearance introduction when entering Stage 2 and Stage 3.
  * - Speed- and jump-duration-aware minimum spacing so the player can always land, react, and act.
  * - No unavoidable ground-to-airplane or airplane-to-ground traps.
@@ -32,6 +33,7 @@ class MorningRushObstacleSpawner(
     private var consecutiveSameCount: Int = 0
     private var introducedSchoolbook: Boolean = false
     private var introducedAirplane: Boolean = false
+    private var introducedLowAirplane: Boolean = false
 
     fun reset() {
         random = randomFactory()
@@ -39,6 +41,7 @@ class MorningRushObstacleSpawner(
         consecutiveSameCount = 0
         introducedSchoolbook = false
         introducedAirplane = false
+        introducedLowAirplane = false
     }
 
     /**
@@ -54,7 +57,8 @@ class MorningRushObstacleSpawner(
         MorningRushStage.ENDLESS_PROGRESSION -> listOf(
             ObstacleFamily.SPEED_BREAKER,
             ObstacleFamily.FALLEN_SCHOOLBOOK,
-            ObstacleFamily.PAPER_AIRPLANE
+            ObstacleFamily.PAPER_AIRPLANE,
+            ObstacleFamily.LOW_PAPER_AIRPLANE
         )
     }
 
@@ -83,19 +87,19 @@ class MorningRushObstacleSpawner(
                 jumpSpan + currentSpeed * reactionSec + playerW * 0.6f
             }
 
-            // Ground -> Airplane: player jumping over ground obstacle must fully land and settle
-            // before reaching the airplane so staying grounded underneath is always safe
+            // Ground -> Airborne (High or Low): player jumping over ground obstacle must fully land and settle
+            // before reaching the airplane so standing/ducking underneath is always safe
             previousFamily.requiresJump && nextFamily.isAirborne -> {
                 jumpSpan + currentSpeed * (reactionSec + config.postJumpToAirExtraSeconds) + playerW
             }
 
-            // Airplane -> Ground: player must pass completely clear of airplane tail while grounded
-            // and still have full reaction time before jumping over the next ground obstacle
+            // Airborne (High or Low) -> Ground: player must pass completely clear of airplane tail
+            // and still have full reaction time to release slide and jump over next ground obstacle
             previousFamily.isAirborne && nextFamily.requiresJump -> {
                 playerW + currentSpeed * (reactionSec + config.postAirToJumpExtraSeconds)
             }
 
-            // Airplane -> Airplane: comfortable readable separation
+            // Airborne -> Airborne: comfortable readable separation between planes
             else -> {
                 playerW + currentSpeed * (reactionSec + 0.35f)
             }
@@ -124,6 +128,7 @@ class MorningRushObstacleSpawner(
             (config.maxGapVarianceRatio - config.minGapVarianceRatio) * progress
         val extraRandomGap = minSafeGap * varianceRatio * random.nextFloat()
         val selectedGap = minSafeGap + extraRandomGap
+        val spawnBonusNote = random.nextFloat() < 0.48f
 
         if (nextFamily == lastSpawnedFamily) {
             consecutiveSameCount += 1
@@ -133,11 +138,13 @@ class MorningRushObstacleSpawner(
         }
         if (nextFamily == ObstacleFamily.FALLEN_SCHOOLBOOK) introducedSchoolbook = true
         if (nextFamily == ObstacleFamily.PAPER_AIRPLANE) introducedAirplane = true
+        if (nextFamily == ObstacleFamily.LOW_PAPER_AIRPLANE) introducedLowAirplane = true
 
         return ObstacleSpawnPlan(
             spec = config.specFor(nextFamily),
             minSafeGap = minSafeGap,
-            selectedGap = selectedGap
+            selectedGap = selectedGap,
+            spawnBonusNote = spawnBonusNote
         )
     }
 
@@ -150,11 +157,12 @@ class MorningRushObstacleSpawner(
             return ObstacleFamily.FALLEN_SCHOOLBOOK
         }
 
-        // Purposeful first introduction when reaching Stage 3 (airplane).
-        // Never force an airplane on the very first beat if the prior obstacle was already a wide
-        // schoolbook without letting Stage 3 breathe, unless it's already safe (minSafeGap guarantees landing).
+        // Purposeful first introduction when reaching Stage 3 (high airplane, then low sweep airplane)
         if (stage == MorningRushStage.AIRBORNE_VARIATION && !introducedAirplane) {
             return ObstacleFamily.PAPER_AIRPLANE
+        }
+        if (stage == MorningRushStage.AIRBORNE_VARIATION && introducedAirplane && !introducedLowAirplane) {
+            return ObstacleFamily.LOW_PAPER_AIRPLANE
         }
 
         // Enforce repetition cap so identical obstacles cannot appear repeatedly
@@ -177,17 +185,20 @@ class MorningRushObstacleSpawner(
                 MorningRushStage.GROUND_VARIATION -> when (fam) {
                     ObstacleFamily.SPEED_BREAKER -> 0.55f
                     ObstacleFamily.FALLEN_SCHOOLBOOK -> 0.45f
-                    ObstacleFamily.PAPER_AIRPLANE -> 0f
+                    ObstacleFamily.PAPER_AIRPLANE,
+                    ObstacleFamily.LOW_PAPER_AIRPLANE -> 0f
                 }
                 MorningRushStage.AIRBORNE_VARIATION -> when (fam) {
-                    ObstacleFamily.SPEED_BREAKER -> 0.34f
-                    ObstacleFamily.FALLEN_SCHOOLBOOK -> 0.28f
-                    ObstacleFamily.PAPER_AIRPLANE -> 0.38f
+                    ObstacleFamily.SPEED_BREAKER -> 0.28f
+                    ObstacleFamily.FALLEN_SCHOOLBOOK -> 0.24f
+                    ObstacleFamily.PAPER_AIRPLANE -> 0.26f
+                    ObstacleFamily.LOW_PAPER_AIRPLANE -> 0.22f
                 }
                 MorningRushStage.ENDLESS_PROGRESSION -> when (fam) {
-                    ObstacleFamily.SPEED_BREAKER -> 0.34f
-                    ObstacleFamily.FALLEN_SCHOOLBOOK -> 0.34f
-                    ObstacleFamily.PAPER_AIRPLANE -> 0.32f
+                    ObstacleFamily.SPEED_BREAKER -> 0.27f
+                    ObstacleFamily.FALLEN_SCHOOLBOOK -> 0.27f
+                    ObstacleFamily.PAPER_AIRPLANE -> 0.22f
+                    ObstacleFamily.LOW_PAPER_AIRPLANE -> 0.24f
                 }
             }
             val repeatPenalty = if (fam == lastSpawnedFamily) 0.30f else 1.0f

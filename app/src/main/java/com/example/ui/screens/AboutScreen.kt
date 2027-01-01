@@ -1,11 +1,5 @@
 package com.example.ui.screens
 
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.tween
-import androidx.compose.animation.expandVertically
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -28,9 +22,6 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
-import androidx.compose.material.icons.outlined.KeyboardArrowDown
-import androidx.compose.material.icons.outlined.KeyboardArrowUp
-import androidx.compose.material.icons.outlined.SportsEsports
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -40,15 +31,11 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.semantics.stateDescription
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.example.BuildConfig
 import com.example.ui.components.CalqDialog
@@ -59,11 +46,9 @@ import com.example.ui.components.CalqSectionTopBar
 import com.example.ui.components.LateStudentRunnerGame
 import com.example.ui.components.elasticOverscroll
 import com.example.ui.theme.CalqMonoTypography
-import com.example.ui.theme.CalqMotion
 import com.example.ui.theme.CalqShapes
 import com.example.ui.theme.CalqSpacing
 import com.example.ui.theme.LocalCalqColors
-import com.example.ui.theme.rememberReducedMotion
 
 @Composable
 fun AboutScreen(
@@ -74,11 +59,9 @@ fun AboutScreen(
     modifier: Modifier = Modifier
 ) {
     val colors = LocalCalqColors.current
-    val reducedMotion = rememberReducedMotion()
     var showLicensesDialog by remember { mutableStateOf(false) }
     var showAcknowledgmentsDialog by remember { mutableStateOf(false) }
     var showPrivacyDialog by remember { mutableStateOf(false) }
-    var isRunnerExpanded by rememberSaveable { mutableStateOf(false) }
 
     val cardContainer = if (colors.isDark) colors.surfaceContainerLow else colors.surfaceContainerLowest
 
@@ -129,6 +112,7 @@ fun AboutScreen(
                         CalqLogo(
                             size = CalqLogoSizes.About,
                             contentDescription = "CALQ",
+                            forceBlackBackground = true,
                             modifier = Modifier.testTag("about_brand_logo")
                         )
                         Text(
@@ -223,7 +207,7 @@ fun AboutScreen(
                 }
             }
 
-            // 4. Optional Collapsible Study Break Card (Morning Rush Mini-Game)
+            // 4. Morning Rush Mini-Game (Always open and immediately playable)
             item {
                 Surface(
                     shape = CalqShapes.md,
@@ -234,91 +218,15 @@ fun AboutScreen(
                         .fillMaxWidth()
                         .testTag("about_runner_card")
                 ) {
-                    Column(modifier = Modifier.fillMaxWidth()) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .defaultMinSize(minHeight = 60.dp)
-                                .clickable(role = Role.Button) {
-                                    isRunnerExpanded = !isRunnerExpanded
-                                }
-                                .semantics {
-                                    stateDescription = if (isRunnerExpanded) "Expanded" else "Collapsed"
-                                }
-                                .padding(horizontal = CalqSpacing.md, vertical = 12.dp)
-                                .testTag("about_runner_toggle"),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(12.dp)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Outlined.SportsEsports,
-                                contentDescription = null,
-                                tint = colors.primary,
-                                modifier = Modifier.size(22.dp)
-                            )
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = "Morning Rush · Study Break",
-                                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
-                                    color = colors.onSurface
-                                )
-                                Text(
-                                    text = if (isRunnerExpanded) "Tap to collapse mini-game" else "Optional offline mini-game · Tap to play",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = colors.onSurfaceVariant
-                                )
-                            }
-                            Surface(
-                                shape = CalqShapes.sm,
-                                color = colors.surfaceContainer,
-                                border = BorderStroke(CalqSpacing.divider, colors.outlineVariant)
-                            ) {
-                                Text(
-                                    text = "HI ${runnerHighScore.coerceAtLeast(0).toString().padStart(4, '0')}",
-                                    style = CalqMonoTypography.monoSmall,
-                                    color = colors.onSurfaceVariant,
-                                    modifier = Modifier
-                                        .padding(horizontal = 8.dp, vertical = 4.dp)
-                                        .testTag("about_runner_high_score_badge")
-                                )
-                            }
-                            Icon(
-                                imageVector = if (isRunnerExpanded) {
-                                    Icons.Outlined.KeyboardArrowUp
-                                } else {
-                                    Icons.Outlined.KeyboardArrowDown
-                                },
-                                contentDescription = if (isRunnerExpanded) "Collapse study break game" else "Expand study break game",
-                                tint = colors.onSurfaceVariant,
-                                modifier = Modifier.size(22.dp)
-                            )
-                        }
-
-                        AnimatedVisibility(
-                            visible = isRunnerExpanded,
-                            enter = if (reducedMotion) {
-                                fadeIn(tween(0))
-                            } else {
-                                expandVertically(tween(CalqMotion.enterDurationMs)) +
-                                    fadeIn(tween(CalqMotion.enterDurationMs))
-                            },
-                            exit = if (reducedMotion) {
-                                fadeOut(tween(0))
-                            } else {
-                                shrinkVertically(tween(CalqMotion.exitDurationMs)) +
-                                    fadeOut(tween(CalqMotion.exitDurationMs))
-                            }
-                        ) {
-                            Column(modifier = Modifier.fillMaxWidth()) {
-                                HorizontalDivider(thickness = CalqSpacing.divider, color = colors.outlineVariant)
-                                Spacer(modifier = Modifier.height(12.dp))
-                                LateStudentRunnerGame(
-                                    persistedHighScore = runnerHighScore,
-                                    onHighScoreUpdated = onRunnerHighScoreChanged
-                                )
-                                Spacer(modifier = Modifier.height(12.dp))
-                            }
-                        }
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 14.dp)
+                    ) {
+                        LateStudentRunnerGame(
+                            persistedHighScore = runnerHighScore,
+                            onHighScoreUpdated = onRunnerHighScoreChanged
+                        )
                     }
                 }
             }

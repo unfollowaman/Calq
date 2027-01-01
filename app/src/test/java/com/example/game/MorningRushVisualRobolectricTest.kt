@@ -67,6 +67,21 @@ class MorningRushNarrowPhoneVisualRobolectricTest {
             .assertIsDisplayed()
             .getUnclippedBoundsInRoot()
         assertTrue("Primary action button must meet 48dp accessibility height", btnBounds.height >= 47.5.dp)
+
+        // Start run and verify both Slide & Jump meet 48dp accessibility height without colliding on 320dp phone
+        composeTestRule.mainClock.autoAdvance = false
+        composeTestRule.onNodeWithTag("runner_start_button").performClick()
+        repeat(20) { composeTestRule.mainClock.advanceTimeBy(16L) }
+        composeTestRule.waitForIdle()
+        val slideBounds = composeTestRule.onNodeWithTag("runner_duck_button")
+            .assertIsDisplayed()
+            .getUnclippedBoundsInRoot()
+        val jumpBounds = composeTestRule.onNodeWithTag("runner_jump_button")
+            .assertIsDisplayed()
+            .getUnclippedBoundsInRoot()
+        assertTrue("Slide button must meet 48dp height", slideBounds.height >= 47.5.dp)
+        assertTrue("Jump button must meet 48dp height", jumpBounds.height >= 47.5.dp)
+        assertTrue("Slide and Jump buttons must not overlap", slideBounds.right <= jumpBounds.left + 1.dp)
     }
 }
 
@@ -83,10 +98,14 @@ class MorningRushLandscapeVisualRobolectricTest {
         val engine = MorningRushEngine(config = config, initialHighScoreMeters = 310, randomFactory = { Random(9) })
         engine.startNewRun()
         engine.setObstaclesForTesting(
-            listOf(
+            customObstacles = listOf(
                 ActiveObstacle(id = 1L, spec = config.specFor(ObstacleFamily.SPEED_BREAKER), x = 135f),
                 ActiveObstacle(id = 2L, spec = config.specFor(ObstacleFamily.FALLEN_SCHOOLBOOK), x = 205f),
-                ActiveObstacle(id = 3L, spec = config.specFor(ObstacleFamily.PAPER_AIRPLANE), x = 275f)
+                ActiveObstacle(id = 3L, spec = config.specFor(ObstacleFamily.PAPER_AIRPLANE), x = 275f),
+                ActiveObstacle(id = 4L, spec = config.specFor(ObstacleFamily.LOW_PAPER_AIRPLANE), x = 325f)
+            ),
+            customNotes = listOf(
+                CollectibleNote(id = 1L, x = 152f, y = config.groundY - 48f)
             )
         )
 
@@ -119,6 +138,9 @@ class MorningRushLandscapeVisualRobolectricTest {
         composeTestRule.onNodeWithTag("runner_high_score_text")
             .assertIsDisplayed()
             .assertTextContains("HI 0310")
+        composeTestRule.onNodeWithTag("runner_duck_button")
+            .assertIsDisplayed()
+            .assertTextContains("Slide")
         composeTestRule.onNodeWithTag("runner_jump_button")
             .assertIsDisplayed()
             .assertTextContains("Jump")

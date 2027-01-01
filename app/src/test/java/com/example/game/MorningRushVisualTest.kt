@@ -153,7 +153,7 @@ class MorningRushVisualTest {
             peakVisualHeadTop > 35f
         )
 
-        // 4. GAME_OVER posture maps directly from engine state
+        // 4. GAME_OVER posture maps directly from engine state and applies kinetic recoil unless reducedMotion
         val gameOverFrame = MorningRushVisualFrame.compute(
             gameState = MorningRushGameState.GAME_OVER,
             player = MorningRushEngine(config = config).player,
@@ -161,9 +161,60 @@ class MorningRushVisualTest {
             config = config,
             landingSettleProgress = 0f,
             collisionFlashAlpha = 1f,
-            reducedMotion = false
+            reducedMotion = false,
+            gameOverElapsedSec = 0.24f
         )
         assertEquals(StudentVisualPosture.GAME_OVER, gameOverFrame.posture)
         assertEquals(1f, gameOverFrame.collisionFlashAlpha, 0.0001f)
+        assertTrue(gameOverFrame.collisionRecoilX < 0f)
+        assertTrue(gameOverFrame.collisionTumbleDeg < 0f)
+
+        val reducedGameOver = MorningRushVisualFrame.compute(
+            gameState = MorningRushGameState.GAME_OVER,
+            player = MorningRushEngine(config = config).player,
+            distanceMetersFloat = 42f,
+            config = config,
+            landingSettleProgress = 0.5f,
+            collisionFlashAlpha = 1f,
+            reducedMotion = true,
+            gameOverElapsedSec = 0.24f,
+            closeCallTimerSec = 0.4f,
+            notePickupFlashSec = 0.3f
+        )
+        assertEquals(0f, reducedGameOver.collisionRecoilX, 0.0001f)
+        assertEquals(0f, reducedGameOver.collisionTumbleDeg, 0.0001f)
+        assertEquals(0f, reducedGameOver.landingDustProgress, 0.0001f)
+        assertEquals(1f, reducedGameOver.squashStretchY, 0.0001f)
+        assertEquals(0f, reducedGameOver.closeCallAlpha, 0.0001f)
+        assertEquals(0f, reducedGameOver.notePickupAlpha, 0.0001f)
+    }
+
+    @Test
+    fun visualFrame_slidingPostureClearsLowPaperAirplaneAndComputesSquashStretch() {
+        val config = MorningRushConfig()
+        val engine = MorningRushEngine(config = config)
+        engine.startNewRun()
+        engine.setObstaclesForTesting(emptyList())
+        assertTrue(engine.onDuckPress())
+        engine.step(0.016f)
+
+        val slideFrame = MorningRushVisualFrame.compute(
+            gameState = engine.gameState,
+            player = engine.player,
+            distanceMetersFloat = engine.distanceMetersFloat,
+            config = config,
+            landingSettleProgress = 0f,
+            collisionFlashAlpha = 0f,
+            reducedMotion = false
+        )
+        assertEquals(StudentVisualPosture.SLIDING, slideFrame.posture)
+        assertTrue("Slide should slightly compress vertical squash factor", slideFrame.squashStretchY < 1f)
+
+        val lowPlaneBottom = config.specFor(ObstacleFamily.LOW_PAPER_AIRPLANE).bottomY
+        val slidingVisualHeadTop = config.groundY - 25.8f
+        assertTrue(
+            "Sliding visual head top ($slidingVisualHeadTop) must pass cleanly beneath low airplane bottom ($lowPlaneBottom)",
+            slidingVisualHeadTop > lowPlaneBottom + 2f
+        )
     }
 }

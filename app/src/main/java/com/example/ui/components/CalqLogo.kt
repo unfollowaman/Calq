@@ -51,13 +51,19 @@ fun CalqLogo(
     size: Dp = CalqLogoSizes.Header,
     contentDescription: String? = "CALQ",
     alignment: Alignment = Alignment.Center,
+    forceBlackBackground: Boolean = false,
     semanticsConfig: (SemanticsPropertyReceiver.() -> Unit)? = null
 ) {
     val colors = LocalCalqColors.current
     val isDark = colors.isDark
+    val useDarkArtwork = isDark || forceBlackBackground
     val containerShape = RoundedCornerShape(percent = 22)
-    val containerBg = if (isDark) Color(0xFF1A1A18) else colors.surfaceContainerLowest
-    val foregroundResId = if (isDark) {
+    val containerBg = when {
+        forceBlackBackground -> Color.Black
+        isDark -> Color(0xFF1A1A18)
+        else -> colors.surfaceContainerLowest
+    }
+    val foregroundResId = if (useDarkArtwork) {
         R.drawable.ic_launcher_foreground
     } else {
         R.drawable.calq_splash_foreground_light

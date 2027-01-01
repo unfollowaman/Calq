@@ -13,12 +13,15 @@ import kotlin.math.sin
 
 /**
  * Cohesive minimalist 2D arcade palette for Morning Rush derived strictly from CALQ's theme tokens.
- * Preserves warm cream/off-white paper background, crisp deep-black outlines, and restrained red accents
- * in light mode while adapting cleanly to CALQ's dark theme.
+ * Includes paper dot-grid, layered parallax silhouettes, warm dawn sky glow, and collectible ink accents.
  */
 @Immutable
 data class MorningRushPalette(
     val stageBackground: Color,
+    val stageDawnTint: Color,
+    val paperDot: Color,
+    val parallaxFar: Color,
+    val parallaxMid: Color,
     val roadSurface: Color,
     val roadDash: Color,
     val outline: Color,
@@ -39,6 +42,10 @@ data class MorningRushPalette(
         fun fromCalqColors(colors: CalqThemeColors): MorningRushPalette = if (colors.isDark) {
             MorningRushPalette(
                 stageBackground = colors.surfaceContainerLowest,
+                stageDawnTint = colors.accent.copy(alpha = 0.08f),
+                paperDot = colors.onSurfaceVariant.copy(alpha = 0.14f),
+                parallaxFar = colors.surfaceContainer,
+                parallaxMid = colors.surfaceContainerHigh.copy(alpha = 0.72f),
                 roadSurface = colors.surfaceContainerLow,
                 roadDash = colors.onSurfaceVariant.copy(alpha = 0.65f),
                 outline = colors.onSurface,
@@ -57,15 +64,19 @@ data class MorningRushPalette(
             )
         } else {
             MorningRushPalette(
-                stageBackground = colors.background,          // Warm cream #F8F6F2
-                roadSurface = colors.surfaceContainerLow,     // Subtle warm asphalt #F3F0EA
+                stageBackground = colors.background,              // Warm cream #F8F6F2
+                stageDawnTint = Color(0xFFFFD6BA).copy(alpha = 0.24f),
+                paperDot = colors.outline.copy(alpha = 0.13f),
+                parallaxFar = colors.surfaceContainer.copy(alpha = 0.85f),
+                parallaxMid = colors.surfaceContainerHigh.copy(alpha = 0.90f),
+                roadSurface = colors.surfaceContainerLow,         // Subtle warm asphalt #F3F0EA
                 roadDash = colors.onSurfaceVariant.copy(alpha = 0.60f),
-                outline = colors.onSurface,                   // Deep ink #111111
-                outlineMuted = colors.onSurfaceVariant,       // Muted slate #5C5A56
-                fillPrimary = colors.surfaceContainerLowest,  // Crisp paper white #FFFFFF
-                fillSecondary = colors.surfaceContainer,      // Warm neutral #ECE8E0
-                fillShaded = colors.surfaceContainerHigh,     // Soft fold shadow #E4DFD6
-                accent = colors.accent,                       // Restrained CALQ red
+                outline = colors.onSurface,                       // Deep ink #111111
+                outlineMuted = colors.onSurfaceVariant,           // Muted slate #5C5A56
+                fillPrimary = colors.surfaceContainerLowest,      // Crisp paper white #FFFFFF
+                fillSecondary = colors.surfaceContainer,          // Warm neutral #ECE8E0
+                fillShaded = colors.surfaceContainerHigh,         // Soft fold shadow #E4DFD6
+                accent = colors.accent,                           // Restrained CALQ red
                 accentSoft = colors.primaryContainer,
                 backLimb = colors.onSurfaceVariant,
                 busBody = colors.surfaceContainerLow,
@@ -92,11 +103,12 @@ object MorningRushStrokes {
 }
 
 /**
- * Pure visual jump/running posture phase computed from [PlayerPhysicsState] without modifying physics.
+ * Pure visual jump/running/slide posture phase computed from [PlayerPhysicsState] without modifying physics.
  */
 enum class StudentVisualPosture {
     READY,
     RUNNING,
+    SLIDING,
     JUMP_ASCEND,
     JUMP_APEX,
     JUMP_DESCEND,
@@ -104,30 +116,51 @@ enum class StudentVisualPosture {
 }
 
 /**
- * Pure, immutable snapshot of visual animation parameters for the student and environment.
- * Computed deterministically from engine telemetry + visual-only transition timers so tests can
- * validate posture transitions, reduced-motion clamping, and alignment with collision bounds.
+ * Pure, immutable snapshot of visual animation parameters for the student, parallax layers,
+ * collectibles, and kinetic impact cues.
  */
 @Immutable
 data class MorningRushVisualFrame(
     val posture: StudentVisualPosture,
+    /** Continuous distance traveled in virtual units driving stride and parallax scroll. */
+    val totalTravelVu: Float,
     /** Continuous stride phase in radians driven by actual distance traveled. */
     val stridePhaseRad: Float,
-    /** Subtle vertical body bob in virtual units (0 when airborne, stationary, or reduced motion). */
+    /** Subtle vertical body bob in virtual units (0 when airborne, sliding, stationary, or reduced motion). */
     val bodyBobVu: Float,
     /** Subtle vertical backpack lag/bounce in virtual units (0 when reduced motion). */
     val backpackBounceVu: Float,
     /** Subtle forward lean offset of upper torso in virtual units. */
     val forwardLeanVu: Float,
-    /** Brief landing settle compression in virtual units (0..2.0vu, 0 when reduced motion). */
+    /** Brief landing settle compression in virtual units (0..2.8vu, 0 when reduced motion). */
     val landingSettleVu: Float,
+    /** Subtle proportional squash-and-stretch factor on vertical axis (1.0f = neutral). */
+    val squashStretchY: Float,
+    /** Normalized landing dust progress in [0f, 1f] during initial landing frame window. */
+    val landingDustProgress: Float,
     /** Continuous horizontal road dash scroll offset in [0, ROAD_DASH_PITCH). */
     val roadDashOffsetVu: Float,
     /** Bus wheel rotation angle in radians. */
     val busWheelAngleRad: Float,
-    /** Collision feedback intensity in [0f, 1f] (decays smoothly over 220ms after impact). */
+    /** Normalized speed progression in [0f, 1f] from initialSpeed to maxSpeed. */
+    val speedProgress: Float,
+    /** Morning-to-bell sky glow progress in [0f, 1f] evolving slowly with distance. */
+    val dawnProgress: Float,
+    /** Collision feedback intensity in [0f, 1f] (decays smoothly after impact). */
     val collisionFlashAlpha: Float,
-    /** True when Android reduced-motion is active (simplifies non-essential cosmetic oscillations). */
+    /** Kinetic crash recoil horizontal shift (0 when not crashed or reduced motion). */
+    val collisionRecoilX: Float,
+    /** Kinetic crash recoil rotation in degrees. */
+    val collisionTumbleDeg: Float,
+    /** Remaining intensity [0f, 1f] of close-call indicator. */
+    val closeCallAlpha: Float,
+    /** Remaining intensity [0f, 1f] of note pickup ring. */
+    val notePickupAlpha: Float,
+    /** Active 100m milestone value (> 0 during stamp banner window). */
+    val milestoneMeters: Int,
+    /** Remaining intensity [0f, 1f] of milestone ink stamp. */
+    val milestoneAlpha: Float,
+    /** True when Android reduced-motion is active. */
     val reducedMotion: Boolean
 ) {
     companion object {
@@ -137,7 +170,6 @@ data class MorningRushVisualFrame(
 
         /**
          * Derives a deterministic visual animation frame from the read-only engine state.
-         * Never mutates simulation physics or collision geometry.
          */
         fun compute(
             gameState: MorningRushGameState,
@@ -146,7 +178,14 @@ data class MorningRushVisualFrame(
             config: MorningRushConfig,
             landingSettleProgress: Float,
             collisionFlashAlpha: Float,
-            reducedMotion: Boolean
+            reducedMotion: Boolean,
+            landingImpactVelocity: Float = player.lastLandingImpactVelocity,
+            currentSpeed: Float = config.initialSpeed,
+            gameOverElapsedSec: Float = 0f,
+            closeCallTimerSec: Float = 0f,
+            notePickupFlashSec: Float = 0f,
+            milestoneMeters: Int = 0,
+            milestoneTimerSec: Float = 0f
         ): MorningRushVisualFrame {
             val totalTravelVu = if (config.metersPerVirtualUnit > 0f) {
                 (distanceMetersFloat / config.metersPerVirtualUnit).coerceAtLeast(0f)
@@ -159,6 +198,7 @@ data class MorningRushVisualFrame(
                 MorningRushGameState.GAME_OVER -> StudentVisualPosture.GAME_OVER
                 MorningRushGameState.PAUSED,
                 MorningRushGameState.RUNNING -> when {
+                    player.onGround && player.isDucking -> StudentVisualPosture.SLIDING
                     player.onGround -> StudentVisualPosture.RUNNING
                     player.velocityY < -APEX_VELOCITY_THRESHOLD -> StudentVisualPosture.JUMP_ASCEND
                     player.velocityY > APEX_VELOCITY_THRESHOLD -> StudentVisualPosture.JUMP_DESCEND
@@ -173,14 +213,12 @@ data class MorningRushVisualFrame(
                 else -> rawPhase
             }
 
-            // Two subtle ground-contact bobs per full stride cycle, bounded to <= 1.25vu so posture feels grounded
             val bodyBob = if (posture == StudentVisualPosture.RUNNING && !reducedMotion) {
                 abs(sin(stridePhase.toDouble())).toFloat() * 1.25f
             } else {
                 0f
             }
 
-            // Backpack lags slightly behind the stride cadence for natural weight
             val backpackBounce = when {
                 reducedMotion -> 0f
                 posture == StudentVisualPosture.RUNNING -> {
@@ -193,32 +231,77 @@ data class MorningRushVisualFrame(
 
             val forwardLean = when (posture) {
                 StudentVisualPosture.READY -> 0.8f
-                StudentVisualPosture.RUNNING -> 2.0f
-                StudentVisualPosture.JUMP_ASCEND -> 2.4f
+                StudentVisualPosture.RUNNING -> 2.2f
+                StudentVisualPosture.SLIDING -> 4.0f
+                StudentVisualPosture.JUMP_ASCEND -> 2.6f
                 StudentVisualPosture.JUMP_APEX -> 1.8f
                 StudentVisualPosture.JUMP_DESCEND -> 1.2f
-                StudentVisualPosture.GAME_OVER -> -1.0f
+                StudentVisualPosture.GAME_OVER -> -1.8f
             }
 
-            val settleVu = if (reducedMotion || posture != StudentVisualPosture.RUNNING) {
+            val impactScale = (landingImpactVelocity / 620f).coerceIn(0.6f, 1.45f)
+            val settleSine = sin(landingSettleProgress.coerceIn(0f, 1f) * PI.toFloat())
+            val settleVu = if (reducedMotion || !player.onGround) {
                 0f
             } else {
-                (sin(landingSettleProgress.coerceIn(0f, 1f) * PI.toFloat()) * 1.9f).coerceIn(0f, 1.9f)
+                (settleSine * 1.9f * impactScale).coerceIn(0f, 2.8f)
             }
+
+            val squashY = when {
+                reducedMotion -> 1f
+                posture == StudentVisualPosture.JUMP_ASCEND -> 1.07f
+                posture == StudentVisualPosture.JUMP_DESCEND && player.wasFastFalling -> 1.09f
+                posture == StudentVisualPosture.SLIDING -> 0.96f
+                settleSine > 0.01f && player.onGround -> 1f - (settleSine * 0.08f * impactScale).coerceAtMost(0.11f)
+                else -> 1f
+            }
+
+            val speedSpan = (config.maxSpeed - config.initialSpeed).coerceAtLeast(1f)
+            val speedProgress = ((currentSpeed - config.initialSpeed) / speedSpan).coerceIn(0f, 1f)
+            val dawnProgress = (distanceMetersFloat / 500f).coerceIn(0f, 1f)
 
             val roadDashOffset = totalTravelVu % ROAD_DASH_PITCH
             val busWheelAngle = if (reducedMotion) 0f else (totalTravelVu / 6f)
 
+            // Brief damped crash recoil over ~240ms
+            val recoilT = if (gameState == MorningRushGameState.GAME_OVER && !reducedMotion) {
+                (gameOverElapsedSec / 0.24f).coerceIn(0f, 1f)
+            } else {
+                0f
+            }
+            val easedRecoil = 1f - (1f - recoilT) * (1f - recoilT)
+            val collisionRecoilX = if (gameState == MorningRushGameState.GAME_OVER && !reducedMotion) {
+                -5.5f * easedRecoil
+            } else {
+                0f
+            }
+            val collisionTumbleDeg = if (gameState == MorningRushGameState.GAME_OVER && !reducedMotion) {
+                -11f * easedRecoil
+            } else {
+                0f
+            }
+
             return MorningRushVisualFrame(
                 posture = posture,
+                totalTravelVu = totalTravelVu,
                 stridePhaseRad = stridePhase,
                 bodyBobVu = bodyBob,
                 backpackBounceVu = backpackBounce,
                 forwardLeanVu = forwardLean,
                 landingSettleVu = settleVu,
+                squashStretchY = squashY,
+                landingDustProgress = if (reducedMotion) 0f else landingSettleProgress.coerceIn(0f, 1f),
                 roadDashOffsetVu = roadDashOffset,
                 busWheelAngleRad = busWheelAngle,
+                speedProgress = speedProgress,
+                dawnProgress = dawnProgress,
                 collisionFlashAlpha = if (reducedMotion) 0f else collisionFlashAlpha.coerceIn(0f, 1f),
+                collisionRecoilX = collisionRecoilX,
+                collisionTumbleDeg = collisionTumbleDeg,
+                closeCallAlpha = if (reducedMotion) 0f else (closeCallTimerSec / 0.65f).coerceIn(0f, 1f),
+                notePickupAlpha = if (reducedMotion) 0f else (notePickupFlashSec / 0.45f).coerceIn(0f, 1f),
+                milestoneMeters = if (milestoneTimerSec > 0f) milestoneMeters else 0,
+                milestoneAlpha = (milestoneTimerSec / 1.65f).coerceIn(0f, 1f),
                 reducedMotion = reducedMotion
             )
         }

@@ -7,6 +7,9 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.down
+import androidx.compose.ui.test.up
 import androidx.datastore.preferences.core.PreferenceDataStoreFactory
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleOwner
@@ -159,7 +162,7 @@ class MorningRushRobolectricTest {
             .assertIsDisplayed()
             .assertTextContains("Sprint")
 
-        // Start run -> transitions to RUNNING with single Jump button (no duck button)
+        // Start run -> transitions to RUNNING with Jump and Slide controls
         composeTestRule.onNodeWithTag("runner_start_button").performClick()
         composeTestRule.mainClock.advanceTimeByFrame()
         composeTestRule.waitForIdle()
@@ -168,7 +171,21 @@ class MorningRushRobolectricTest {
         composeTestRule.onNodeWithTag("runner_jump_button")
             .assertIsDisplayed()
             .assertTextContains("Jump")
-        composeTestRule.onNodeWithTag("runner_duck_button").assertDoesNotExist()
+        composeTestRule.onNodeWithTag("runner_duck_button")
+            .assertIsDisplayed()
+            .assertTextContains("Slide")
+
+        // Press and release Slide -> player ducks while held and recovers on release
+        composeTestRule.onNodeWithTag("runner_duck_button").performTouchInput {
+            down(center)
+        }
+        composeTestRule.mainClock.advanceTimeByFrame()
+        assertTrue("Player must be ducking while Slide is pressed", engine.player.isDucking)
+        composeTestRule.onNodeWithTag("runner_duck_button").performTouchInput {
+            up()
+        }
+        composeTestRule.mainClock.advanceTimeByFrame()
+        assertFalse("Player must stand back up when Slide is released", engine.player.isDucking)
 
         // Tap Jump -> player launches off ground
         composeTestRule.onNodeWithTag("runner_jump_button").performClick()
@@ -200,7 +217,11 @@ class MorningRushRobolectricTest {
         composeTestRule.waitForIdle()
         assertEquals(MorningRushGameState.RUNNING, engine.gameState)
 
-        // Force deterministic collision -> transitions to GAME_OVER and shows Retry
+        // Advance until student lands from jump, then force deterministic grounded collision -> GAME_OVER & Retry
+        repeat(55) { composeTestRule.mainClock.advanceTimeBy(16L) }
+        composeTestRule.waitForIdle()
+        assertTrue("Student should finish jump arc and land cleanly", engine.player.onGround)
+
         composeTestRule.runOnIdle {
             engine.setObstaclesForTesting(
                 listOf(ActiveObstacle(id = 999L, spec = config.specFor(ObstacleFamily.SPEED_BREAKER), x = 55f))
@@ -241,17 +262,9 @@ class MorningRushRobolectricTest {
         composeTestRule.onNodeWithTag("about_licenses_button").assertExists()
         composeTestRule.onNodeWithTag("about_acknowledgments_button").assertExists()
 
-        // Starts collapsed behind the optional Study Break card while displaying persisted HI badge
-        composeTestRule.onNodeWithTag("about_runner_toggle").performScrollTo().assertIsDisplayed()
-        composeTestRule.onNodeWithTag("about_runner_high_score_badge", useUnmergedTree = true)
-            .assertIsDisplayed()
-            .assertTextContains("HI 0088")
-        composeTestRule.onNodeWithTag("late_student_runner_section").assertDoesNotExist()
-
-        // Expanding reveals the complete Morning Rush runner section
-        composeTestRule.onNodeWithTag("about_runner_toggle").performScrollTo().performClick()
-        composeTestRule.waitForIdle()
-
+        // Morning Rush is always open by default and immediately playable
+        composeTestRule.onNodeWithTag("about_runner_toggle").assertDoesNotExist()
+        composeTestRule.onNodeWithTag("about_runner_card").performScrollTo().assertIsDisplayed()
         composeTestRule.onNodeWithTag("late_student_runner_section")
             .performScrollTo()
             .assertIsDisplayed()

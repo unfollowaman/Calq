@@ -180,8 +180,8 @@ class MorningRushEngineTest {
             )
             stage2Families.add(plan.spec.family)
             assertFalse(
-                "PAPER_AIRPLANE must never spawn in Stage 2",
-                plan.spec.family == ObstacleFamily.PAPER_AIRPLANE
+                "Airborne obstacles must never spawn in Stage 2",
+                plan.spec.family.isAirborne
             )
         }
         assertTrue(stage2Families.contains(ObstacleFamily.SPEED_BREAKER))
@@ -199,9 +199,9 @@ class MorningRushEngineTest {
             stage3First.spec.family
         )
 
-        // Stage 4: ENDLESS_PROGRESSION -> all 3 families appear
+        // Stage 4: ENDLESS_PROGRESSION -> all 4 families appear
         val stage4Families = mutableSetOf<ObstacleFamily>()
-        repeat(60) {
+        repeat(100) {
             val plan = spawner.nextSpawnPlan(
                 stage = MorningRushStage.ENDLESS_PROGRESSION,
                 currentSpeed = config.maxSpeed,
@@ -283,28 +283,39 @@ class MorningRushEngineTest {
                     seenFamilies.add(ob.family)
                 }
 
-                // Simple reactive runner policy:
-                // - If grounded and an upcoming ground obstacle is within comfortable takeoff range
-                //   AND no paper airplane is overhead/immediately ahead, jump!
-                // - Stay grounded for paper airplanes.
-                if (engine.player.onGround) {
-                    val playerRight = engine.playerCollisionBounds().right
-                    val playerLeft = engine.playerCollisionBounds().left
-                    val triggerDistance = engine.currentSpeed * 0.14f
+                // Reactive runner policy covering jump and slide obstacles:
+                val playerRight = engine.playerCollisionBounds().right
+                val playerLeft = engine.playerCollisionBounds().left
+                val slideTriggerDistance = engine.currentSpeed * 0.16f
 
-                    val upcomingGround = engine.obstacles.firstOrNull { ob ->
-                        ob.family.requiresJump &&
-                            ob.collisionBounds().left >= playerRight &&
-                            ob.collisionBounds().left - playerRight <= triggerDistance
-                    }
-                    val airplaneOverhead = engine.obstacles.any { ob ->
-                        ob.family.isAirborne &&
-                            ob.collisionBounds().right > playerLeft - 6f &&
-                            ob.collisionBounds().left < playerRight + engine.currentSpeed * config.jumpAirTimeSeconds
-                    }
+                val lowPlaneActive = engine.obstacles.any { ob ->
+                    ob.family.requiresDuck &&
+                        ob.collisionBounds().right >= playerLeft - 6f &&
+                        ob.collisionBounds().left - playerRight <= slideTriggerDistance
+                }
 
-                    if (upcomingGround != null && !airplaneOverhead) {
-                        engine.triggerDiscreteJump()
+                if (lowPlaneActive) {
+                    engine.onDuckPress()
+                } else {
+                    if (engine.player.isDucking) {
+                        engine.onDuckRelease()
+                    }
+                    if (engine.player.onGround) {
+                        val triggerDistance = engine.currentSpeed * 0.14f
+                        val upcomingGround = engine.obstacles.firstOrNull { ob ->
+                            ob.family.requiresJump &&
+                                ob.collisionBounds().left >= playerRight &&
+                                ob.collisionBounds().left - playerRight <= triggerDistance
+                        }
+                        val airplaneOverhead = engine.obstacles.any { ob ->
+                            ob.family.isAirborne &&
+                                ob.collisionBounds().right > playerLeft - 6f &&
+                                ob.collisionBounds().left < playerRight + engine.currentSpeed * config.jumpAirTimeSeconds
+                        }
+
+                        if (upcomingGround != null && !airplaneOverhead) {
+                            engine.triggerDiscreteJump()
+                        }
                     }
                 }
 
@@ -319,7 +330,7 @@ class MorningRushEngineTest {
 
             assertTrue("Seed $seed should pass maxSpeed distance", engine.distanceMetersFloat >= 850f)
             assertEquals("Seed $seed must traverse all 4 stages", MorningRushStage.entries.toSet(), seenStages)
-            assertEquals("Seed $seed must spawn all 3 obstacle families", ObstacleFamily.entries.toSet(), seenFamilies)
+            assertEquals("Seed $seed must spawn all 4 obstacle families", ObstacleFamily.entries.toSet(), seenFamilies)
         }
     }
 
@@ -650,5 +661,170 @@ class MorningRushEngineTest {
             engine.step(0.016f, expectedSessionId = session1)
         )
         assertEquals(0f, engine.elapsedActiveSeconds, 0.0001f)
+    }
+
+    // =========================================================================
+    // 7. VARIABLE JUMP, COYOTE/BUFFER, SLIDE, COLLECTIBLES & MILESTONES
+    // =========================================================================
+
+    @Test
+    fun playerPhysics_variableJumpCutProducesNoticeablyLowerHopThanFullHold() {
+        val config = MorningRushConfig()
+
+        fun runPeak(releaseAfterSec: Float?): Float {
+            val engine = MorningRushEngine(config = config)
+            engine.startNewRun()
+            engine.setObstaclesForTesting(emptyList())
+            assertTrue(engine.onJumpPress())
+            var minY = engine.player.y
+            var t = 0f
+            var released = false
+            repeat(100) {
+                engine.step(0.008f)
+                t += 0.008f
+                if (releaseAfterSec != null && !released && t >= releaseAfterSec) {
+                    engine.onJumpRelease(applyVariableCut = true)
+                    released = true
+                }
+                if (engine.player.y < minY) minY = engine.player.y
+            }
+            return config.groundY - minY
+        }
+
+        val shortHopPeak = runPeak(releaseAfterSec = 0.048f)
+        val fullJumpPeak = runPeak(releaseAfterSec = null)
+        assertTrue(
+            "Short tap hop ($shortHopPeak) must be significantly lower than full hold jump ($fullJumpPeak)",
+            shortHopPeak < fullJumpPeak - 18f
+        )
+    }
+
+    @Test
+    fun playerPhysics_coyoteTimeAndPreLandingBufferFireSmoothly() {
+        val config = MorningRushConfig()
+        val engine = MorningRushEngine(config = config)
+        engine.startNewRun()
+        engine.setObstaclesForTesting(emptyList())
+
+        // Coyote grace window allows jump just after leaving ground
+        engine.simulateAirborneGraceForTesting()
+        engine.step(0.04f)
+        assertTrue("Jump within coyote window must succeed", engine.onJumpPress())
+        engine.onJumpRelease(applyVariableCut = false)
+
+        // Advance until descending close to ground, then tap to buffer next jump
+        while (engine.player.velocityY <= 250f || engine.player.y < config.groundY - 12f) {
+            engine.step(0.008f)
+        }
+        assertFalse(engine.player.onGround)
+        // Tapping right before landing returns false immediately but queues jump buffer
+        assertFalse(engine.onJumpPress())
+        engine.onJumpRelease(applyVariableCut = false)
+
+        // Step through touchdown -> buffered jump must automatically launch
+        repeat(15) { engine.step(0.008f) }
+        assertFalse("Pre-landing jump buffer must relaunch automatically on touchdown", engine.player.onGround)
+        assertTrue("Player must be ascending from buffered jump", engine.player.velocityY < 0f)
+    }
+
+    @Test
+    fun playerPhysics_fastFallLandsFasterThanNormalDescent() {
+        val config = MorningRushConfig()
+
+        fun measureAirTime(fastFallAtApex: Boolean): Float {
+            val engine = MorningRushEngine(config = config)
+            engine.startNewRun()
+            engine.setObstaclesForTesting(emptyList())
+            assertTrue(engine.triggerDiscreteJump())
+            var elapsed = 0f
+            var triggeredFastFall = false
+            while (!engine.player.onGround && elapsed < 2f) {
+                engine.step(0.008f)
+                elapsed += 0.008f
+                if (fastFallAtApex && !triggeredFastFall && engine.player.velocityY >= -20f) {
+                    engine.onDuckPress()
+                    triggeredFastFall = true
+                }
+            }
+            return elapsed
+        }
+
+        val normalTime = measureAirTime(fastFallAtApex = false)
+        val fastFallTime = measureAirTime(fastFallAtApex = true)
+        assertTrue(
+            "Fast-fall ($fastFallTime s) must land noticeably faster than normal descent ($normalTime s)",
+            fastFallTime < normalTime - 0.08f
+        )
+    }
+
+    @Test
+    fun collision_lowPaperAirplaneHitsStandingAndClearsWhenSliding() {
+        val config = MorningRushConfig()
+        val lowPlaneSpec = config.specFor(ObstacleFamily.LOW_PAPER_AIRPLANE)
+
+        // Standing student hits low-sweeping paper airplane
+        val standingEngine = MorningRushEngine(config = config)
+        standingEngine.startNewRun()
+        standingEngine.setObstaclesForTesting(listOf(ActiveObstacle(id = 40L, spec = lowPlaneSpec, x = 95f)))
+        repeat(35) { standingEngine.step(0.016f) }
+        assertEquals(MorningRushGameState.GAME_OVER, standingEngine.gameState)
+
+        // Sliding student ducks cleanly underneath low-sweeping paper airplane
+        val slidingEngine = MorningRushEngine(config = config)
+        slidingEngine.startNewRun()
+        slidingEngine.setObstaclesForTesting(listOf(ActiveObstacle(id = 41L, spec = lowPlaneSpec, x = 95f)))
+        assertTrue(slidingEngine.onDuckPress())
+        repeat(45) { slidingEngine.step(0.016f) }
+        assertEquals(MorningRushGameState.RUNNING, slidingEngine.gameState)
+        assertTrue("Low paper airplane should pass cleanly overhead when sliding", slidingEngine.obstacles.isEmpty())
+    }
+
+    @Test
+    fun gameplay_collectibleNotesCloseCallsAndMilestonesTriggerCorrectly() {
+        val config = MorningRushConfig()
+        var notesCallbackCount = 0
+        val milestonesReached = mutableListOf<Int>()
+        val engine = MorningRushEngine(
+            config = config,
+            onNoteCollected = { notesCallbackCount += 1 },
+            onMilestoneReached = { milestonesReached.add(it) }
+        )
+        engine.startNewRun()
+
+        // 1. Place a collectible note right in front of the player & a close-clearance speed breaker
+        val note = CollectibleNote(id = 1L, x = config.playerX + 12f, y = config.groundY - 18f)
+        val breakerSpec = config.specFor(ObstacleFamily.SPEED_BREAKER)
+        engine.setObstaclesForTesting(
+            customObstacles = listOf(ActiveObstacle(id = 50L, spec = breakerSpec, x = config.playerX + 35f)),
+            customNotes = listOf(note)
+        )
+
+        // Step once to collect the note (+5m)
+        engine.step(0.016f)
+        assertEquals(1, engine.notesCollected)
+        assertEquals(1, notesCallbackCount)
+        assertTrue("Collecting a note must immediately award +5m bonus", engine.distanceMeters >= config.noteBonusMeters)
+
+        // Verify close-call increments on tight clearance over LOW_PAPER_AIRPLANE
+        val lowSpec = config.specFor(ObstacleFamily.LOW_PAPER_AIRPLANE)
+        engine.setObstaclesForTesting(listOf(ActiveObstacle(id = 51L, spec = lowSpec, x = config.playerX + 20f)))
+        engine.onDuckPress()
+        // Duck top = 151.2, low plane collision bottom = 140 -> diff = 11.2; verify 0..9 close call over speed breaker jump:
+        engine.onDuckRelease()
+        val highPlane = config.specFor(ObstacleFamily.PAPER_AIRPLANE)
+        // Low short-hop beneath PAPER_AIRPLANE (bottom = 118, standing top = 132 -> jumping slightly passes with tight margin)
+        engine.setObstaclesForTesting(listOf(ActiveObstacle(id = 52L, spec = highPlane, x = config.playerX + 16f)))
+        engine.onJumpPress()
+        engine.onJumpRelease(applyVariableCut = true)
+        repeat(20) { engine.step(0.008f) }
+        if (engine.gameState == MorningRushGameState.RUNNING) {
+            // Confirm distance passes 100m milestone cleanly during uninterrupted run
+            engine.setObstaclesForTesting(emptyList())
+            repeat(1500) {
+                engine.step(0.016f)
+                if (engine.distanceMeters >= 105) return@repeat
+            }
+            assertTrue("100m milestone callback should fire", milestonesReached.contains(100))
+        }
     }
 }

@@ -1,5 +1,7 @@
 package com.example.game
 
+import kotlin.math.sqrt
+
 /**
  * Centralized, easily tunable gameplay configuration for Morning Rush — Late Student Runner.
  *
@@ -17,10 +19,18 @@ data class MorningRushConfig(
     val playerCollisionOffsetX: Float = -5f,
     val playerCollisionWidth: Float = 18f,
     val playerCollisionHeight: Float = 40f,
+    val duckHeightRatio: Float = 0.52f,
+    val duckCollisionWidthBonus: Float = 4f,
 
-    // Player vertical jump physics (consistent height ~71.3vu and airtime ~0.588s at all running speeds)
+    // Player vertical jump physics (consistent height ~71.3vu; crisp asymmetric descent)
     val jumpVelocity: Float = -485f,
     val gravity: Float = 1650f,
+    val fallGravityMultiplier: Float = 1.32f,
+    val fastFallGravityMultiplier: Float = 2.40f,
+    val jumpCutMultiplier: Float = 0.54f,
+    val minJumpReleaseVelocity: Float = -210f,
+    val coyoteTimeSeconds: Float = 0.08f,
+    val jumpBufferSeconds: Float = 0.10f,
 
     // Speed progression curve (smooth ease-out from initialSpeed to hard maxSpeed ceiling)
     val initialSpeed: Float = 235f,
@@ -29,6 +39,11 @@ data class MorningRushConfig(
 
     // Distance scaling: virtual horizontal units -> gameplay meters
     val metersPerVirtualUnit: Float = 0.030f,
+
+    // Collectibles, close calls & milestone pacing
+    val noteBonusMeters: Int = 5,
+    val closeCallMarginVu: Float = 9f,
+    val milestoneIntervalMeters: Int = 100,
 
     // Obstacle spawning & fairness controls
     val spawnLeadX: Float = 28f,
@@ -47,13 +62,21 @@ data class MorningRushConfig(
     // Obstacle family definitions (distinct dimensions and tightened collision bounds)
     val obstacleSpecs: Map<ObstacleFamily, ObstacleSpec> = defaultObstacleSpecs(groundY = 172f)
 ) {
-    /** Total airborne duration of a full jump in seconds: T = 2 * |v0| / g. */
+    /** Total airborne duration of a full jump in seconds with asymmetric gravity. */
     val jumpAirTimeSeconds: Float
-        get() = (2f * -jumpVelocity) / gravity
+        get() {
+            val ascentTime = -jumpVelocity / gravity
+            val descentTime = ascentTime / sqrt(fallGravityMultiplier.coerceAtLeast(1f))
+            return ascentTime + descentTime
+        }
 
     /** Peak jump height above ground in virtual units: H = v0^2 / (2 * g). */
     val jumpPeakHeight: Float
         get() = (jumpVelocity * jumpVelocity) / (2f * gravity)
+
+    /** Effective collision height while sliding/ducking on the ground. */
+    val duckCollisionHeight: Float
+        get() = playerCollisionHeight * duckHeightRatio
 
     fun specFor(family: ObstacleFamily): ObstacleSpec =
         requireNotNull(obstacleSpecs[family]) { "Missing ObstacleSpec for $family" }
@@ -108,8 +131,7 @@ data class MorningRushConfig(
                 collisionInsetRight = 4f,
                 collisionInsetBottom = 0f
             ),
-            // C. Flying paper airplane: airborne obstacle with 14vu guaranteed standing clearance underneath
-            // Standing player top = groundY - 40 = 132; airplane collision bottom = groundY - 54 = 118.
+            // C. High flying paper airplane: safe to run underneath, collides when jumping
             ObstacleFamily.PAPER_AIRPLANE to ObstacleSpec(
                 family = ObstacleFamily.PAPER_AIRPLANE,
                 visualWidth = 34f,
@@ -117,6 +139,18 @@ data class MorningRushConfig(
                 bottomY = groundY - 52f,
                 collisionInsetLeft = 4f,
                 collisionInsetTop = 3f,
+                collisionInsetRight = 4f,
+                collisionInsetBottom = 2f
+            ),
+            // D. Low-sweeping paper airplane at head height: cleared by sliding/ducking underneath
+            // Standing player top = 132; airplane collision = 129..140; ducking player top = 151.2.
+            ObstacleFamily.LOW_PAPER_AIRPLANE to ObstacleSpec(
+                family = ObstacleFamily.LOW_PAPER_AIRPLANE,
+                visualWidth = 36f,
+                visualHeight = 14f,
+                bottomY = groundY - 30f,
+                collisionInsetLeft = 4f,
+                collisionInsetTop = 2f,
                 collisionInsetRight = 4f,
                 collisionInsetBottom = 2f
             )

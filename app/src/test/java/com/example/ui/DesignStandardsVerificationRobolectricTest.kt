@@ -170,7 +170,7 @@ class DesignStandardsVerificationRobolectricTest {
     }
 
     @Test
-    fun aboutScreen_runnerCardStartsCollapsed_togglesCleanly_andPreservesHighScoreBadge() {
+    fun aboutScreen_runnerCardIsAlwaysOpen_andPreservesHighScoreBadge() {
         composeTestRule.setContent {
             CalqTheme {
                 AboutScreen(
@@ -181,30 +181,14 @@ class DesignStandardsVerificationRobolectricTest {
         }
         composeTestRule.waitForIdle()
 
-        composeTestRule.onNodeWithTag("about_runner_toggle").performScrollTo().assertIsDisplayed()
-        composeTestRule.onNodeWithTag("about_runner_high_score_badge", useUnmergedTree = true)
+        composeTestRule.onNodeWithTag("about_runner_toggle").assertDoesNotExist()
+        composeTestRule.onNodeWithTag("about_runner_card").performScrollTo().assertIsDisplayed()
+        composeTestRule.onNodeWithTag("runner_high_score_text")
+            .performScrollTo()
             .assertIsDisplayed()
             .assertTextContains("HI 0142")
-        composeTestRule.onNodeWithTag("about_runner_toggle")
-            .assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "Collapsed"))
-
-        // Mini-game canvas must NOT be composed while collapsed
-        composeTestRule.onNodeWithTag("runner_canvas").assertDoesNotExist()
-        composeTestRule.onNodeWithTag("runner_start_button").assertDoesNotExist()
-
-        // Expand Study Break card -> mini-game mounts cleanly
-        composeTestRule.onNodeWithTag("about_runner_toggle").performScrollTo().performClick()
-        composeTestRule.waitForIdle()
-
-        composeTestRule.onNodeWithTag("about_runner_toggle")
-            .assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "Expanded"))
         composeTestRule.onNodeWithTag("runner_canvas").performScrollTo().assertIsDisplayed()
         composeTestRule.onNodeWithTag("runner_start_button").performScrollTo().assertIsDisplayed()
-
-        // Collapse again -> dismounts cleanly
-        composeTestRule.onNodeWithTag("about_runner_toggle").performScrollTo().performClick()
-        composeTestRule.waitForIdle()
-        composeTestRule.onNodeWithTag("runner_canvas").assertDoesNotExist()
     }
 
     @Test
