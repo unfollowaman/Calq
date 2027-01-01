@@ -2,6 +2,7 @@ package com.example.ui.components
 
 import androidx.compose.runtime.Immutable
 import androidx.compose.ui.graphics.Color
+import com.example.game.BusPhysicsState
 import com.example.game.MorningRushConfig
 import com.example.game.MorningRushGameState
 import com.example.game.PlayerPhysicsState
@@ -142,6 +143,14 @@ data class MorningRushVisualFrame(
     val roadDashOffsetVu: Float,
     /** Bus wheel rotation angle in radians. */
     val busWheelAngleRad: Float,
+    /** Vertical chassis offset in virtual units driven by two-axle bump suspension (negative = up). */
+    val busBodyOffsetY: Float,
+    /** Chassis pitch angle in degrees (negative = nose up, positive = nose down). */
+    val busPitchDeg: Float,
+    /** Rear tire upward travel over ground bumps in virtual units. */
+    val busRearWheelLift: Float,
+    /** Front tire upward travel over ground bumps in virtual units. */
+    val busFrontWheelLift: Float,
     /** Normalized speed progression in [0f, 1f] from initialSpeed to maxSpeed. */
     val speedProgress: Float,
     /** Morning-to-bell sky glow progress in [0f, 1f] evolving slowly with distance. */
@@ -185,7 +194,8 @@ data class MorningRushVisualFrame(
             closeCallTimerSec: Float = 0f,
             notePickupFlashSec: Float = 0f,
             milestoneMeters: Int = 0,
-            milestoneTimerSec: Float = 0f
+            milestoneTimerSec: Float = 0f,
+            bus: BusPhysicsState = BusPhysicsState()
         ): MorningRushVisualFrame {
             val totalTravelVu = if (config.metersPerVirtualUnit > 0f) {
                 (distanceMetersFloat / config.metersPerVirtualUnit).coerceAtLeast(0f)
@@ -281,6 +291,11 @@ data class MorningRushVisualFrame(
                 0f
             }
 
+            val busBodyOffsetY = if (reducedMotion) 0f else bus.bodyOffsetY
+            val busPitchDeg = if (reducedMotion) 0f else bus.pitchDegrees(config.busWheelbase)
+            val busRearWheelLift = if (reducedMotion) 0f else bus.rearWheelLift
+            val busFrontWheelLift = if (reducedMotion) 0f else bus.frontWheelLift
+
             return MorningRushVisualFrame(
                 posture = posture,
                 totalTravelVu = totalTravelVu,
@@ -293,6 +308,10 @@ data class MorningRushVisualFrame(
                 landingDustProgress = if (reducedMotion) 0f else landingSettleProgress.coerceIn(0f, 1f),
                 roadDashOffsetVu = roadDashOffset,
                 busWheelAngleRad = busWheelAngle,
+                busBodyOffsetY = busBodyOffsetY,
+                busPitchDeg = busPitchDeg,
+                busRearWheelLift = busRearWheelLift,
+                busFrontWheelLift = busFrontWheelLift,
                 speedProgress = speedProgress,
                 dawnProgress = dawnProgress,
                 collisionFlashAlpha = if (reducedMotion) 0f else collisionFlashAlpha.coerceIn(0f, 1f),

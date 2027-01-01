@@ -519,7 +519,8 @@ fun LateStudentRunnerGame(
                             closeCallTimerSec = activeEngine.closeCallTimerSec,
                             notePickupFlashSec = activeEngine.notePickupFlashSec,
                             milestoneMeters = activeEngine.activeMilestoneMeters,
-                            milestoneTimerSec = activeEngine.milestoneTimerSec
+                            milestoneTimerSec = activeEngine.milestoneTimerSec,
+                            bus = activeEngine.bus
                         )
 
                         drawMorningRushScene(

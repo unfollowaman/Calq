@@ -217,4 +217,47 @@ class MorningRushVisualTest {
             slidingVisualHeadTop > lowPlaneBottom + 2f
         )
     }
+
+    @Test
+    fun visualFrame_mapsBusSuspensionAndRespectsReducedMotion() {
+        val config = MorningRushConfig()
+        val engine = MorningRushEngine(config = config)
+        engine.startNewRun()
+        engine.setObstaclesForTesting(
+            listOf(ActiveObstacle(id = 88L, spec = config.specFor(ObstacleFamily.SPEED_BREAKER), x = config.busFrontWheelX - 8f))
+        )
+        repeat(4) { engine.step(0.016f) }
+
+        val activeFrame = MorningRushVisualFrame.compute(
+            gameState = engine.gameState,
+            player = engine.player,
+            distanceMetersFloat = engine.distanceMetersFloat,
+            config = config,
+            landingSettleProgress = 0f,
+            collisionFlashAlpha = 0f,
+            reducedMotion = false,
+            bus = engine.bus
+        )
+        assertTrue("Front wheel lift must propagate to visual frame", activeFrame.busFrontWheelLift > 1f)
+        assertTrue("Bus chassis must rise over bump", activeFrame.busBodyOffsetY < 0f)
+        assertTrue("Bus pitch must tilt nose up", activeFrame.busPitchDeg < 0f)
+
+        val reducedFrame = MorningRushVisualFrame.compute(
+            gameState = engine.gameState,
+            player = engine.player,
+            distanceMetersFloat = engine.distanceMetersFloat,
+            config = config,
+            landingSettleProgress = 0f,
+            collisionFlashAlpha = 0f,
+            reducedMotion = true,
+            bus = engine.bus
+        )
+        assertEquals(0f, reducedFrame.busBodyOffsetY, 0.0001f)
+        assertEquals(0f, reducedFrame.busPitchDeg, 0.0001f)
+        assertEquals(0f, reducedFrame.busRearWheelLift, 0.0001f)
+        assertEquals(0f, reducedFrame.busFrontWheelLift, 0.0001f)
+
+        // Larger modern bus remains strictly inside world viewport
+        assertTrue(config.busX + config.busWidth <= config.worldWidth)
+    }
 }

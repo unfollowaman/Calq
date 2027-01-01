@@ -71,6 +71,7 @@ class MorningRushEngine(
         get() = MorningRushStage.forDistance(distanceMetersFloat)
 
     val player: PlayerPhysicsState = PlayerPhysicsState(y = config.groundY)
+    val bus: BusPhysicsState = BusPhysicsState()
 
     private val _obstacles: ArrayList<ActiveObstacle> = ArrayList(8)
     val obstacles: List<ActiveObstacle> get() = _obstacles
@@ -175,6 +176,7 @@ class MorningRushEngine(
         player.isDucking = false
         player.lastLandingImpactVelocity = 0f
         player.wasFastFalling = false
+        bus.reset()
 
         jumpHeldConsumed = false
         canCutJumpOnRelease = false
@@ -451,6 +453,9 @@ class MorningRushEngine(
             spawnIfReady()
         }
 
+        // Update bus two-axle wheel & suspension bounce across any grounded obstacle beneath its tires
+        stepBusSuspension(dt)
+
         // Deterministic AABB collision & close-call / note collection checks
         val playerBounds = playerCollisionBounds()
 
@@ -539,6 +544,56 @@ class MorningRushEngine(
         )
         pendingSpawnPlan = nextPlan
         distanceUntilNextSpawn = precedingSpanFromSpawnX + nextPlan.selectedGap
+    }
+
+    private fun stepBusSuspension(dt: Float) {
+        val rearTargetLift = computeGroundBumpLiftAt(config.busRearWheelX)
+        val frontTargetLift = computeGroundBumpLiftAt(config.busFrontWheelX)
+
+        // Tire tracks road/bump height briskly so wheels visually crest every bump without sinking
+        val tireFollowRate = (dt * 34f).coerceIn(0f, 1f)
+        bus.rearWheelLift += (rearTargetLift - bus.rearWheelLift) * tireFollowRate
+        bus.frontWheelLift += (frontTargetLift - bus.frontWheelLift) * tireFollowRate
+
+        // Heavy-vehicle sprung chassis responds with damped spring oscillation & pitch
+        val k = config.busSuspensionStiffness
+        val d = config.busSuspensionDamping
+
+        val rearTargetY = -bus.rearWheelLift
+        val rearAccel = k * (rearTargetY - bus.chassisRearY) - d * bus.chassisRearVy
+        bus.chassisRearVy += rearAccel * dt
+        bus.chassisRearY = (bus.chassisRearY + bus.chassisRearVy * dt).coerceIn(-11.5f, 4.5f)
+
+        val frontTargetY = -bus.frontWheelLift
+        val frontAccel = k * (frontTargetY - bus.chassisFrontY) - d * bus.chassisFrontVy
+        bus.chassisFrontVy += frontAccel * dt
+        bus.chassisFrontY = (bus.chassisFrontY + bus.chassisFrontVy * dt).coerceIn(-11.5f, 4.5f)
+    }
+
+    private fun computeGroundBumpLiftAt(wheelX: Float): Float {
+        var maxLift = 0f
+        val tirePad = 3.5f
+        for (i in 0 until _obstacles.size) {
+            val ob = _obstacles[i]
+            if (ob.family.isAirborne) continue
+
+            val startX = ob.x - tirePad
+            val span = ob.visualWidth + tirePad * 2f
+            if (wheelX >= startX && wheelX <= startX + span && span > 0f) {
+                val u = ((wheelX - startX) / span).coerceIn(0f, 1f)
+                val profile = kotlin.math.sin(u * kotlin.math.PI).toFloat()
+                val peakLift = when (ob.family) {
+                    ObstacleFamily.SPEED_BREAKER -> 9.2f
+                    ObstacleFamily.FALLEN_SCHOOLBOOK -> 6.4f
+                    else -> 0f
+                }
+                val lift = profile * peakLift
+                if (lift > maxLift) {
+                    maxLift = lift
+                }
+            }
+        }
+        return maxLift
     }
 
     private fun handleCollisionOnce() {

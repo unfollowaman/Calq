@@ -159,6 +159,37 @@ class PlayerPhysicsState(
 )
 
 /**
+ * Mutable two-axle suspension state for the lead school bus as it drives over grounded obstacles.
+ * Positive [rearWheelLift] / [frontWheelLift] lifts a tire upward onto a bump crest.
+ * [chassisRearY] / [chassisFrontY] track sprung body offsets relative to flat rest (negative = up).
+ */
+class BusPhysicsState(
+    var rearWheelLift: Float = 0f,
+    var frontWheelLift: Float = 0f,
+    var chassisRearY: Float = 0f,
+    var chassisFrontY: Float = 0f,
+    var chassisRearVy: Float = 0f,
+    var chassisFrontVy: Float = 0f
+) {
+    val bodyOffsetY: Float get() = (chassisRearY + chassisFrontY) * 0.5f
+
+    fun pitchDegrees(wheelbase: Float): Float {
+        if (wheelbase <= 1f) return 0f
+        return (kotlin.math.atan2((chassisFrontY - chassisRearY).toDouble(), wheelbase.toDouble()) *
+            (180.0 / kotlin.math.PI)).toFloat()
+    }
+
+    fun reset() {
+        rearWheelLift = 0f
+        frontWheelLift = 0f
+        chassisRearY = 0f
+        chassisFrontY = 0f
+        chassisRearVy = 0f
+        chassisFrontVy = 0f
+    }
+}
+
+/**
  * Lightweight HUD snapshot emitted only when discrete UI values change.
  */
 data class MorningRushHudState(

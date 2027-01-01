@@ -827,4 +827,50 @@ class MorningRushEngineTest {
             assertTrue("100m milestone callback should fire", milestonesReached.contains(100))
         }
     }
+
+    @Test
+    fun busPhysics_crossesSpeedBreakersWithFrontRearLiftPitchAndDampedSettle() {
+        val config = MorningRushConfig()
+        val engine = MorningRushEngine(config = config)
+        engine.startNewRun()
+
+        // Place a speed breaker just ahead of the bus front wheel (busFrontWheelX = 360, busRearWheelX = 310)
+        val breakerSpec = config.specFor(ObstacleFamily.SPEED_BREAKER)
+        engine.setObstaclesForTesting(
+            listOf(ActiveObstacle(id = 70L, spec = breakerSpec, x = config.busFrontWheelX + 4f))
+        )
+
+        var maxFrontLift = 0f
+        var maxRearLift = 0f
+        var minPitchDeg = 0f // nose up
+        var maxPitchDeg = 0f // tail up
+
+        // Step while speed breaker travels under front wheel, then rear wheel, then exits toward student
+        repeat(35) {
+            engine.step(0.016f)
+            assertEquals("Bus must roll smoothly over bumps without ending run", MorningRushGameState.RUNNING, engine.gameState)
+            maxFrontLift = maxOf(maxFrontLift, engine.bus.frontWheelLift)
+            maxRearLift = maxOf(maxRearLift, engine.bus.rearWheelLift)
+            val pitch = engine.bus.pitchDegrees(config.busWheelbase)
+            minPitchDeg = minOf(minPitchDeg, pitch)
+            maxPitchDeg = maxOf(maxPitchDeg, pitch)
+        }
+
+        assertTrue("Front wheel must lift over speed breaker ($maxFrontLift)", maxFrontLift > 5f)
+        assertTrue("Rear wheel must lift over speed breaker ($maxRearLift)", maxRearLift > 5f)
+        assertTrue("Bus nose must pitch upward when front axle hits bump ($minPitchDeg)", minPitchDeg < -2f)
+        assertTrue("Bus tail must pitch upward when rear axle hits bump ($maxPitchDeg)", maxPitchDeg > 2f)
+
+        // Advance with empty road so suspension settles cleanly back to rest
+        engine.setObstaclesForTesting(emptyList())
+        repeat(45) { engine.step(0.016f) }
+        assertTrue("Bus body suspension must damp back near 0", abs(engine.bus.bodyOffsetY) < 0.6f)
+
+        // Airborne paper airplane above bus should not trigger ground tire lift
+        engine.setObstaclesForTesting(
+            listOf(ActiveObstacle(id = 71L, spec = config.specFor(ObstacleFamily.PAPER_AIRPLANE), x = config.busFrontWheelX))
+        )
+        engine.step(0.016f)
+        assertEquals(0f, engine.bus.frontWheelLift, 0.05f)
+    }
 }

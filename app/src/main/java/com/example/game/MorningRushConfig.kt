@@ -45,6 +45,16 @@ data class MorningRushConfig(
     val closeCallMarginVu: Float = 9f,
     val milestoneIntervalMeters: Int = 100,
 
+    // Lead school bus geometry & two-axle bump suspension
+    val busWidth: Float = 90f,
+    val busHeight: Float = 36f,
+    val busRightMargin: Float = 10f,
+    val busRearWheelOffsetX: Float = 20f,
+    val busFrontWheelOffsetX: Float = 70f,
+    val busWheelRadius: Float = 6.5f,
+    val busSuspensionStiffness: Float = 175f,
+    val busSuspensionDamping: Float = 13.5f,
+
     // Obstacle spawning & fairness controls
     val spawnLeadX: Float = 28f,
     val firstObstacleDelayX: Float = 70f,
@@ -77,6 +87,11 @@ data class MorningRushConfig(
     /** Effective collision height while sliding/ducking on the ground. */
     val duckCollisionHeight: Float
         get() = playerCollisionHeight * duckHeightRatio
+
+    val busX: Float get() = worldWidth - busRightMargin - busWidth
+    val busRearWheelX: Float get() = busX + busRearWheelOffsetX
+    val busFrontWheelX: Float get() = busX + busFrontWheelOffsetX
+    val busWheelbase: Float get() = (busFrontWheelOffsetX - busRearWheelOffsetX).coerceAtLeast(1f)
 
     fun specFor(family: ObstacleFamily): ObstacleSpec =
         requireNotNull(obstacleSpecs[family]) { "Missing ObstacleSpec for $family" }
