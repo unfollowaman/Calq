@@ -363,7 +363,9 @@ private fun DrawScope.drawDestinationSchoolBus(
     val bw = config.busWidth
     val bh = config.busHeight
     val wheelR = config.busWheelRadius
-    val by = groundY - wheelR - bh // 172 - 6.5 - 36 = 129.5f
+    val s = bw / 90f
+    val sy = bh / 36f
+    val by = groundY - wheelR - bh
 
     val rearWheelX = config.busRearWheelX
     val frontWheelX = config.busFrontWheelX
@@ -371,32 +373,32 @@ private fun DrawScope.drawDestinationSchoolBus(
     // 1. Soft chassis ground contact shadow reacting subtly to average ride height over bumps
     val bodyLift = (-visual.busBodyOffsetY).coerceAtLeast(0f)
     val shadowAlpha = (0.34f - bodyLift * 0.015f).coerceIn(0.14f, 0.34f)
-    val shadowInset = (bodyLift * 0.35f).coerceAtMost(4f)
+    val shadowInset = (bodyLift * 0.45f).coerceAtMost(6f)
     drawOval(
         color = palette.outlineMuted.copy(alpha = shadowAlpha),
-        topLeft = Offset(bx + 6f + shadowInset, groundY - 1.2f),
-        size = Size(bw - 10f - shadowInset * 2f, 3.2f)
+        topLeft = Offset(bx + 6f * s + shadowInset, groundY - 1.5f),
+        size = Size(bw - 10f * s - shadowInset * 2f, 3.6f * sy)
     )
 
     // 2. Restrained exhaust rings trailing rear bumper (bouncing subtly with rear chassis suspension)
     val rearBounceY = visual.busBodyOffsetY + (visual.busPitchDeg * 0.35f)
     if (!visual.reducedMotion) {
         val puffPhase = if (isRunning) (visual.roadDashOffsetVu / MorningRushVisualFrame.ROAD_DASH_PITCH) else 0.25f
-        val p1X = bx - 6f - puffPhase * 5.5f
-        val p1Y = by + bh - 4.5f + rearBounceY - puffPhase * 2.5f
-        val p2X = bx - 14f - puffPhase * 7.0f
-        val p2Y = by + bh - 8.5f + rearBounceY - puffPhase * 3.5f
+        val p1X = bx - 6f * s - puffPhase * 6f
+        val p1Y = by + bh - 4.5f * sy + rearBounceY - puffPhase * 3f
+        val p2X = bx - 14f * s - puffPhase * 8f
+        val p2Y = by + bh - 8.5f * sy + rearBounceY - puffPhase * 4f
         drawCircle(
             color = palette.outlineMuted.copy(alpha = 0.32f),
-            radius = 2.2f,
+            radius = 2.2f * s,
             center = Offset(p1X, p1Y),
-            style = Stroke(width = 1.0f)
+            style = Stroke(width = 1.05f)
         )
         drawCircle(
             color = palette.outlineMuted.copy(alpha = 0.18f),
-            radius = 3.1f,
+            radius = 3.1f * s,
             center = Offset(p2X, p2Y),
-            style = Stroke(width = 1.0f)
+            style = Stroke(width = 1.05f)
         )
     }
 
@@ -409,57 +411,57 @@ private fun DrawScope.drawDestinationSchoolBus(
         // Low-profile aerodynamic HVAC / AC roof pod
         drawRoundRect(
             color = palette.fillSecondary,
-            topLeft = Offset(bx + 18f, by - 3.6f),
-            size = Size(30f, 3.6f),
-            cornerRadius = CornerRadius(1.8f, 1.8f)
+            topLeft = Offset(bx + 18f * s, by - 3.6f * sy),
+            size = Size(30f * s, 3.6f * sy),
+            cornerRadius = CornerRadius(1.8f * s, 1.8f * sy)
         )
         drawRoundRect(
             color = palette.outline.copy(alpha = 0.72f),
-            topLeft = Offset(bx + 18f, by - 3.6f),
-            size = Size(30f, 3.6f),
-            cornerRadius = CornerRadius(1.8f, 1.8f),
-            style = Stroke(width = 1.0f)
+            topLeft = Offset(bx + 18f * s, by - 3.6f * sy),
+            size = Size(30f * s, 3.6f * sy),
+            cornerRadius = CornerRadius(1.8f * s, 1.8f * sy),
+            style = Stroke(width = 1.15f)
         )
         drawLine(
             color = palette.outlineMuted.copy(alpha = 0.65f),
-            start = Offset(bx + 23f, by - 1.8f),
-            end = Offset(bx + 43f, by - 1.8f),
-            strokeWidth = 0.9f,
+            start = Offset(bx + 23f * s, by - 1.8f * sy),
+            end = Offset(bx + 43f * s, by - 1.8f * sy),
+            strokeWidth = 1.1f,
             cap = StrokeCap.Round
         )
 
         // Sleek illuminated front destination header housing
         drawRoundRect(
             color = palette.outline.copy(alpha = 0.88f),
-            topLeft = Offset(bx + bw - 26f, by - 3.4f),
-            size = Size(16f, 3.4f),
-            cornerRadius = CornerRadius(1.4f, 1.4f)
+            topLeft = Offset(bx + bw - 26f * s, by - 3.4f * sy),
+            size = Size(16f * s, 3.4f * sy),
+            cornerRadius = CornerRadius(1.4f * s, 1.4f * sy)
         )
         drawCircle(
             color = palette.accent,
-            radius = 1.0f,
-            center = Offset(bx + bw - 23.2f, by - 1.7f)
+            radius = 1.1f * s,
+            center = Offset(bx + bw - 23.2f * s, by - 1.7f * sy)
         )
         drawLine(
             color = palette.fillPrimary.copy(alpha = 0.92f),
-            start = Offset(bx + bw - 20.5f, by - 1.7f),
-            end = Offset(bx + bw - 12.5f, by - 1.7f),
-            strokeWidth = 1.1f,
+            start = Offset(bx + bw - 20.5f * s, by - 1.7f * sy),
+            end = Offset(bx + bw - 12.5f * s, by - 1.7f * sy),
+            strokeWidth = 1.35f,
             cap = StrokeCap.Round
         )
 
         // Main modern aerodynamic coach silhouette
         val busPath = Path().apply {
-            moveTo(bx + 5.0f, by)
-            lineTo(bx + bw - 12.5f, by)
-            quadraticTo(bx + bw - 7.5f, by, bx + bw - 5.5f, by + 4.5f)
-            lineTo(bx + bw - 0.8f, by + 17.5f)
-            lineTo(bx + bw, by + bh - 2.5f)
-            quadraticTo(bx + bw, by + bh, bx + bw - 2.5f, by + bh)
-            lineTo(bx + 2.5f, by + bh)
-            quadraticTo(bx, by + bh, bx, by + bh - 2.5f)
-            lineTo(bx, by + 5.0f)
-            quadraticTo(bx, by, bx + 5.0f, by)
+            moveTo(bx + 5.0f * s, by)
+            lineTo(bx + bw - 12.5f * s, by)
+            quadraticTo(bx + bw - 7.5f * s, by, bx + bw - 5.5f * s, by + 4.5f * sy)
+            lineTo(bx + bw - 0.8f * s, by + 17.5f * sy)
+            lineTo(bx + bw, by + bh - 2.5f * sy)
+            quadraticTo(bx + bw, by + bh, bx + bw - 2.5f * s, by + bh)
+            lineTo(bx + 2.5f * s, by + bh)
+            quadraticTo(bx, by + bh, bx, by + bh - 2.5f * sy)
+            lineTo(bx, by + 5.0f * sy)
+            quadraticTo(bx, by, bx + 5.0f * s, by)
             close()
         }
         drawPath(busPath, color = palette.busBody)
@@ -468,19 +470,19 @@ private fun DrawScope.drawDestinationSchoolBus(
         clipPath(busPath) {
             drawRect(
                 color = palette.fillSecondary.copy(alpha = 0.72f),
-                topLeft = Offset(bx, by + bh - 11.5f),
-                size = Size(bw, 11.5f)
+                topLeft = Offset(bx, by + bh - 11.5f * sy),
+                size = Size(bw, 11.5f * sy)
             )
             // Tapered modern crimson beltline stripe sweeping diagonally at rear quarter
             val liveryPath = Path().apply {
-                moveTo(bx, by + 20.0f)
-                lineTo(bx + 15.0f, by + 20.0f)
-                lineTo(bx + 21.0f, by + 23.2f)
-                lineTo(bx + bw, by + 23.2f)
-                lineTo(bx + bw, by + 26.4f)
-                lineTo(bx + 19.5f, by + 26.4f)
-                lineTo(bx + 13.5f, by + 23.4f)
-                lineTo(bx, by + 23.4f)
+                moveTo(bx, by + 20.0f * sy)
+                lineTo(bx + 15.0f * s, by + 20.0f * sy)
+                lineTo(bx + 21.0f * s, by + 23.2f * sy)
+                lineTo(bx + bw, by + 23.2f * sy)
+                lineTo(bx + bw, by + 26.4f * sy)
+                lineTo(bx + 19.5f * s, by + 26.4f * sy)
+                lineTo(bx + 13.5f * s, by + 23.4f * sy)
+                lineTo(bx, by + 23.4f * sy)
                 close()
             }
             drawPath(liveryPath, color = palette.accent.copy(alpha = 0.90f))
@@ -490,29 +492,28 @@ private fun DrawScope.drawDestinationSchoolBus(
         drawPath(
             busPath,
             color = palette.outline.copy(alpha = 0.88f),
-            style = Stroke(width = MorningRushStrokes.BUS, join = StrokeJoin.Round)
+            style = Stroke(width = MorningRushStrokes.BUS * 1.15f, join = StrokeJoin.Round)
         )
 
         // Flush panoramic glass window ribbon + mullions + diagonal glass sheen
-        val glassLeft = bx + 5.5f
-        val glassTop = by + 5.2f
-        val glassW = 48.0f
-        val glassH = 12.0f
+        val glassLeft = bx + 5.5f * s
+        val glassTop = by + 5.2f * sy
+        val glassW = 48.0f * s
+        val glassH = 12.0f * sy
         drawRoundRect(
             color = palette.busWindow,
             topLeft = Offset(glassLeft, glassTop),
             size = Size(glassW, glassH),
-            cornerRadius = CornerRadius(2.0f, 2.0f)
+            cornerRadius = CornerRadius(2.0f * s, 2.0f * sy)
         )
-        // Diagonal tinted glass reflections across passenger windows
         val sheenColor = palette.outlineMuted.copy(alpha = 0.16f)
         for (idx in 0..2) {
-            val sx = glassLeft + 6f + idx * 16f
+            val sx = glassLeft + (6f + idx * 16f) * s
             drawLine(
                 color = sheenColor,
-                start = Offset(sx, glassTop + glassH - 1.5f),
-                end = Offset(sx + 5.5f, glassTop + 1.5f),
-                strokeWidth = 2.0f,
+                start = Offset(sx, glassTop + glassH - 1.5f * sy),
+                end = Offset(sx + 5.5f * s, glassTop + 1.5f * sy),
+                strokeWidth = 2.4f,
                 cap = StrokeCap.Round
             )
         }
@@ -520,134 +521,134 @@ private fun DrawScope.drawDestinationSchoolBus(
             color = palette.outline.copy(alpha = 0.82f),
             topLeft = Offset(glassLeft, glassTop),
             size = Size(glassW, glassH),
-            cornerRadius = CornerRadius(2.0f, 2.0f),
-            style = Stroke(width = 1.15f)
+            cornerRadius = CornerRadius(2.0f * s, 2.0f * sy),
+            style = Stroke(width = 1.25f)
         )
         // Slim window mullions dividing ribbon into 3 crisp passenger bays
         drawLine(
             color = palette.outline.copy(alpha = 0.78f),
-            start = Offset(glassLeft + 16f, glassTop),
-            end = Offset(glassLeft + 16f, glassTop + glassH),
-            strokeWidth = 1.3f
+            start = Offset(glassLeft + 16f * s, glassTop),
+            end = Offset(glassLeft + 16f * s, glassTop + glassH),
+            strokeWidth = 1.5f
         )
         drawLine(
             color = palette.outline.copy(alpha = 0.78f),
-            start = Offset(glassLeft + 32f, glassTop),
-            end = Offset(glassLeft + 32f, glassTop + glassH),
-            strokeWidth = 1.3f
+            start = Offset(glassLeft + 32f * s, glassTop),
+            end = Offset(glassLeft + 32f * s, glassTop + glassH),
+            strokeWidth = 1.5f
         )
 
         // Bi-fold flush transit passenger door
-        val doorLeft = bx + 57.0f
-        val doorTop = by + 5.2f
-        val doorW = 11.0f
-        val doorH = 26.5f
+        val doorLeft = bx + 57.0f * s
+        val doorTop = by + 5.2f * sy
+        val doorW = 11.0f * s
+        val doorH = 26.5f * sy
         drawRoundRect(
             color = palette.fillPrimary,
             topLeft = Offset(doorLeft, doorTop),
             size = Size(doorW, doorH),
-            cornerRadius = CornerRadius(1.5f, 1.5f)
+            cornerRadius = CornerRadius(1.5f * s, 1.5f * sy)
         )
         drawRect(
             color = palette.busWindow,
-            topLeft = Offset(doorLeft + 1.4f, doorTop + 1.4f),
-            size = Size(doorW - 2.8f, 11.2f)
+            topLeft = Offset(doorLeft + 1.4f * s, doorTop + 1.4f * sy),
+            size = Size(doorW - 2.8f * s, 11.2f * sy)
         )
         drawRoundRect(
             color = palette.outline.copy(alpha = 0.82f),
             topLeft = Offset(doorLeft, doorTop),
             size = Size(doorW, doorH),
-            cornerRadius = CornerRadius(1.5f, 1.5f),
-            style = Stroke(width = 1.15f)
+            cornerRadius = CornerRadius(1.5f * s, 1.5f * sy),
+            style = Stroke(width = 1.25f)
         )
         drawLine(
             color = palette.outline.copy(alpha = 0.72f),
-            start = Offset(doorLeft + doorW * 0.5f, doorTop + 0.5f),
-            end = Offset(doorLeft + doorW * 0.5f, doorTop + doorH - 0.5f),
-            strokeWidth = 0.95f
+            start = Offset(doorLeft + doorW * 0.5f, doorTop + 0.5f * sy),
+            end = Offset(doorLeft + doorW * 0.5f, doorTop + doorH - 0.5f * sy),
+            strokeWidth = 1.1f
         )
 
         // Wrap-around raked panoramic front windshield + subtle driver steering hint
         val windshield = Path().apply {
-            moveTo(bx + 71.5f, by + 4.4f)
-            lineTo(bx + bw - 10.5f, by + 4.4f)
-            lineTo(bx + bw - 3.0f, by + 18.0f)
-            lineTo(bx + 71.5f, by + 18.0f)
+            moveTo(bx + 71.5f * s, by + 4.4f * sy)
+            lineTo(bx + bw - 10.5f * s, by + 4.4f * sy)
+            lineTo(bx + bw - 3.0f * s, by + 18.0f * sy)
+            lineTo(bx + 71.5f * s, by + 18.0f * sy)
             close()
         }
         drawPath(windshield, color = palette.busWindow)
         drawLine(
             color = palette.outlineMuted.copy(alpha = 0.22f),
-            start = Offset(bx + 74f, by + 16.5f),
-            end = Offset(bx + bw - 12f, by + 5.8f),
-            strokeWidth = 2.0f,
+            start = Offset(bx + 74f * s, by + 16.5f * sy),
+            end = Offset(bx + bw - 12f * s, by + 5.8f * sy),
+            strokeWidth = 2.4f,
             cap = StrokeCap.Round
         )
         drawLine(
             color = palette.outline.copy(alpha = 0.65f),
-            start = Offset(bx + 74.5f, by + 17.5f),
-            end = Offset(bx + 77.5f, by + 13.8f),
-            strokeWidth = 1.4f,
+            start = Offset(bx + 74.5f * s, by + 17.5f * sy),
+            end = Offset(bx + 77.5f * s, by + 13.8f * sy),
+            strokeWidth = 1.6f,
             cap = StrokeCap.Round
         )
         drawPath(
             windshield,
             color = palette.outline.copy(alpha = 0.84f),
-            style = Stroke(width = 1.15f, join = StrokeJoin.Round)
+            style = Stroke(width = 1.25f, join = StrokeJoin.Round)
         )
 
         // Sleek aerodynamic side-view mirror extending from front A-pillar
         drawLine(
             color = palette.outline.copy(alpha = 0.85f),
-            start = Offset(bx + bw - 4.0f, by + 14.5f),
-            end = Offset(bx + bw + 2.8f, by + 13.2f),
-            strokeWidth = 1.1f,
+            start = Offset(bx + bw - 4.0f * s, by + 14.5f * sy),
+            end = Offset(bx + bw + 2.8f * s, by + 13.2f * sy),
+            strokeWidth = 1.3f,
             cap = StrokeCap.Round
         )
         drawRoundRect(
             color = palette.outline,
-            topLeft = Offset(bx + bw + 1.5f, by + 12.2f),
-            size = Size(2.4f, 4.6f),
-            cornerRadius = CornerRadius(0.9f, 0.9f)
+            topLeft = Offset(bx + bw + 1.5f * s, by + 12.2f * sy),
+            size = Size(2.4f * s, 4.6f * sy),
+            cornerRadius = CornerRadius(0.9f * s, 0.9f * sy)
         )
 
         // Taillight (bright crimson flare on GAME_OVER brake stop) + modern LED headlight + sculpted bumpers
         val tailAlpha = if (gameState == MorningRushGameState.GAME_OVER) 1f else 0.88f
         drawRoundRect(
             color = palette.accent.copy(alpha = tailAlpha),
-            topLeft = Offset(bx - 1.0f, by + 23.0f),
-            size = Size(2.8f, 5.5f),
-            cornerRadius = CornerRadius(0.9f, 0.9f)
+            topLeft = Offset(bx - 1.0f * s, by + 23.0f * sy),
+            size = Size(2.8f * s, 5.5f * sy),
+            cornerRadius = CornerRadius(0.9f * s, 0.9f * sy)
         )
         drawRoundRect(
             color = palette.fillPrimary,
-            topLeft = Offset(bx + bw - 3.6f, by + 25.5f),
-            size = Size(4.2f, 3.2f),
-            cornerRadius = CornerRadius(1.0f, 1.0f)
+            topLeft = Offset(bx + bw - 3.6f * s, by + 25.5f * sy),
+            size = Size(4.2f * s, 3.2f * sy),
+            cornerRadius = CornerRadius(1.0f * s, 1.0f * sy)
         )
         drawRoundRect(
             color = palette.outline.copy(alpha = 0.82f),
-            topLeft = Offset(bx + bw - 3.6f, by + 25.5f),
-            size = Size(4.2f, 3.2f),
-            cornerRadius = CornerRadius(1.0f, 1.0f),
-            style = Stroke(width = 0.95f)
+            topLeft = Offset(bx + bw - 3.6f * s, by + 25.5f * sy),
+            size = Size(4.2f * s, 3.2f * sy),
+            cornerRadius = CornerRadius(1.0f * s, 1.0f * sy),
+            style = Stroke(width = 1.05f)
         )
         // Front & rear lower bumper caps
         drawRoundRect(
             color = palette.outline.copy(alpha = 0.88f),
-            topLeft = Offset(bx - 1.6f, by + bh - 3.2f),
-            size = Size(5.5f, 3.0f),
-            cornerRadius = CornerRadius(1.0f, 1.0f)
+            topLeft = Offset(bx - 1.6f * s, by + bh - 3.2f * sy),
+            size = Size(5.5f * s, 3.0f * sy),
+            cornerRadius = CornerRadius(1.0f * s, 1.0f * sy)
         )
         drawRoundRect(
             color = palette.outline.copy(alpha = 0.88f),
-            topLeft = Offset(bx + bw - 4.0f, by + bh - 3.2f),
-            size = Size(5.4f, 3.0f),
-            cornerRadius = CornerRadius(1.0f, 1.0f)
+            topLeft = Offset(bx + bw - 4.0f * s, by + bh - 3.2f * sy),
+            size = Size(5.4f * s, 3.0f * sy),
+            cornerRadius = CornerRadius(1.0f * s, 1.0f * sy)
         )
 
         // Dark recessed wheel-well arches attached to chassis so lifted tires tuck cleanly inside
-        val archRadius = wheelR + 1.8f
+        val archRadius = wheelR + 2.2f
         val archCenterY = by + bh
         val archXs = floatArrayOf(rearWheelX, frontWheelX)
         for (i in archXs.indices) {
@@ -667,7 +668,7 @@ private fun DrawScope.drawDestinationSchoolBus(
                 useCenter = false,
                 topLeft = Offset(ax - archRadius, archCenterY - archRadius),
                 size = Size(archRadius * 2f, archRadius * 2f),
-                style = Stroke(width = 1.25f)
+                style = Stroke(width = 1.45f)
             )
         }
     }
@@ -692,16 +693,16 @@ private fun DrawScope.drawDestinationSchoolBus(
                 color = palette.outlineMuted,
                 start = Offset(wx - s1x, wy - s1y),
                 end = Offset(wx + s1x, wy + s1y),
-                strokeWidth = 0.95f
+                strokeWidth = 1.15f
             )
             drawLine(
                 color = palette.outlineMuted,
                 start = Offset(wx - s2x, wy - s2y),
                 end = Offset(wx + s2x, wy + s2y),
-                strokeWidth = 0.95f
+                strokeWidth = 1.15f
             )
         }
-        drawCircle(color = palette.outline, radius = 1.4f, center = Offset(wx, wy))
+        drawCircle(color = palette.outline, radius = 1.8f, center = Offset(wx, wy))
     }
 }
 

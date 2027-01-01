@@ -618,27 +618,27 @@ class MorningRushEngine(
             ActiveObstacle(
                 id = nextObstacleId++,
                 spec = config.specFor(ObstacleFamily.SPEED_BREAKER),
-                x = 132f
+                x = 118f
             )
         )
         _obstacles.add(
             ActiveObstacle(
                 id = nextObstacleId++,
                 spec = config.specFor(ObstacleFamily.FALLEN_SCHOOLBOOK),
-                x = 198f
+                x = 170f
             )
         )
         _obstacles.add(
             ActiveObstacle(
                 id = nextObstacleId++,
                 spec = config.specFor(ObstacleFamily.PAPER_AIRPLANE),
-                x = 246f
+                x = 204f
             )
         )
         _notes.add(
             CollectibleNote(
                 id = nextNoteId++,
-                x = 149f,
+                x = 135f,
                 y = config.groundY - 48f
             )
         )

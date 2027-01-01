@@ -257,7 +257,9 @@ class MorningRushVisualTest {
         assertEquals(0f, reducedFrame.busRearWheelLift, 0.0001f)
         assertEquals(0f, reducedFrame.busFrontWheelLift, 0.0001f)
 
-        // Larger modern bus remains strictly inside world viewport
+        // Larger 1.5x modern bus remains strictly inside world viewport
+        assertEquals(135f, config.busWidth, 0.01f)
+        assertEquals(54f, config.busHeight, 0.01f)
         assertTrue(config.busX + config.busWidth <= config.worldWidth)
     }
 }

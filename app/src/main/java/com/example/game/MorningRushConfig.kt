@@ -45,13 +45,13 @@ data class MorningRushConfig(
     val closeCallMarginVu: Float = 9f,
     val milestoneIntervalMeters: Int = 100,
 
-    // Lead school bus geometry & two-axle bump suspension
-    val busWidth: Float = 90f,
-    val busHeight: Float = 36f,
+    // Lead school bus geometry (1.5x scale modern coach) & two-axle bump suspension
+    val busWidth: Float = 135f,
+    val busHeight: Float = 54f,
     val busRightMargin: Float = 10f,
-    val busRearWheelOffsetX: Float = 20f,
-    val busFrontWheelOffsetX: Float = 70f,
-    val busWheelRadius: Float = 6.5f,
+    val busRearWheelOffsetX: Float = 30f,
+    val busFrontWheelOffsetX: Float = 105f,
+    val busWheelRadius: Float = 9.75f,
     val busSuspensionStiffness: Float = 175f,
     val busSuspensionDamping: Float = 13.5f,
 
