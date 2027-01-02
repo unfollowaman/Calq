@@ -741,6 +741,7 @@ private fun CalqNavigationDrawerSheet(
                 CalqLogo(
                     size = CalqLogoSizes.Drawer,
                     contentDescription = "CALQ",
+                    forceBlackBackground = true,
                     modifier = Modifier.testTag("drawer_brand_logo")
                 )
 
