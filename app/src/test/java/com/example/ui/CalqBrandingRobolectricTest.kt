@@ -3,11 +3,9 @@ package com.example.ui
 import com.example.R
 
 import android.content.Context
-import android.content.res.Configuration
 import android.graphics.BitmapFactory
 import android.graphics.drawable.AdaptiveIconDrawable
 import android.graphics.drawable.LayerDrawable
-import android.util.DisplayMetrics
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.height

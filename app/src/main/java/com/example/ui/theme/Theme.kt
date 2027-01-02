@@ -6,11 +6,7 @@ import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextFieldDefaults
-import androidx.compose.material3.RadioButtonColors
-import androidx.compose.material3.RadioButtonDefaults
 import androidx.compose.material3.Shapes
-import androidx.compose.material3.SwitchColors
-import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.TextFieldColors
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
@@ -274,35 +270,6 @@ fun calqScreenTextFieldColors(): TextFieldColors {
         focusedSupportingTextColor = colors.onSurfaceVariant,
         unfocusedSupportingTextColor = colors.onSurfaceVariant,
         errorSupportingTextColor = colors.error
-    )
-}
-
-@Composable
-fun calqScreenSwitchColors(): SwitchColors {
-    val colors = LocalCalqColors.current
-    return SwitchDefaults.colors(
-        checkedThumbColor = colors.surfaceContainerLowest,
-        checkedTrackColor = colors.onSurface,
-        checkedBorderColor = colors.onSurface,
-        uncheckedThumbColor = colors.onSurface,
-        uncheckedTrackColor = colors.surfaceContainerHighest,
-        uncheckedBorderColor = colors.outlineVariant,
-        disabledCheckedThumbColor = colors.surfaceContainerLowest.copy(alpha = 0.6f),
-        disabledCheckedTrackColor = colors.onSurface.copy(alpha = 0.4f),
-        disabledUncheckedThumbColor = colors.onSurfaceVariant.copy(alpha = 0.6f),
-        disabledUncheckedTrackColor = colors.surfaceContainer.copy(alpha = 0.5f),
-        disabledUncheckedBorderColor = colors.outlineVariant.copy(alpha = 0.4f)
-    )
-}
-
-@Composable
-fun calqScreenRadioColors(): RadioButtonColors {
-    val colors = LocalCalqColors.current
-    return RadioButtonDefaults.colors(
-        selectedColor = colors.primary,
-        unselectedColor = colors.onSurfaceVariant,
-        disabledSelectedColor = colors.primary.copy(alpha = 0.4f),
-        disabledUnselectedColor = colors.onSurfaceVariant.copy(alpha = 0.4f)
     )
 }
 

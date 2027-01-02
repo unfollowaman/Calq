@@ -3,7 +3,6 @@ package com.example.calculator
 import android.animation.ValueAnimator
 import android.content.Context
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.size
@@ -33,9 +32,6 @@ import androidx.lifecycle.LifecycleRegistry
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.test.core.app.ApplicationProvider
 import com.example.audio.TactileFeedbackManager
-import com.example.data.local.CalculationRepository
-import com.example.data.local.CalqDatabase
-import com.example.data.preferences.InMemoryPreferencesRepository
 import com.example.ui.screens.CalculatorScreen
 import com.example.ui.components.UnitConverterKeypad
 import com.example.ui.components.calqDottedSurface

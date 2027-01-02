@@ -2,7 +2,6 @@ package com.example.calculator
 
 import com.example.fakes.FakeCalculationDao
 
-import com.example.data.local.CalculationDao
 import com.example.data.local.CalculationEntity
 import com.example.data.local.CalculationRepository
 import com.example.data.local.SavedCalculationEntity
@@ -13,9 +12,6 @@ import com.example.viewmodel.CalculatorMode
 import com.example.viewmodel.CalculatorViewModel
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
-import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.test.*
 import org.junit.After
 import org.junit.Assert.*

@@ -14,7 +14,6 @@ import com.example.formula.FormulaRegistration
 import com.example.formula.OutputItem
 import com.example.formula.SolverValue
 import com.example.formula.solvers.SolverDsl.executeSafe
-import com.example.formula.solvers.SolverDsl.optScalar
 import com.example.formula.solvers.SolverDsl.reqInt
 import com.example.formula.solvers.SolverDsl.reqNonNegative
 import com.example.formula.solvers.SolverDsl.reqNonZero

@@ -11,7 +11,6 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.width
-import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.platform.LocalView
@@ -45,7 +44,6 @@ import com.example.ui.CalqAppShell
 import com.example.ui.screens.FormulaLibraryScreen
 import com.example.ui.screens.UnitConverterScreen
 import com.example.ui.theme.CalqTheme
-import com.example.viewmodel.CalculatorMode
 import com.example.viewmodel.CalculatorViewModel
 import com.example.viewmodel.FormulaLibraryViewModel
 import com.example.viewmodel.GraphingViewModel

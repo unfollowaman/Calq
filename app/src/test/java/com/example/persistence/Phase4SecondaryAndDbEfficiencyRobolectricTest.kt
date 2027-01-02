@@ -21,11 +21,9 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.SavedStateHandle
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
-import com.example.data.local.CalculationDao
 import com.example.data.local.CalculationEntity
 import com.example.data.local.CalculationRepository
 import com.example.data.local.CalqDatabase
-import com.example.data.local.SavedCalculationDao
 import com.example.data.local.SavedCalculationEntity
 import com.example.data.local.SavedCalculationRepository
 import com.example.math.ConversionCategory

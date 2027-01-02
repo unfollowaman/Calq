@@ -154,88 +154,88 @@ object CalculationPngExporter {
         canvas.withClip(cardClip) {
             drawDottedGrid(this, cardRect, palette.dotArgb)
 
-        val innerPad = 56f
-        val innerLeft = cardRect.left + innerPad
-        val innerRight = cardRect.right - innerPad
-        val innerWidth = (innerRight - innerLeft).coerceAtLeast(200f)
-        val innerTop = cardRect.top + innerPad
-        val innerBottom = cardRect.bottom - innerPad
+            val innerPad = 56f
+            val innerLeft = cardRect.left + innerPad
+            val innerRight = cardRect.right - innerPad
+            val innerWidth = (innerRight - innerLeft).coerceAtLeast(200f)
+            val innerTop = cardRect.top + innerPad
+            val innerBottom = cardRect.bottom - innerPad
 
-        // Top-left DEG/RAD pill inside card
-        val angleText = angleUnit.name
-        val angleTextPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = palette.accentArgb
-            textSize = 26f
-            typeface = monoMedium
-            letterSpacing = 0.06f
-        }
-        val pillPadH = 26f
-        val pillWidth = angleTextPaint.measureText(angleText) + pillPadH * 2f
-        val pillHeight = 52f
-        val pillRect = RectF(innerLeft, innerTop, innerLeft + pillWidth, innerTop + pillHeight)
-        val pillFill = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = palette.accentContainerArgb
-            style = Paint.Style.FILL
-        }
-        canvas.drawRoundRect(pillRect, 14f, 14f, pillFill)
-        val pillTextY = pillRect.centerY() - (angleTextPaint.descent() + angleTextPaint.ascent()) / 2f
-        canvas.drawText(angleText, pillRect.left + pillPadH, pillTextY, angleTextPaint)
-
-        // Bottom-anchored calculation steps + result inside the dotted card
-        val cleanedResult = primaryResult.trim().ifEmpty { "0" }
-        val cleanedExpr = expression.trim()
-        val showExprLine = cleanedExpr.isNotEmpty() && cleanedExpr != cleanedResult
-
-        val resultPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = palette.primaryTextArgb
-            typeface = displayBold
-            letterSpacing = -0.02f
-            textSize = fitSingleLineTextSize(
-                text = cleanedResult,
-                paintBase = this,
-                maxWidth = innerWidth,
-                startSizePx = 136f,
-                minSizePx = 52f
-            )
-        }
-        val resultLayout = buildStaticLayout(cleanedResult, resultPaint, innerWidth.toInt())
-        val resultTop = (innerBottom - resultLayout.height).coerceAtLeast(pillRect.bottom + 40f)
-
-        if (showExprLine) {
-            val exprAreaBottom = resultTop - 34f
-            val exprAreaMaxHeight = (exprAreaBottom - (pillRect.bottom + 40f)).coerceAtLeast(60f)
-
-            var chosenExprSize = 54f
-            var exprLayout: StaticLayout
-            while (true) {
-                val exprPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
-                    color = palette.secondaryTextArgb
-                    typeface = displaySemiBold
-                    textSize = chosenExprSize
-                }
-                exprLayout = buildStaticLayout(cleanedExpr, exprPaint, innerWidth.toInt())
-                if (exprLayout.height <= exprAreaMaxHeight || chosenExprSize <= 26f) {
-                    break
-                }
-                chosenExprSize -= 6f
+            // Top-left DEG/RAD pill inside card
+            val angleText = angleUnit.name
+            val angleTextPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = palette.accentArgb
+                textSize = 26f
+                typeface = monoMedium
+                letterSpacing = 0.06f
             }
+            val pillPadH = 26f
+            val pillWidth = angleTextPaint.measureText(angleText) + pillPadH * 2f
+            val pillHeight = 52f
+            val pillRect = RectF(innerLeft, innerTop, innerLeft + pillWidth, innerTop + pillHeight)
+            val pillFill = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = palette.accentContainerArgb
+                style = Paint.Style.FILL
+            }
+            drawRoundRect(pillRect, 14f, 14f, pillFill)
+            val pillTextY = pillRect.centerY() - (angleTextPaint.descent() + angleTextPaint.ascent()) / 2f
+            drawText(angleText, pillRect.left + pillPadH, pillTextY, angleTextPaint)
 
-            val exprTop = (exprAreaBottom - exprLayout.height).coerceAtLeast(pillRect.bottom + 40f)
-            withClip(innerLeft, pillRect.bottom + 32f, innerRight, exprAreaBottom) {
-                withTranslation(innerLeft, exprTop) {
-                    exprLayout.draw(this)
+            // Bottom-anchored calculation steps + result inside the dotted card
+            val cleanedResult = primaryResult.trim().ifEmpty { "0" }
+            val cleanedExpr = expression.trim()
+            val showExprLine = cleanedExpr.isNotEmpty() && cleanedExpr != cleanedResult
+
+            val resultPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = palette.primaryTextArgb
+                typeface = displayBold
+                letterSpacing = -0.02f
+                textSize = fitSingleLineTextSize(
+                    text = cleanedResult,
+                    paintBase = this,
+                    maxWidth = innerWidth,
+                    startSizePx = 136f,
+                    minSizePx = 52f
+                )
+            }
+            val resultLayout = buildStaticLayout(cleanedResult, resultPaint, innerWidth.toInt())
+            val resultTop = (innerBottom - resultLayout.height).coerceAtLeast(pillRect.bottom + 40f)
+
+            if (showExprLine) {
+                val exprAreaBottom = resultTop - 34f
+                val exprAreaMaxHeight = (exprAreaBottom - (pillRect.bottom + 40f)).coerceAtLeast(60f)
+
+                var chosenExprSize = 54f
+                var exprLayout: StaticLayout
+                while (true) {
+                    val exprPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+                        color = palette.secondaryTextArgb
+                        typeface = displaySemiBold
+                        textSize = chosenExprSize
+                    }
+                    exprLayout = buildStaticLayout(cleanedExpr, exprPaint, innerWidth.toInt())
+                    if (exprLayout.height <= exprAreaMaxHeight || chosenExprSize <= 26f) {
+                        break
+                    }
+                    chosenExprSize -= 6f
                 }
-            }
 
-            // Subtle rule separating steps and final answer
-            val rulePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                color = palette.borderArgb
-                strokeWidth = 2f
+                val exprTop = (exprAreaBottom - exprLayout.height).coerceAtLeast(pillRect.bottom + 40f)
+                withClip(innerLeft, pillRect.bottom + 32f, innerRight, exprAreaBottom) {
+                    withTranslation(innerLeft, exprTop) {
+                        exprLayout.draw(this)
+                    }
+                }
+
+                // Subtle rule separating steps and final answer
+                val rulePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    color = palette.borderArgb
+                    strokeWidth = 2f
+                }
+                val ruleWidth = min(innerWidth * 0.32f, 260f)
+                val ruleY = resultTop - 16f
+                drawLine(innerRight - ruleWidth, ruleY, innerRight, ruleY, rulePaint)
             }
-            val ruleWidth = min(innerWidth * 0.32f, 260f)
-            val ruleY = resultTop - 16f
-            drawLine(innerRight - ruleWidth, ruleY, innerRight, ruleY, rulePaint)
-        }
 
             withTranslation(innerLeft, resultTop) {
                 resultLayout.draw(this)

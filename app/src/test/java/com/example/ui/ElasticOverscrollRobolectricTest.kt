@@ -15,7 +15,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.platform.testTag
@@ -29,7 +28,6 @@ import androidx.compose.ui.unit.dp
 import com.example.math.NumberFormatStyle
 import com.example.ui.screens.MatrixScreen
 import com.example.ui.screens.ModesScreen
-import com.example.ui.components.ElasticOverscrollDefaults
 import com.example.ui.components.ElasticOverscrollPhysics
 import com.example.ui.components.ElasticOverscrollState
 import com.example.ui.components.elasticOverscroll

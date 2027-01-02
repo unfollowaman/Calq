@@ -5,13 +5,9 @@ import com.example.data.catalog.CalculationReadiness
 import com.example.data.local.FormulaBookmarkCompat
 import com.example.data.catalog.FormulaCatalog
 import com.example.data.catalog.FormulaCategory
-import com.example.data.catalog.FormulaInputSchema
-import com.example.data.catalog.UnitDimension
 import com.example.formula.FormulaCalculationResult
-import com.example.formula.FormulaMathHelpers
 import com.example.formula.FormulaSolveRequest
 import com.example.formula.FormulaSolverRegistry
-import com.example.formula.FormulaUnitSupport
 import com.example.formula.SolverValue
 import com.example.formula.examples.WorkedExampleCatalog
 import com.example.formula.search.FormulaSearchEngine
@@ -27,11 +23,8 @@ import org.junit.Test
 import java.math.BigInteger
 import kotlin.math.PI
 import kotlin.math.abs
-import kotlin.math.acos
-import kotlin.math.asin
 import kotlin.math.cos
 import kotlin.math.exp
-import kotlin.math.ln
 import kotlin.math.pow
 import kotlin.math.sin
 import kotlin.math.sqrt

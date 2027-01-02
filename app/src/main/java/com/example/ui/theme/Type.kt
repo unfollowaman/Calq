@@ -33,10 +33,6 @@ val SplineSansMonoFontFamily = FontFamily(
     Font(R.font.spline_sans_mono_bold, FontWeight.Bold)
 )
 
-// Backwards-compatible aliases mapped directly to Stitch fonts
-val ChakraPetchFontFamily: FontFamily = MulishFontFamily
-val InterFontFamily: FontFamily = InstrumentSansFontFamily
-
 /**
  * Dedicated Stitch monospace & tabular numeric styles for expressions, equations,
  * matrix inputs, axis ticks, and calculator outputs.
