@@ -15,6 +15,7 @@ import android.net.Uri
 import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
 import androidx.core.content.res.ResourcesCompat
+import androidx.core.graphics.withClip
 import com.example.R
 import java.io.File
 import java.io.FileOutputStream
@@ -136,45 +137,44 @@ object CalqPngShareUtil {
         }.getOrDefault(fallbackBgArgb)
 
         var decoded = false
-        canvas.save()
-        canvas.clipPath(rounded)
-        if (bgArgb != null) {
-            canvas.drawRect(
-                dstRect,
-                Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                    color = resolvedBg
-                    style = Paint.Style.FILL
-                }
-            )
-        }
-        try {
-            val rawLogo = BitmapFactory.decodeResource(context.resources, logoResId)
-            if (rawLogo != null) {
-                if (bgArgb == null) {
-                    canvas.drawRect(
-                        dstRect,
-                        Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                            color = resolvedBg
-                            style = Paint.Style.FILL
-                        }
-                    )
-                }
-                val insetX = (rawLogo.width * 0.14f).toInt()
-                val insetY = (rawLogo.height * 0.14f).toInt()
-                val srcRect = Rect(insetX, insetY, rawLogo.width - insetX, rawLogo.height - insetY)
-                canvas.drawBitmap(
-                    rawLogo,
-                    srcRect,
+        canvas.withClip(rounded) {
+            if (bgArgb != null) {
+                drawRect(
                     dstRect,
-                    Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+                    Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                        color = resolvedBg
+                        style = Paint.Style.FILL
+                    }
                 )
-                rawLogo.recycle()
-                decoded = true
             }
-        } catch (_: Exception) {
-            // Fall through gracefully in headless test environments
+            try {
+                val rawLogo = BitmapFactory.decodeResource(context.resources, logoResId)
+                if (rawLogo != null) {
+                    if (bgArgb == null) {
+                        drawRect(
+                            dstRect,
+                            Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                                color = resolvedBg
+                                style = Paint.Style.FILL
+                            }
+                        )
+                    }
+                    val insetX = (rawLogo.width * 0.14f).toInt()
+                    val insetY = (rawLogo.height * 0.14f).toInt()
+                    val srcRect = Rect(insetX, insetY, rawLogo.width - insetX, rawLogo.height - insetY)
+                    drawBitmap(
+                        rawLogo,
+                        srcRect,
+                        dstRect,
+                        Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+                    )
+                    rawLogo.recycle()
+                    decoded = true
+                }
+            } catch (_: Exception) {
+                // Fall through gracefully in headless test environments
+            }
         }
-        canvas.restore()
 
         if (borderArgb != null) {
             canvas.drawRoundRect(

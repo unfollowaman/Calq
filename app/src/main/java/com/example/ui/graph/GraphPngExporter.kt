@@ -11,6 +11,8 @@ import android.graphics.Typeface
 import android.text.TextPaint
 import android.text.TextUtils
 import androidx.compose.ui.graphics.toArgb
+import androidx.core.graphics.createBitmap
+import androidx.core.graphics.withClip
 import com.example.math.AngleUnit
 import com.example.math.GraphEvaluator
 import com.example.share.CalqPngShareUtil
@@ -92,7 +94,7 @@ object GraphPngExporter {
         widthPx: Int = EXPORT_WIDTH_PX,
         heightPx: Int = EXPORT_HEIGHT_PX
     ): Bitmap {
-        val bitmap = Bitmap.createBitmap(widthPx, heightPx, Bitmap.Config.ARGB_8888)
+        val bitmap = createBitmap(widthPx, heightPx)
         val canvas = Canvas(bitmap)
         val visible = visibleFunctions(functions)
 
@@ -176,18 +178,17 @@ object GraphPngExporter {
         canvas.drawRoundRect(plotRect, 16f, 16f, plotBgPaint)
 
         // Strict clip to plot rectangle so curves and grid never escape bounds
-        canvas.save()
         val clipPath = Path().apply { addRoundRect(plotRect, 16f, 16f, Path.Direction.CW) }
-        canvas.clipPath(clipPath)
-        drawPlotRegion(
-            canvas = canvas,
-            plotRect = plotRect,
-            visibleFunctions = visible,
-            viewport = viewport,
-            angleUnit = angleUnit,
-            palette = palette
-        )
-        canvas.restore()
+        canvas.withClip(clipPath) {
+            drawPlotRegion(
+                canvas = this,
+                plotRect = plotRect,
+                visibleFunctions = visible,
+                viewport = viewport,
+                angleUnit = angleUnit,
+                palette = palette
+            )
+        }
 
         // Crisp border frame over plot edges
         canvas.drawRoundRect(plotRect, 16f, 16f, borderPaint)

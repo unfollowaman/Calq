@@ -10,6 +10,10 @@ import android.graphics.Typeface
 import android.text.Layout
 import android.text.StaticLayout
 import android.text.TextPaint
+import androidx.core.graphics.createBitmap
+import androidx.core.graphics.withClip
+import androidx.core.graphics.withSave
+import androidx.core.graphics.withTranslation
 import com.example.R
 import com.example.share.CalqPngShareUtil
 import kotlin.math.ceil
@@ -84,7 +88,7 @@ object FormulaCardRenderer {
         val desiredHeight = ceil(MARGIN_TOP + contentHeight + gapsHeight + FOOTER_HEIGHT + MARGIN_BOTTOM).toInt()
         val finalHeight = desiredHeight.coerceIn(BASE_HEIGHT_PX, MAX_HEIGHT_PX)
 
-        val bitmap = Bitmap.createBitmap(WIDTH_PX, finalHeight, Bitmap.Config.ARGB_8888)
+        val bitmap = createBitmap(WIDTH_PX, finalHeight)
         val canvas = Canvas(bitmap)
 
         // 1. Warm cream paper background
@@ -116,13 +120,13 @@ object FormulaCardRenderer {
         val blocksToDrawBottom = footerTop - 20f
         for ((index, block) in blocks.withIndex()) {
             if (y > blocksToDrawBottom) break
-            canvas.save()
-            // Clip only against extreme MAX_HEIGHT_PX overflow
-            if (y + block.height > blocksToDrawBottom && finalHeight == MAX_HEIGHT_PX) {
-                canvas.clipRect(0f, y, WIDTH_PX.toFloat(), blocksToDrawBottom)
+            canvas.withSave {
+                // Clip only against extreme MAX_HEIGHT_PX overflow
+                if (y + block.height > blocksToDrawBottom && finalHeight == MAX_HEIGHT_PX) {
+                    clipRect(0f, y, WIDTH_PX.toFloat(), blocksToDrawBottom)
+                }
+                block.draw(this, y)
             }
-            block.draw(canvas, y)
-            canvas.restore()
             y += block.height
             if (index < blocks.lastIndex) {
                 y += SECTION_GAP
@@ -329,10 +333,9 @@ object FormulaCardRenderer {
             canvas.drawText(metaText, MARGIN_X, metaBase, metaPaint)
 
             val titleTop = top + metaH + 10f
-            canvas.save()
-            canvas.translate(MARGIN_X, titleTop)
-            titleLayout.draw(canvas)
-            canvas.restore()
+            canvas.withTranslation(MARGIN_X, titleTop) {
+                titleLayout.draw(this)
+            }
 
             if (!data.modeLabel.isNullOrBlank()) {
                 val modeTop = titleTop + titleLayout.height + 10f
@@ -379,31 +382,30 @@ object FormulaCardRenderer {
             canvas.drawRoundRect(rect, 20f, 20f, fillPaint)
 
             // Signature CALQ faint dot grid clipped inside equation hero
-            canvas.save()
             val clip = Path().apply { addRoundRect(rect, 20f, 20f, Path.Direction.CW) }
-            canvas.clipPath(clip)
-            val dotPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                color = FormulaCardPalette.DOT_GRID
-                style = Paint.Style.FILL
-            }
-            val dotSpacing = 32f
-            var dx = rect.left + dotSpacing
-            while (dx < rect.right - 8f) {
-                var dy = rect.top + dotSpacing
-                while (dy < rect.bottom - 8f) {
-                    canvas.drawCircle(dx, dy, 2.0f, dotPaint)
-                    dy += dotSpacing
+            canvas.withClip(clip) {
+                val dotPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    color = FormulaCardPalette.DOT_GRID
+                    style = Paint.Style.FILL
                 }
-                dx += dotSpacing
-            }
+                val dotSpacing = 32f
+                var dx = rect.left + dotSpacing
+                while (dx < rect.right - 8f) {
+                    var dy = rect.top + dotSpacing
+                    while (dy < rect.bottom - 8f) {
+                        drawCircle(dx, dy, 2.0f, dotPaint)
+                        dy += dotSpacing
+                    }
+                    dx += dotSpacing
+                }
 
-            // Subtle crimson left spine inside the card
-            val spinePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                color = FormulaCardPalette.ACCENT
-                style = Paint.Style.FILL
+                // Subtle crimson left spine inside the card
+                val spinePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    color = FormulaCardPalette.ACCENT
+                    style = Paint.Style.FILL
+                }
+                drawRect(rect.left, rect.top, rect.left + 11f, rect.bottom, spinePaint)
             }
-            canvas.drawRect(rect.left, rect.top, rect.left + 11f, rect.bottom, spinePaint)
-            canvas.restore()
 
             // Strong editorial border
             val borderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -415,10 +417,9 @@ object FormulaCardRenderer {
 
             // Draw expression centered vertically inside box
             val textTop = rect.centerY() - exprLayout.height / 2f
-            canvas.save()
-            canvas.translate(rect.left + innerPadX + 8f, textTop)
-            exprLayout.draw(canvas)
-            canvas.restore()
+            canvas.withTranslation(rect.left + innerPadX + 8f, textTop) {
+                exprLayout.draw(this)
+            }
         }
     }
 
@@ -485,15 +486,13 @@ object FormulaCardRenderer {
                 val symY = ry + rowPadY + (contentH - symLayout.height) / 2f
                 val descY = ry + rowPadY + (contentH - descLayout.height) / 2f
 
-                canvas.save()
-                canvas.translate(cardRect.left + cardPadX, symY)
-                symLayout.draw(canvas)
-                canvas.restore()
+                canvas.withTranslation(cardRect.left + cardPadX, symY) {
+                    symLayout.draw(this)
+                }
 
-                canvas.save()
-                canvas.translate(cardRect.left + cardPadX + symColW + 20f, descY)
-                descLayout.draw(canvas)
-                canvas.restore()
+                canvas.withTranslation(cardRect.left + cardPadX + symColW + 20f, descY) {
+                    descLayout.draw(this)
+                }
 
                 ry += rowH
                 if (idx < measuredRows.lastIndex) {
@@ -525,10 +524,9 @@ object FormulaCardRenderer {
         val headingH = 26f + 10f
         return MeasuredBlock(headingH + layout.height) { canvas, top ->
             canvas.drawText("EXPLANATION", MARGIN_X, top - labelPaint.ascent(), labelPaint)
-            canvas.save()
-            canvas.translate(MARGIN_X, top + headingH)
-            layout.draw(canvas)
-            canvas.restore()
+            canvas.withTranslation(MARGIN_X, top + headingH) {
+                layout.draw(this)
+            }
         }
     }
 
@@ -572,10 +570,9 @@ object FormulaCardRenderer {
                 val (k, vLayout) = pair
                 val rowH = max(28, vLayout.height).toFloat()
                 canvas.drawText(k, rect.left + padX, ry + (rowH / 2f) - (keyPaint.descent() + keyPaint.ascent()) / 2f, keyPaint)
-                canvas.save()
-                canvas.translate(rect.left + padX + 220f, ry + (rowH - vLayout.height) / 2f)
-                vLayout.draw(canvas)
-                canvas.restore()
+                canvas.withTranslation(rect.left + padX + 220f, ry + (rowH - vLayout.height) / 2f) {
+                    vLayout.draw(this)
+                }
                 ry += rowH
                 if (idx < measured.lastIndex) ry += 14f
             }
@@ -654,12 +651,11 @@ object FormulaCardRenderer {
     ) {
         drawCardSurface(canvas, rect, FormulaCardPalette.SURFACE, FormulaCardPalette.BORDER_SUBTLE, 16f, 1.5f)
         val (lbl, vl, _) = layouts
-        canvas.save()
-        canvas.translate(rect.left + padX, rect.top + padY)
-        lbl.draw(canvas)
-        canvas.translate(0f, lbl.height + 8f)
-        vl.draw(canvas)
-        canvas.restore()
+        canvas.withTranslation(rect.left + padX, rect.top + padY) {
+            lbl.draw(this)
+            translate(0f, lbl.height + 8f)
+            vl.draw(this)
+        }
     }
 
     private fun createStepsBlock(data: FormulaShareCardData, fonts: Fonts): MeasuredBlock {
@@ -707,15 +703,13 @@ object FormulaCardRenderer {
             var ry = cardTop + padY
             measured.forEachIndexed { idx, (lblLayout, exprLayout, rh) ->
                 val contentH = max(lblLayout.height, exprLayout.height)
-                canvas.save()
-                canvas.translate(cardRect.left + padX, ry + rowPadY + (contentH - lblLayout.height) / 2f)
-                lblLayout.draw(canvas)
-                canvas.restore()
+                canvas.withTranslation(cardRect.left + padX, ry + rowPadY + (contentH - lblLayout.height) / 2f) {
+                    lblLayout.draw(this)
+                }
 
-                canvas.save()
-                canvas.translate(cardRect.left + padX + stepLabelW + 18f, ry + rowPadY + (contentH - exprLayout.height) / 2f)
-                exprLayout.draw(canvas)
-                canvas.restore()
+                canvas.withTranslation(cardRect.left + padX + stepLabelW + 18f, ry + rowPadY + (contentH - exprLayout.height) / 2f) {
+                    exprLayout.draw(this)
+                }
 
                 ry += rh
                 if (idx < measured.lastIndex) {
@@ -792,15 +786,14 @@ object FormulaCardRenderer {
             canvas.drawRoundRect(cardRect, 20f, 20f, fillPaint)
 
             // Clipped soft crimson top band
-            canvas.save()
             val clip = Path().apply { addRoundRect(cardRect, 20f, 20f, Path.Direction.CW) }
-            canvas.clipPath(clip)
-            val bandPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                color = FormulaCardPalette.ACCENT_SOFT
-                style = Paint.Style.FILL
+            canvas.withClip(clip) {
+                val bandPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    color = FormulaCardPalette.ACCENT_SOFT
+                    style = Paint.Style.FILL
+                }
+                drawRect(cardRect.left, cardRect.top, cardRect.right, cardRect.top + headerBarH, bandPaint)
             }
-            canvas.drawRect(cardRect.left, cardRect.top, cardRect.right, cardRect.top + headerBarH, bandPaint)
-            canvas.restore()
 
             val headerText = if (data.outputs.size > 1) "FINAL RESULTS" else "FINAL ANSWER"
             val headerBaseline = cardRect.top + (headerBarH / 2f) - (headerPaint.descent() + headerPaint.ascent()) / 2f
@@ -815,32 +808,28 @@ object FormulaCardRenderer {
             var ry = cardRect.top + headerBarH
             measuredOutputs.forEachIndexed { idx, out ->
                 var cy = ry + rowPadY
-                canvas.save()
-                canvas.translate(cardRect.left + padX, cy)
-                out.labelLayout.draw(canvas)
-                canvas.restore()
+                canvas.withTranslation(cardRect.left + padX, cy) {
+                    out.labelLayout.draw(this)
+                }
                 cy += out.labelLayout.height + 6f
 
                 out.classLayout?.let { cl ->
-                    canvas.save()
-                    canvas.translate(cardRect.left + padX, cy)
-                    cl.draw(canvas)
-                    canvas.restore()
+                    canvas.withTranslation(cardRect.left + padX, cy) {
+                        cl.draw(this)
+                    }
                     cy += cl.height + 6f
                 }
 
-                canvas.save()
-                canvas.translate(cardRect.left + padX, cy)
-                out.valLayout.draw(canvas)
-                canvas.restore()
+                canvas.withTranslation(cardRect.left + padX, cy) {
+                    out.valLayout.draw(this)
+                }
                 cy += out.valLayout.height
 
                 out.noteLayout?.let { nl ->
                     cy += 8f
-                    canvas.save()
-                    canvas.translate(cardRect.left + padX, cy)
-                    nl.draw(canvas)
-                    canvas.restore()
+                    canvas.withTranslation(cardRect.left + padX, cy) {
+                        nl.draw(this)
+                    }
                 }
 
                 ry += out.height
@@ -900,10 +889,9 @@ object FormulaCardRenderer {
             var ry = top + headingH
             for (layout in layouts) {
                 canvas.drawCircle(MARGIN_X + 6f, ry + 14f, 3.5f, bulletPaint)
-                canvas.save()
-                canvas.translate(MARGIN_X + bulletIndent, ry)
-                layout.draw(canvas)
-                canvas.restore()
+                canvas.withTranslation(MARGIN_X + bulletIndent, ry) {
+                    layout.draw(this)
+                }
                 ry += layout.height + 8f
             }
         }

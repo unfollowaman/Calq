@@ -13,6 +13,9 @@ import android.text.StaticLayout
 import android.text.TextPaint
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
+import androidx.core.graphics.createBitmap
+import androidx.core.graphics.withClip
+import androidx.core.graphics.withTranslation
 import com.example.R
 import com.example.math.AngleUnit
 import com.example.share.CalqPngShareUtil
@@ -96,7 +99,7 @@ object CalculationPngExporter {
         widthPx: Int = EXPORT_WIDTH_PX,
         heightPx: Int = EXPORT_HEIGHT_PX
     ): Bitmap {
-        val bitmap = Bitmap.createBitmap(widthPx, heightPx, Bitmap.Config.ARGB_8888)
+        val bitmap = createBitmap(widthPx, heightPx)
         val canvas = Canvas(bitmap)
 
         val displayBold = CalqPngShareUtil.safeFont(context, R.font.mulish_bold, Typeface.SANS_SERIF, Typeface.BOLD)
@@ -147,10 +150,9 @@ object CalculationPngExporter {
         }
         canvas.drawRoundRect(cardRect, 32f, 32f, cardFillPaint)
 
-        canvas.save()
         val cardClip = Path().apply { addRoundRect(cardRect, 32f, 32f, Path.Direction.CW) }
-        canvas.clipPath(cardClip)
-        drawDottedGrid(canvas, cardRect, palette.dotArgb)
+        canvas.withClip(cardClip) {
+            drawDottedGrid(this, cardRect, palette.dotArgb)
 
         val innerPad = 56f
         val innerLeft = cardRect.left + innerPad
@@ -219,11 +221,11 @@ object CalculationPngExporter {
             }
 
             val exprTop = (exprAreaBottom - exprLayout.height).coerceAtLeast(pillRect.bottom + 40f)
-            canvas.save()
-            canvas.clipRect(innerLeft, pillRect.bottom + 32f, innerRight, exprAreaBottom)
-            canvas.translate(innerLeft, exprTop)
-            exprLayout.draw(canvas)
-            canvas.restore()
+            withClip(innerLeft, pillRect.bottom + 32f, innerRight, exprAreaBottom) {
+                withTranslation(innerLeft, exprTop) {
+                    exprLayout.draw(this)
+                }
+            }
 
             // Subtle rule separating steps and final answer
             val rulePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -232,15 +234,13 @@ object CalculationPngExporter {
             }
             val ruleWidth = min(innerWidth * 0.32f, 260f)
             val ruleY = resultTop - 16f
-            canvas.drawLine(innerRight - ruleWidth, ruleY, innerRight, ruleY, rulePaint)
+            drawLine(innerRight - ruleWidth, ruleY, innerRight, ruleY, rulePaint)
         }
 
-        canvas.save()
-        canvas.translate(innerLeft, resultTop)
-        resultLayout.draw(canvas)
-        canvas.restore()
-
-        canvas.restore()
+            withTranslation(innerLeft, resultTop) {
+                resultLayout.draw(this)
+            }
+        }
         canvas.drawRoundRect(cardRect, 32f, 32f, cardBorderPaint)
 
         // 4. Bottom CALQ Branding Band
