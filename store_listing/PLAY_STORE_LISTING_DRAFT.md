@@ -49,7 +49,7 @@ keytool -genkeypair -v \
   -keyalg RSA -keysize 2048 \
   -validity 10000
 ```
-Set environment variables (or configure AI Studio / CI Secrets):
+Set environment variables (or configure CI Secrets):
 - `KEYSTORE_PATH=/secure/path/to/my-upload-key.jks`
 - `STORE_PASSWORD=<your_keystore_password>`
 - `KEY_PASSWORD=<your_key_password>`
