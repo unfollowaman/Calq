@@ -1,6 +1,5 @@
 package com.example.formula.share
 
-import android.content.ClipData
 import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
@@ -9,11 +8,10 @@ import android.net.Uri
 import android.os.Build
 import android.os.Environment
 import android.provider.MediaStore
-import androidx.core.content.FileProvider
+import com.example.share.CalqPngShareUtil
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
-import java.io.FileOutputStream
 
 /**
  * Handles off-main-thread PNG encoding, bounded cache lifecycle management,
@@ -49,18 +47,17 @@ object FormulaImageExporter {
     ): Result<File> = withContext(Dispatchers.IO) {
         runCatching {
             check(!bitmap.isRecycled) { "Formula preview image is no longer available." }
-            val outDir = File(context.cacheDir, SHARED_FORMULAS_DIR).apply { mkdirs() }
-            pruneCache(outDir)
-
-            val safeName = sanitizeFileName(suggestedFileName)
-            val stem = safeName.removeSuffix(".png")
-            val outFile = File(outDir, "${stem}_${System.currentTimeMillis()}.png")
-            FileOutputStream(outFile).use { stream ->
-                val ok = bitmap.compress(Bitmap.CompressFormat.PNG, 100, stream)
-                check(ok) { "Failed to encode formula image as PNG." }
-                stream.flush()
-            }
-            outFile
+            val stem = sanitizeFileName(suggestedFileName).removeSuffix(".png")
+            CalqPngShareUtil.writeBitmapToCachePng(
+                context = context,
+                cacheSubDir = SHARED_FORMULAS_DIR,
+                fileStem = stem,
+                bitmap = bitmap,
+                recycleAfterWrite = false,
+                maxFiles = MAX_CACHED_FILES,
+                maxAgeMs = MAX_CACHE_AGE_MS,
+                errorMessage = "Failed to encode formula image as PNG."
+            )
         }
     }
 
@@ -73,45 +70,24 @@ object FormulaImageExporter {
         nowMs: Long = System.currentTimeMillis(),
         maxFiles: Int = MAX_CACHED_FILES,
         maxAgeMs: Long = MAX_CACHE_AGE_MS
-    ) {
-        val files = dir.listFiles()?.filter { it.isFile && it.name.endsWith(".png") } ?: return
-        val fresh = mutableListOf<File>()
-        for (file in files) {
-            if (nowMs - file.lastModified() > maxAgeMs) {
-                file.delete()
-            } else {
-                fresh += file
-            }
-        }
-        fresh.sortedByDescending { it.lastModified() }
-            .drop(maxFiles.coerceAtLeast(0))
-            .forEach { it.delete() }
-    }
+    ) = CalqPngShareUtil.pruneCache(dir, nowMs, maxFiles, maxAgeMs)
 
     /**
      * Resolves a secure `content://` URI for [pngFile] via the existing app [FileProvider].
      */
-    fun contentUriFor(context: Context, pngFile: File): Uri {
-        val authority = "${context.packageName}.fileprovider"
-        return FileProvider.getUriForFile(context, authority, pngFile)
-    }
+    fun contentUriFor(context: Context, pngFile: File): Uri =
+        CalqPngShareUtil.contentUriFor(context, pngFile)
 
     /**
      * Builds the native Android `ACTION_SEND` chooser Intent for sharing a formula PNG card.
      */
-    fun createShareIntent(context: Context, pngFile: File, subject: String): Intent {
-        val uri = contentUriFor(context, pngFile)
-        val sendIntent = Intent(Intent.ACTION_SEND).apply {
-            type = "image/png"
-            putExtra(Intent.EXTRA_STREAM, uri)
-            putExtra(Intent.EXTRA_SUBJECT, subject)
-            clipData = ClipData.newRawUri(subject, uri)
-            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-        }
-        return Intent.createChooser(sendIntent, "Share Formula Image").apply {
-            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-        }
-    }
+    fun createShareIntent(context: Context, pngFile: File, subject: String): Intent =
+        CalqPngShareUtil.createImageShareIntent(
+            context = context,
+            pngFile = pngFile,
+            subject = subject,
+            chooserTitle = "Share Formula Image"
+        )
 
     /**
      * Saves [bitmap] into the user's Pictures/CALQ gallery folder via Scoped Storage
@@ -150,11 +126,7 @@ object FormulaImageExporter {
             try {
                 val out = resolver.openOutputStream(uri)
                     ?: error("Unable to open gallery output stream.")
-                out.use { stream ->
-                    val ok = bitmap.compress(Bitmap.CompressFormat.PNG, 100, stream)
-                    check(ok) { "Failed to encode formula PNG for gallery." }
-                    stream.flush()
-                }
+                CalqPngShareUtil.compressPngToStream(bitmap, out, "Failed to encode formula PNG for gallery.")
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                     val publish = ContentValues().apply {
                         put(MediaStore.Images.Media.IS_PENDING, 0)
@@ -183,11 +155,7 @@ object FormulaImageExporter {
             check(!bitmap.isRecycled) { "Formula image is no longer available." }
             val out = context.contentResolver.openOutputStream(destinationUri)
                 ?: error("Unable to open selected file location.")
-            out.use { stream ->
-                val ok = bitmap.compress(Bitmap.CompressFormat.PNG, 100, stream)
-                check(ok) { "Failed to encode formula PNG." }
-                stream.flush()
-            }
+            CalqPngShareUtil.compressPngToStream(bitmap, out, "Failed to encode formula PNG.")
             destinationUri
         }
     }

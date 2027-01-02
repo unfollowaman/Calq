@@ -1,6 +1,5 @@
 package com.example.ui.screens
 
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.Orientation
@@ -18,14 +17,12 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Bookmark
-import androidx.compose.material.icons.filled.Clear
 import androidx.compose.material.icons.outlined.BookmarkBorder
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.Edit
@@ -49,7 +46,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
@@ -66,10 +62,11 @@ import com.example.math.MathEngine
 import com.example.math.NumberFormatStyle
 import com.example.math.NumberFormatter
 import com.example.math.SaveValidationResult
+import com.example.ui.components.CalqCenteredEmptyState
 import com.example.ui.components.CalqDialog
-import com.example.ui.components.CalqEmptyState
 import com.example.ui.components.CalqOutlinedButton
 import com.example.ui.components.CalqPrimaryButton
+import com.example.ui.components.CalqSearchField
 import com.example.ui.components.CalqSectionTopBar
 import com.example.ui.components.TypesetMathText
 import com.example.ui.components.elasticOverscroll
@@ -114,7 +111,6 @@ fun SavedCalculationsScreen(
     val colors = LocalCalqColors.current
     val tactile = LocalTactileFeedback.current
     val view = LocalView.current
-    val focusManager = LocalFocusManager.current
     val dateFormatter = remember { SimpleDateFormat("MMM dd, yyyy", Locale.getDefault()) }
 
     var searchQuery by rememberSaveable { mutableStateOf("") }
@@ -171,103 +167,55 @@ fun SavedCalculationsScreen(
         )
 
         if (savedList.isNotEmpty() || searchQuery.isNotBlank()) {
-            OutlinedTextField(
-                value = searchQuery,
-                onValueChange = { searchQuery = it },
-                placeholder = {
-                    Text(
-                        text = "Search titles, expressions, or results...",
-                        style = MaterialTheme.typography.bodyMedium,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                },
-                leadingIcon = {
-                    Icon(
-                        imageVector = Icons.Outlined.Search,
-                        contentDescription = "Search saved calculations",
-                        tint = colors.onSurfaceVariant
-                    )
-                },
-                trailingIcon = {
-                    if (searchQuery.isNotEmpty()) {
-                        IconButton(
-                            onClick = { searchQuery = "" },
-                            modifier = Modifier
-                                .size(CalqSpacing.touchTarget)
-                                .testTag("saved_search_clear_button")
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.Clear,
-                                contentDescription = "Clear saved search",
-                                tint = colors.onSurfaceVariant
-                            )
-                        }
-                    }
-                },
-                singleLine = true,
-                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                keyboardActions = KeyboardActions(onSearch = { focusManager.clearFocus() }),
-                shape = CalqShapes.md,
-                colors = calqChassisTextFieldColors(),
+            CalqSearchField(
+                query = searchQuery,
+                onQueryChange = { searchQuery = it },
+                placeholder = "Search titles, expressions, or results...",
+                leadingContentDescription = "Search saved calculations",
+                clearContentDescription = "Clear saved search",
+                inputTestTag = "saved_search_input",
+                clearButtonTestTag = "saved_search_clear_button",
                 modifier = Modifier
-                    .fillMaxWidth()
                     .widthIn(max = 600.dp)
                     .align(Alignment.CenterHorizontally)
-                    .padding(horizontal = CalqSpacing.pageMargin, vertical = 10.dp)
-                    .testTag("saved_search_input")
             )
             HorizontalDivider(thickness = CalqSpacing.divider, color = colors.outlineVariant)
         }
 
         if (savedList.isEmpty()) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .weight(1f),
-                verticalArrangement = Arrangement.Center,
-                horizontalAlignment = Alignment.CenterHorizontally
-            ) {
-                CalqEmptyState(
-                    icon = Icons.Outlined.BookmarkBorder,
-                    title = "No saved calculations",
-                    subtitle = "Bookmark calculations from the Calculator or History, or add one directly with +.",
-                    action = {
-                        CalqPrimaryButton(
-                            text = "Add calculation",
-                            icon = Icons.Default.Add,
-                            onClick = {
-                                newTitle = ""
-                                newExpression = ""
-                                createError = null
-                                showCreateDialog = true
-                            }
-                        )
-                    }
-                )
-            }
+            CalqCenteredEmptyState(
+                icon = Icons.Outlined.BookmarkBorder,
+                title = "No saved calculations",
+                subtitle = "Bookmark calculations from the Calculator or History, or add one directly with +.",
+                modifier = Modifier.weight(1f),
+                action = {
+                    CalqPrimaryButton(
+                        text = "Add calculation",
+                        icon = Icons.Default.Add,
+                        onClick = {
+                            newTitle = ""
+                            newExpression = ""
+                            createError = null
+                            showCreateDialog = true
+                        }
+                    )
+                }
+            )
         } else if (filteredSavedList.isEmpty()) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .weight(1f),
-                verticalArrangement = Arrangement.Center,
-                horizontalAlignment = Alignment.CenterHorizontally
-            ) {
-                CalqEmptyState(
-                    icon = Icons.Outlined.Search,
-                    title = "No matching saved items",
-                    subtitle = "No saved calculations match \"$searchQuery\".",
-                    action = {
-                        CalqOutlinedButton(
-                            text = "Clear search",
-                            onClick = { searchQuery = "" },
-                            borderColor = colors.outlineVariant,
-                            testTag = "saved_empty_clear_search_button"
-                        )
-                    }
-                )
-            }
+            CalqCenteredEmptyState(
+                icon = Icons.Outlined.Search,
+                title = "No matching saved items",
+                subtitle = "No saved calculations match \"$searchQuery\".",
+                modifier = Modifier.weight(1f),
+                action = {
+                    CalqOutlinedButton(
+                        text = "Clear search",
+                        onClick = { searchQuery = "" },
+                        borderColor = colors.outlineVariant,
+                        testTag = "saved_empty_clear_search_button"
+                    )
+                }
+            )
         } else {
             LazyColumn(
                 modifier = Modifier

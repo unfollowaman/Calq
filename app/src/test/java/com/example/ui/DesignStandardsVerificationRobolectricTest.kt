@@ -233,7 +233,7 @@ class DesignStandardsVerificationRobolectricTest {
             composeTestRule.waitForIdle()
             composeTestRule.onNodeWithTag("mode_card_scientific").performScrollTo().performClick()
             composeTestRule.waitForIdle()
-            assertEquals(CalculatorMode.SCIENTIFIC, calcVm.uiState.value.mode)
+            assertEquals(CalculatorMode.SCIENTIFIC, calcVm.sessionState.value.mode)
 
             // Open Drawer -> Modes -> jump to Graphing and return via Back
             composeTestRule.onNodeWithTag("hamburger_menu_button").performClick()

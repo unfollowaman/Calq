@@ -1,14 +1,11 @@
 package com.example.ui.calculator
 
-import android.content.ClipData
 import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
-import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.Path
-import android.graphics.Rect
 import android.graphics.RectF
 import android.graphics.Typeface
 import android.text.Layout
@@ -16,13 +13,11 @@ import android.text.StaticLayout
 import android.text.TextPaint
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
-import androidx.core.content.FileProvider
-import androidx.core.content.res.ResourcesCompat
 import com.example.R
 import com.example.math.AngleUnit
+import com.example.share.CalqPngShareUtil
 import com.example.ui.theme.CalqThemeColors
 import java.io.File
-import java.io.FileOutputStream
 import kotlin.math.min
 
 /**
@@ -86,20 +81,7 @@ object CalculationPngExporter {
         nowMs: Long = System.currentTimeMillis(),
         maxFiles: Int = MAX_CACHED_FILES,
         maxAgeMs: Long = MAX_CACHE_AGE_MS
-    ) {
-        val files = dir.listFiles()?.filter { it.isFile && it.name.endsWith(".png") } ?: return
-        val fresh = mutableListOf<File>()
-        for (file in files) {
-            if (nowMs - file.lastModified() > maxAgeMs) {
-                file.delete()
-            } else {
-                fresh += file
-            }
-        }
-        fresh.sortedByDescending { it.lastModified() }
-            .drop(maxFiles.coerceAtLeast(0))
-            .forEach { it.delete() }
-    }
+    ) = CalqPngShareUtil.pruneCache(dir, nowMs, maxFiles, maxAgeMs)
 
     /**
      * Renders a crisp 3:4 portrait Bitmap (`1200 × 1600` by default) displaying the calculation
@@ -117,10 +99,10 @@ object CalculationPngExporter {
         val bitmap = Bitmap.createBitmap(widthPx, heightPx, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(bitmap)
 
-        val displayBold = safeFont(context, R.font.mulish_bold, Typeface.SANS_SERIF, Typeface.BOLD)
-        val displaySemiBold = safeFont(context, R.font.mulish_semibold, Typeface.SANS_SERIF, Typeface.BOLD)
-        val bodyMedium = safeFont(context, R.font.instrument_sans_medium, Typeface.SANS_SERIF, Typeface.NORMAL)
-        val monoMedium = safeFont(context, R.font.spline_sans_mono_semibold, Typeface.MONOSPACE, Typeface.BOLD)
+        val displayBold = CalqPngShareUtil.safeFont(context, R.font.mulish_bold, Typeface.SANS_SERIF, Typeface.BOLD)
+        val displaySemiBold = CalqPngShareUtil.safeFont(context, R.font.mulish_semibold, Typeface.SANS_SERIF, Typeface.BOLD)
+        val bodyMedium = CalqPngShareUtil.safeFont(context, R.font.instrument_sans_medium, Typeface.SANS_SERIF, Typeface.NORMAL)
+        val monoMedium = CalqPngShareUtil.safeFont(context, R.font.spline_sans_mono_semibold, Typeface.MONOSPACE, Typeface.BOLD)
 
         val margin = widthPx * 0.06f
         val contentWidth = widthPx - margin * 2f
@@ -278,7 +260,14 @@ object CalculationPngExporter {
         val logoSize = 84f
         val logoTop = brandAreaRect.top + (brandAreaRect.height() - logoSize) / 2f + 6f
         val logoRect = RectF(brandAreaRect.left, logoTop, brandAreaRect.left + logoSize, logoTop + logoSize)
-        drawAdaptiveBrandLogo(context, canvas, logoRect, palette)
+        CalqPngShareUtil.drawBrandLogo(
+            context = context,
+            canvas = canvas,
+            dstRect = logoRect,
+            logoResId = if (palette.isDark) R.drawable.ic_launcher_foreground else R.drawable.calq_splash_foreground_light,
+            bgArgb = if (palette.isDark) 0xFF1A1A18.toInt() else palette.cardSurfaceArgb,
+            borderArgb = palette.borderArgb
+        )
 
         val wordmarkPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = if (palette.isDark) 0xFFFFFFFF.toInt() else Color(0xFF111111).toArgb()
@@ -343,54 +332,6 @@ object CalculationPngExporter {
         }
     }
 
-    private fun drawAdaptiveBrandLogo(
-        context: Context,
-        canvas: Canvas,
-        dstRect: RectF,
-        palette: CalculationExportPalette
-    ) {
-        val cornerRadius = dstRect.width() * 0.22f
-        val rounded = Path().apply { addRoundRect(dstRect, cornerRadius, cornerRadius, Path.Direction.CW) }
-        val bgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = if (palette.isDark) 0xFF1A1A18.toInt() else palette.cardSurfaceArgb
-            style = Paint.Style.FILL
-        }
-        val borderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = palette.borderArgb
-            style = Paint.Style.STROKE
-            strokeWidth = 2f
-        }
-
-        canvas.save()
-        canvas.clipPath(rounded)
-        canvas.drawRect(dstRect, bgPaint)
-
-        try {
-            val resId = if (palette.isDark) {
-                R.drawable.ic_launcher_foreground
-            } else {
-                R.drawable.calq_splash_foreground_light
-            }
-            val rawLogo = BitmapFactory.decodeResource(context.resources, resId)
-            if (rawLogo != null) {
-                val insetX = (rawLogo.width * 0.14f).toInt()
-                val insetY = (rawLogo.height * 0.14f).toInt()
-                val srcRect = Rect(insetX, insetY, rawLogo.width - insetX, rawLogo.height - insetY)
-                canvas.drawBitmap(
-                    rawLogo,
-                    srcRect,
-                    dstRect,
-                    Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
-                )
-                rawLogo.recycle()
-            }
-        } catch (_: Exception) {
-            // Fall back cleanly if resource cannot be decoded in a headless unit test environment
-        }
-        canvas.restore()
-        canvas.drawRoundRect(dstRect, cornerRadius, cornerRadius, borderPaint)
-    }
-
     private fun fitSingleLineTextSize(
         text: String,
         paintBase: TextPaint,
@@ -418,15 +359,6 @@ object CalculationPngExporter {
             .build()
     }
 
-    private fun safeFont(context: Context, resId: Int, fallback: Typeface, style: Int): Typeface {
-        return try {
-            val base = ResourcesCompat.getFont(context, resId) ?: fallback
-            Typeface.create(base, style)
-        } catch (_: Exception) {
-            Typeface.create(fallback, style)
-        }
-    }
-
     /**
      * Writes the rendered 3:4 portrait PNG into the app's cache directory (`shared_calculations/`)
      * and cleans up stale temporary exports.
@@ -438,10 +370,6 @@ object CalculationPngExporter {
         angleUnit: AngleUnit,
         palette: CalculationExportPalette
     ): Result<File> = runCatching {
-        val outDir = File(context.cacheDir, SHARED_CALCULATIONS_DIR).apply { mkdirs() }
-        pruneCache(outDir)
-
-        val outFile = File(outDir, "calq_calc_${System.currentTimeMillis()}.png")
         val bitmap = renderCalculationBitmap(
             context = context,
             expression = expression,
@@ -449,33 +377,26 @@ object CalculationPngExporter {
             angleUnit = angleUnit,
             palette = palette
         )
-        try {
-            FileOutputStream(outFile).use { stream ->
-                val ok = bitmap.compress(Bitmap.CompressFormat.PNG, 100, stream)
-                check(ok) { "Failed to encode calculation PNG." }
-                stream.flush()
-            }
-        } finally {
-            bitmap.recycle()
-        }
-        outFile
+        CalqPngShareUtil.writeBitmapToCachePng(
+            context = context,
+            cacheSubDir = SHARED_CALCULATIONS_DIR,
+            fileStem = "calq_calc",
+            bitmap = bitmap,
+            recycleAfterWrite = true,
+            maxFiles = MAX_CACHED_FILES,
+            maxAgeMs = MAX_CACHE_AGE_MS,
+            errorMessage = "Failed to encode calculation PNG."
+        )
     }
 
     /**
      * Builds the native Android share Intent for a cached calculation PNG via FileProvider.
      */
-    fun createShareIntent(context: Context, pngFile: File): Intent {
-        val authority = "${context.packageName}.fileprovider"
-        val uri = FileProvider.getUriForFile(context, authority, pngFile)
-        val sendIntent = Intent(Intent.ACTION_SEND).apply {
-            type = "image/png"
-            putExtra(Intent.EXTRA_STREAM, uri)
-            putExtra(Intent.EXTRA_SUBJECT, "CALQ Calculation")
-            clipData = ClipData.newRawUri("CALQ Calculation", uri)
-            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-        }
-        return Intent.createChooser(sendIntent, "Share Calculation").apply {
-            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-        }
-    }
+    fun createShareIntent(context: Context, pngFile: File): Intent =
+        CalqPngShareUtil.createImageShareIntent(
+            context = context,
+            pngFile = pngFile,
+            subject = "CALQ Calculation",
+            chooserTitle = "Share Calculation"
+        )
 }

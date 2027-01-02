@@ -14,14 +14,9 @@ import com.example.math.MathEngine
 import com.example.math.NumberFormatStyle
 import com.example.math.NumberFormatter
 import com.example.math.SaveValidationResult
-import kotlinx.coroutines.ExperimentalForInheritanceCoroutinesApi
-import kotlinx.coroutines.awaitCancellation
-import kotlinx.coroutines.flow.FlowCollector
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.combine
-import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
 
 enum class CalculatorMode {
@@ -94,7 +89,7 @@ data class CalculatorSessionState(
             liveResultPreview != null -> formattedLivePreview ?: ""
             livePreviewError != null -> livePreviewError
             expression.isBlank() -> formattedDisplayValue
-            !CalculatorUiState.hasExpressionOperatorOrFunction(expression) -> formattedDisplayValue
+            !hasExpressionOperatorOrFunction(expression) -> formattedDisplayValue
             else -> ""
         }
     }
@@ -109,138 +104,6 @@ data class CalculatorSessionState(
             }
             return detail?.takeIf { it.isNotBlank() && !it.equals(primaryResultText, ignoreCase = true) }
         }
-
-    val canSaveCalculation: Boolean
-        get() = saveValidation is SaveValidationResult.Valid
-
-    internal fun toUiState(persistedHistory: List<CalculationEntity>): CalculatorUiState {
-        return CalculatorUiState(
-            expression = expression,
-            displayValue = displayValue,
-            liveResultPreview = liveResultPreview,
-            livePreviewError = livePreviewError,
-            livePreviewErrorDetail = livePreviewErrorDetail,
-            mode = mode,
-            angleUnit = angleUnit,
-            numberFormat = numberFormat,
-            accentColor = accentColor,
-            isInverse = isInverse,
-            isDarkTheme = isDarkTheme,
-            isSoundEnabled = isSoundEnabled,
-            isHapticsEnabled = isHapticsEnabled,
-            isNewCalculation = isNewCalculation,
-            hasError = hasError,
-            errorMessage = errorMessage,
-            evaluationEventId = evaluationEventId,
-            errorEventId = errorEventId,
-            clearEventId = clearEventId,
-            lastClearHadContent = lastClearHadContent,
-            cursorIndex = cursorIndex,
-            persistedHistory = persistedHistory,
-            precomputedSaveValidation = saveValidation
-        )
-    }
-}
-
-data class CalculatorUiState(
-    val expression: String = "",
-    val displayValue: String = "0",
-    val liveResultPreview: String? = null,
-    val livePreviewError: String? = null,
-    val livePreviewErrorDetail: String? = null,
-    val mode: CalculatorMode = CalculatorMode.STANDARD,
-    val angleUnit: AngleUnit = AngleUnit.DEG,
-    val numberFormat: NumberFormatStyle = NumberFormatStyle.STANDARD,
-    val accentColor: AccentColorPreset = AccentColorPreset.CORAL_SLATE,
-    val isInverse: Boolean = false,
-    val isDarkTheme: Boolean = false,
-    val isSoundEnabled: Boolean = false,
-    val isHapticsEnabled: Boolean = true,
-    val isNewCalculation: Boolean = true,
-    val hasError: Boolean = false,
-    val errorMessage: String? = null,
-    val evaluationEventId: Long = 0L,
-    val errorEventId: Long = 0L,
-    val clearEventId: Long = 0L,
-    val lastClearHadContent: Boolean = false,
-    val cursorIndex: Int = 0,
-    val persistedHistory: List<CalculationEntity> = emptyList(),
-    internal val precomputedSaveValidation: SaveValidationResult? = null
-) {
-    /** Presentation-only formatted display text; internal state always stays raw/unformatted. */
-    val formattedDisplayValue: String by lazy(LazyThreadSafetyMode.PUBLICATION) {
-        if (hasError) {
-            displayValue.ifBlank { "Error" }
-        } else {
-            NumberFormatter.formatRawString(
-                rawValue = displayValue,
-                style = numberFormat,
-                isTypingInProgress = !isNewCalculation
-            )
-        }
-    }
-
-    /** Presentation-only formatted live preview text. */
-    val formattedLivePreview: String? by lazy(LazyThreadSafetyMode.PUBLICATION) {
-        liveResultPreview?.let { raw ->
-            NumberFormatter.formatRawString(
-                rawValue = raw,
-                style = numberFormat,
-                isTypingInProgress = false
-            )
-        }
-    }
-
-    /** True when the primary result slot is presenting an error or undefined mathematical state. */
-    val isResultErrorState: Boolean
-        get() = hasError || (!isNewCalculation && livePreviewError != null)
-
-    /**
-     * Authoritative 2-row primary result output:
-     * - Committed error (after `=`) -> concise error label (e.g. "Undefined", "Domain error", "Error")
-     * - Committed / initial / recalled calculation -> formatted result value
-     * - Active valid expression -> formatted live evaluation result (never the last operand!)
-     * - Active invalid math expression (e.g. "5 ÷ 0") -> concise error label ("Undefined")
-     * - Single plain number without operators -> formatted number
-     * - Incomplete expression (e.g. "25 × ", "sin(") -> blank neutral preview
-     */
-    val primaryResultText: String by lazy(LazyThreadSafetyMode.PUBLICATION) {
-        when {
-            hasError -> displayValue.ifBlank { "Error" }
-            isNewCalculation -> formattedDisplayValue
-            liveResultPreview != null -> formattedLivePreview ?: ""
-            livePreviewError != null -> livePreviewError
-            expression.isBlank() -> formattedDisplayValue
-            !hasExpressionOperatorOrFunction(expression) -> formattedDisplayValue
-            else -> ""
-        }
-    }
-
-    /** Optional restrained supporting caption for error/undefined states (e.g. "Not defined in real arithmetic"). */
-    val primaryResultSupportingText: String?
-        get() {
-            val detail = when {
-                hasError -> errorMessage
-                !isNewCalculation && livePreviewError != null -> livePreviewErrorDetail
-                else -> null
-            }
-            return detail?.takeIf { it.isNotBlank() && !it.equals(primaryResultText, ignoreCase = true) }
-        }
-
-    /**
-     * Fresh mathematical validation of the current calculator expression/result for saving.
-     * Never trusts stale preview values and rejects incomplete/invalid/error states.
-     */
-    val saveValidation: SaveValidationResult by lazy(LazyThreadSafetyMode.PUBLICATION) {
-        precomputedSaveValidation ?: if (hasError) {
-            SaveValidationResult.Invalid(errorMessage ?: "Cannot save an error state.")
-        } else {
-            val candidateExpr = expression.ifBlank {
-                if (displayValue.isNotBlank() && displayValue != "0") displayValue else ""
-            }
-            MathEngine.validateForSaving(candidateExpr, angleUnit)
-        }
-    }
 
     val canSaveCalculation: Boolean
         get() = saveValidation is SaveValidationResult.Valid
@@ -281,37 +144,6 @@ class CalculatorViewModel(
     private val _numberFormat = MutableStateFlow(NumberFormatStyle.STANDARD)
     val numberFormat: StateFlow<NumberFormatStyle> = _numberFormat.asStateFlow()
 
-    private var cachedLegacyUiState: CalculatorUiState? = null
-    internal var legacyUiStateProjectionCount: Int = 0
-        private set
-
-    /**
-     * Lazy compatibility view of legacy [CalculatorUiState].
-     * Production UI collects [sessionState], [historyEntries], [hasHistory], [mode], and
-     * [numberFormat] directly so normal keystrokes and history updates allocate and emit zero
-     * legacy snapshot objects.
-     */
-    @OptIn(ExperimentalForInheritanceCoroutinesApi::class)
-    val uiState: StateFlow<CalculatorUiState> = object : StateFlow<CalculatorUiState> {
-        override val value: CalculatorUiState
-            get() = synchronized(stateLock) {
-                cachedLegacyUiState ?: _sessionState.value.toUiState(_historyEntries.value).also {
-                    legacyUiStateProjectionCount++
-                    cachedLegacyUiState = it
-                }
-            }
-
-        override val replayCache: List<CalculatorUiState>
-            get() = listOf(value)
-
-        override suspend fun collect(collector: FlowCollector<CalculatorUiState>): Nothing {
-            combine(_sessionState, _historyEntries) { _, _ ->
-                value
-            }.distinctUntilChanged().collect(collector)
-            awaitCancellation()
-        }
-    }
-
     private inline fun updateSession(
         crossinline transform: (CalculatorSessionState) -> CalculatorSessionState
     ) {
@@ -319,7 +151,6 @@ class CalculatorViewModel(
             val current = _sessionState.value
             val next = transform(current)
             if (next != current) {
-                cachedLegacyUiState = null
                 _sessionState.value = next
                 if (_mode.value != next.mode) {
                     _mode.value = next.mode
@@ -334,7 +165,6 @@ class CalculatorViewModel(
     private fun updateHistory(list: List<CalculationEntity>) {
         synchronized(stateLock) {
             if (_historyEntries.value != list) {
-                cachedLegacyUiState = null
                 _historyEntries.value = list
                 _hasHistory.value = list.isNotEmpty()
             }
@@ -1261,7 +1091,7 @@ class CalculatorViewModel(
             return LiveEvaluation(saveValidation = INVALID_EMPTY_PARENS_SAVE)
         }
 
-        if (!CalculatorUiState.hasExpressionOperatorOrFunction(trimmed)) {
+        if (!CalculatorSessionState.hasExpressionOperatorOrFunction(trimmed)) {
             val plainEval = MathEngine.evaluate(trimmed, angleUnit)
             return LiveEvaluation(
                 saveValidation = computeSaveValidationWithEval(trimmed, plainEval)

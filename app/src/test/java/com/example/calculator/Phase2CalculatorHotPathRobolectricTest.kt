@@ -135,8 +135,6 @@ class Phase2CalculatorHotPathRobolectricTest {
 
             assertEquals(1, savedRecords.size)
             assertEquals(Triple("sin(30)", "0.5", "Half Sine"), savedRecords[0])
-            // Confirm production screen never materialized legacy CalculatorUiState
-            assertEquals(0, vm.legacyUiStateProjectionCount)
         } finally {
             tactile.release()
         }
@@ -195,7 +193,6 @@ class Phase2CalculatorHotPathRobolectricTest {
             composeTestRule.waitForIdle()
             composeTestRule.onNodeWithTag("display_main_text").assertIsDisplayed().assertTextEquals("0")
             assertTrue(vm.sessionState.value.lastClearHadContent)
-            assertEquals(0, vm.legacyUiStateProjectionCount)
         } finally {
             tactile.release()
         }
@@ -233,7 +230,6 @@ class Phase2CalculatorHotPathRobolectricTest {
             composeTestRule.waitForIdle()
             composeTestRule.onNodeWithTag("display_main_text").assertIsDisplayed().assertTextEquals("0")
             assertEquals("", vm.sessionState.value.expression)
-            assertEquals(0, vm.legacyUiStateProjectionCount)
         } finally {
             tactile.release()
         }

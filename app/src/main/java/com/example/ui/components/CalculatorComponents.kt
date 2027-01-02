@@ -43,9 +43,13 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Clear
+import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.HorizontalDivider
@@ -53,6 +57,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.ripple
@@ -93,6 +98,7 @@ import androidx.compose.ui.node.currentValueOf
 import androidx.compose.ui.node.invalidateDraw
 import androidx.compose.ui.platform.InspectorInfo
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
@@ -101,6 +107,7 @@ import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -116,6 +123,7 @@ import com.example.ui.theme.CalqMotion
 import com.example.ui.theme.CalqShapes
 import com.example.ui.theme.CalqSpacing
 import com.example.ui.theme.LocalCalqColors
+import com.example.ui.theme.calqChassisTextFieldColors
 import com.example.ui.theme.rememberReducedMotion
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.currentCoroutineContext
@@ -1112,6 +1120,231 @@ fun CalqDialog(
                 }
             }
         }
+    }
+}
+
+/**
+ * Shared architectural search field (12dp radius, chassis OutlinedTextField colors, >= 48dp clear action).
+ */
+@Composable
+fun CalqSearchField(
+    query: String,
+    onQueryChange: (String) -> Unit,
+    placeholder: String,
+    inputTestTag: String,
+    clearButtonTestTag: String,
+    modifier: Modifier = Modifier,
+    leadingIcon: ImageVector = Icons.Outlined.Search,
+    leadingContentDescription: String = "Search",
+    clearContentDescription: String = "Clear search",
+    onClear: () -> Unit = { onQueryChange("") }
+) {
+    val colors = LocalCalqColors.current
+    val focusManager = LocalFocusManager.current
+    OutlinedTextField(
+        value = query,
+        onValueChange = onQueryChange,
+        placeholder = {
+            Text(
+                text = placeholder,
+                style = MaterialTheme.typography.bodyMedium,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        },
+        leadingIcon = {
+            Icon(
+                imageVector = leadingIcon,
+                contentDescription = leadingContentDescription,
+                tint = colors.onSurfaceVariant
+            )
+        },
+        trailingIcon = {
+            if (query.isNotEmpty()) {
+                IconButton(
+                    onClick = onClear,
+                    modifier = Modifier
+                        .size(CalqSpacing.touchTarget)
+                        .testTag(clearButtonTestTag)
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Clear,
+                        contentDescription = clearContentDescription,
+                        tint = colors.onSurfaceVariant
+                    )
+                }
+            }
+        },
+        singleLine = true,
+        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+        keyboardActions = KeyboardActions(onSearch = { focusManager.clearFocus() }),
+        shape = CalqShapes.md,
+        colors = calqChassisTextFieldColors(),
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(horizontal = CalqSpacing.pageMargin, vertical = 10.dp)
+            .testTag(inputTestTag)
+    )
+}
+
+/**
+ * Vertically centered wrapper around [CalqEmptyState] with optional extra action content below.
+ */
+@Composable
+fun CalqCenteredEmptyState(
+    icon: ImageVector,
+    title: String,
+    subtitle: String,
+    modifier: Modifier = Modifier,
+    action: (@Composable () -> Unit)? = null,
+    extraContent: (@Composable ColumnScope.() -> Unit)? = null
+) {
+    Column(
+        modifier = modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.Center,
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        CalqEmptyState(
+            icon = icon,
+            title = title,
+            subtitle = subtitle,
+            action = action
+        )
+        extraContent?.invoke(this)
+    }
+}
+
+/**
+ * Shared confirmation modal built atop [CalqDialog].
+ */
+@Composable
+fun CalqConfirmDialog(
+    title: String,
+    message: String,
+    confirmText: String,
+    onConfirm: () -> Unit,
+    onDismiss: () -> Unit,
+    dismissText: String = "Cancel",
+    confirmTestTag: String? = null
+) {
+    val colors = LocalCalqColors.current
+    CalqDialog(
+        title = title,
+        onDismissRequest = onDismiss,
+        dismissAction = {
+            CalqOutlinedButton(
+                text = dismissText,
+                onClick = onDismiss,
+                borderColor = colors.outlineVariant
+            )
+        },
+        confirmAction = {
+            CalqPrimaryButton(
+                text = confirmText,
+                onClick = onConfirm,
+                testTag = confirmTestTag
+            )
+        }
+    ) {
+        Text(
+            text = message,
+            style = MaterialTheme.typography.bodyMedium,
+            color = colors.onSurfaceVariant
+        )
+    }
+}
+
+/**
+ * Shared calculation bookmarking dialog used by Calculator and History screens.
+ */
+@Composable
+fun CalqSaveCalculationDialog(
+    dialogTitle: String,
+    previewExpression: String?,
+    titleValue: String,
+    onTitleChange: (String) -> Unit,
+    onDismiss: () -> Unit,
+    onConfirm: () -> Unit,
+    confirmEnabled: Boolean = true,
+    typesetPreview: Boolean = false,
+    errorReason: String? = null,
+    titlePlaceholder: String? = null,
+    titleInputTestTag: String? = null,
+    confirmButtonTestTag: String? = null
+) {
+    val colors = LocalCalqColors.current
+    CalqDialog(
+        title = dialogTitle,
+        onDismissRequest = onDismiss,
+        dismissAction = {
+            CalqOutlinedButton(
+                text = "Cancel",
+                onClick = onDismiss,
+                borderColor = colors.outlineVariant
+            )
+        },
+        confirmAction = {
+            CalqPrimaryButton(
+                text = "Save",
+                enabled = confirmEnabled,
+                onClick = onConfirm,
+                testTag = confirmButtonTestTag
+            )
+        }
+    ) {
+        if (previewExpression != null) {
+            Surface(
+                shape = CalqShapes.default,
+                color = colors.surfaceContainerLow,
+                border = BorderStroke(CalqSpacing.divider, colors.outlineVariant),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                if (typesetPreview) {
+                    TypesetMathText(
+                        expression = previewExpression,
+                        enableSubscripts = false,
+                        style = CalqMonoTypography.monoMedium,
+                        color = colors.onSurface,
+                        modifier = Modifier.padding(12.dp)
+                    )
+                } else {
+                    Text(
+                        text = previewExpression,
+                        style = CalqMonoTypography.monoMedium,
+                        color = colors.onSurface,
+                        modifier = Modifier.padding(12.dp)
+                    )
+                }
+            }
+        } else if (errorReason != null) {
+            Surface(
+                shape = CalqShapes.default,
+                color = colors.errorContainer,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Text(
+                    text = errorReason,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = colors.onErrorContainer,
+                    modifier = Modifier.padding(12.dp)
+                )
+            }
+        }
+        Spacer(modifier = Modifier.height(12.dp))
+        OutlinedTextField(
+            value = titleValue,
+            onValueChange = onTitleChange,
+            label = { Text("Title (optional)") },
+            placeholder = titlePlaceholder?.let { hint -> { Text(hint) } },
+            singleLine = true,
+            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+            keyboardActions = KeyboardActions(onDone = { if (confirmEnabled) onConfirm() }),
+            shape = CalqShapes.default,
+            colors = calqChassisTextFieldColors(),
+            modifier = Modifier
+                .fillMaxWidth()
+                .let { if (titleInputTestTag != null) it.testTag(titleInputTestTag) else it }
+        )
     }
 }
 

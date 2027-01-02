@@ -131,7 +131,7 @@ class Phase1MicroInteractionRobolectricTest {
 
         try {
             composeTestRule.setContent {
-                val uiState = calcVm.uiState.collectAsStateWithLifecycle().value
+                val sessionState = calcVm.sessionState.collectAsStateWithLifecycle().value
                 CalqTheme {
                     CompositionLocalProvider(
                         LocalView provides trackingView,
@@ -139,12 +139,12 @@ class Phase1MicroInteractionRobolectricTest {
                     ) {
                         Column(modifier = Modifier.width(412.dp)) {
                             ScientificKeypad(
-                                uiState = uiState,
+                                isInverse = sessionState.isInverse,
                                 soundManager = tactile,
                                 viewModel = calcVm
                             )
                             StandardKeypad(
-                                uiState = uiState,
+                                isClearAll = sessionState.isClearAll,
                                 soundManager = tactile,
                                 viewModel = calcVm
                             )
@@ -198,10 +198,10 @@ class Phase1MicroInteractionRobolectricTest {
 
         try {
             composeTestRule.setContent {
-                val uiState = calcVm.uiState.collectAsStateWithLifecycle().value
+                val sessionState = calcVm.sessionState.collectAsStateWithLifecycle().value
                 CalqTheme {
                     StandardKeypad(
-                        uiState = uiState,
+                        isClearAll = sessionState.isClearAll,
                         soundManager = tactile,
                         viewModel = calcVm
                     )
@@ -215,7 +215,7 @@ class Phase1MicroInteractionRobolectricTest {
             composeTestRule.onNodeWithTag("key_equals").performClick()
             composeTestRule.waitForIdle()
 
-            assertEquals("72", calcVm.uiState.value.displayValue)
+            assertEquals("72", calcVm.sessionState.value.displayValue)
             composeTestRule.waitForIdle()
         } finally {
             tactile.release()
@@ -410,8 +410,8 @@ class Phase1MicroInteractionRobolectricTest {
             composeTestRule.waitForIdle()
 
             assertEquals(listOf(validEntry), recalled)
-            assertEquals("12 × 5", calcVm.uiState.value.expression)
-            assertEquals("60", calcVm.uiState.value.displayValue)
+            assertEquals("12 × 5", calcVm.sessionState.value.expression)
+            assertEquals("60", calcVm.sessionState.value.displayValue)
             assertEquals(listOf(HapticFeedbackConstants.CLOCK_TICK), recordedHaptics)
 
             // Blank/corrupt entry must NOT trigger recall or TICK

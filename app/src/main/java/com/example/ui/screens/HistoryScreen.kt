@@ -1,6 +1,5 @@
 package com.example.ui.screens
 
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.Orientation
@@ -9,7 +8,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.displayCutoutPadding
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -23,7 +21,6 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Clear
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.outlined.BookmarkAdd
 import androidx.compose.material.icons.outlined.Check
@@ -35,8 +32,6 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -48,15 +43,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalClipboardManager
-import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.AnnotatedString
-import androidx.compose.foundation.text.KeyboardActions
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -67,18 +58,17 @@ import com.example.audio.LocalTactileFeedback
 import com.example.data.local.CalculationEntity
 import com.example.math.NumberFormatStyle
 import com.example.math.NumberFormatter
-import com.example.ui.components.CalqDialog
-import com.example.ui.components.CalqEmptyState
+import com.example.ui.components.CalqCenteredEmptyState
+import com.example.ui.components.CalqConfirmDialog
 import com.example.ui.components.CalqOutlinedButton
-import com.example.ui.components.CalqPrimaryButton
+import com.example.ui.components.CalqSaveCalculationDialog
+import com.example.ui.components.CalqSearchField
 import com.example.ui.components.CalqSectionTopBar
 import com.example.ui.components.TypesetMathText
 import com.example.ui.components.elasticOverscroll
 import com.example.ui.theme.CalqMonoTypography
-import com.example.ui.theme.CalqShapes
 import com.example.ui.theme.CalqSpacing
 import com.example.ui.theme.LocalCalqColors
-import com.example.ui.theme.calqChassisTextFieldColors
 import com.example.viewmodel.CalculatorViewModel
 import java.text.SimpleDateFormat
 import java.util.Calendar
@@ -150,7 +140,6 @@ fun HistoryScreen(
     val tactile = LocalTactileFeedback.current
     val view = LocalView.current
     val clipboard = LocalClipboardManager.current
-    val focusManager = LocalFocusManager.current
     val timeFormatter = remember { SimpleDateFormat("HH:mm", Locale.getDefault()) }
 
     var searchQuery by rememberSaveable { mutableStateOf("") }
@@ -199,91 +188,43 @@ fun HistoryScreen(
         )
 
         if (historyEntries.isNotEmpty() || searchQuery.isNotBlank()) {
-            OutlinedTextField(
-                value = searchQuery,
-                onValueChange = { searchQuery = it },
-                placeholder = {
-                    Text(
-                        text = "Search expressions or results...",
-                        style = MaterialTheme.typography.bodyMedium,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                },
-                leadingIcon = {
-                    Icon(
-                        imageVector = Icons.Outlined.Search,
-                        contentDescription = "Search history",
-                        tint = colors.onSurfaceVariant
-                    )
-                },
-                trailingIcon = {
-                    if (searchQuery.isNotEmpty()) {
-                        IconButton(
-                            onClick = { searchQuery = "" },
-                            modifier = Modifier
-                                .size(CalqSpacing.touchTarget)
-                                .testTag("history_search_clear_button")
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.Clear,
-                                contentDescription = "Clear history search",
-                                tint = colors.onSurfaceVariant
-                            )
-                        }
-                    }
-                },
-                singleLine = true,
-                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                keyboardActions = KeyboardActions(onSearch = { focusManager.clearFocus() }),
-                shape = CalqShapes.md,
-                colors = calqChassisTextFieldColors(),
+            CalqSearchField(
+                query = searchQuery,
+                onQueryChange = { searchQuery = it },
+                placeholder = "Search expressions or results...",
+                leadingContentDescription = "Search history",
+                clearContentDescription = "Clear history search",
+                inputTestTag = "history_search_input",
+                clearButtonTestTag = "history_search_clear_button",
                 modifier = Modifier
-                    .fillMaxWidth()
                     .widthIn(max = 600.dp)
                     .align(Alignment.CenterHorizontally)
-                    .padding(horizontal = CalqSpacing.pageMargin, vertical = 10.dp)
-                    .testTag("history_search_input")
             )
             HorizontalDivider(thickness = CalqSpacing.divider, color = colors.outlineVariant)
         }
 
         if (historyEntries.isEmpty()) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .weight(1f),
-                verticalArrangement = Arrangement.Center,
-                horizontalAlignment = Alignment.CenterHorizontally
-            ) {
-                CalqEmptyState(
-                    icon = Icons.Outlined.History,
-                    title = "No calculation history",
-                    subtitle = "Completed calculations appear here automatically and stay saved across restarts."
-                )
-            }
+            CalqCenteredEmptyState(
+                icon = Icons.Outlined.History,
+                title = "No calculation history",
+                subtitle = "Completed calculations appear here automatically and stay saved across restarts.",
+                modifier = Modifier.weight(1f)
+            )
         } else if (dateGroups.isEmpty()) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .weight(1f),
-                verticalArrangement = Arrangement.Center,
-                horizontalAlignment = Alignment.CenterHorizontally
-            ) {
-                CalqEmptyState(
-                    icon = Icons.Outlined.Search,
-                    title = "No matching history",
-                    subtitle = "No history entries match \"$searchQuery\".",
-                    action = {
-                        CalqOutlinedButton(
-                            text = "Clear search",
-                            onClick = { searchQuery = "" },
-                            borderColor = colors.outlineVariant,
-                            testTag = "history_empty_clear_search_button"
-                        )
-                    }
-                )
-            }
+            CalqCenteredEmptyState(
+                icon = Icons.Outlined.Search,
+                title = "No matching history",
+                subtitle = "No history entries match \"$searchQuery\".",
+                modifier = Modifier.weight(1f),
+                action = {
+                    CalqOutlinedButton(
+                        text = "Clear search",
+                        onClick = { searchQuery = "" },
+                        borderColor = colors.outlineVariant,
+                        testTag = "history_empty_clear_search_button"
+                    )
+                }
+            )
         } else {
             LazyColumn(
                 modifier = Modifier
@@ -371,88 +312,32 @@ fun HistoryScreen(
     }
 
     if (showClearConfirm) {
-        CalqDialog(
+        CalqConfirmDialog(
             title = "Clear history?",
-            onDismissRequest = { showClearConfirm = false },
-            dismissAction = {
-                CalqOutlinedButton(
-                    text = "Cancel",
-                    onClick = { showClearConfirm = false },
-                    borderColor = colors.outlineVariant
-                )
+            message = "This removes all recorded entries from History. Saved Calculations will not be affected.",
+            confirmText = "Clear all",
+            confirmTestTag = "confirm_clear_history_button",
+            onConfirm = {
+                calculatorViewModel.clearHistory()
+                showClearConfirm = false
             },
-            confirmAction = {
-                CalqPrimaryButton(
-                    text = "Clear all",
-                    onClick = {
-                        calculatorViewModel.clearHistory()
-                        showClearConfirm = false
-                    },
-                    testTag = "confirm_clear_history_button"
-                )
-            }
-        ) {
-            Text(
-                text = "This removes all recorded entries from History. Saved Calculations will not be affected.",
-                style = MaterialTheme.typography.bodyMedium,
-                color = colors.onSurfaceVariant
-            )
-        }
+            onDismiss = { showClearConfirm = false }
+        )
     }
 
     itemToBookmark?.let { entry ->
-        CalqDialog(
-            title = "Save calculation",
-            onDismissRequest = { itemToBookmark = null },
-            dismissAction = {
-                CalqOutlinedButton(
-                    text = "Cancel",
-                    onClick = { itemToBookmark = null },
-                    borderColor = colors.outlineVariant
-                )
+        CalqSaveCalculationDialog(
+            dialogTitle = "Save calculation",
+            previewExpression = "${entry.expression} = ${entry.result}",
+            titleValue = bookmarkTitle,
+            onTitleChange = { bookmarkTitle = it },
+            onDismiss = { itemToBookmark = null },
+            onConfirm = {
+                onSaveCalculation(entry.expression, entry.result, bookmarkTitle)
+                itemToBookmark = null
             },
-            confirmAction = {
-                CalqPrimaryButton(
-                    text = "Save",
-                    onClick = {
-                        onSaveCalculation(entry.expression, entry.result, bookmarkTitle)
-                        itemToBookmark = null
-                    }
-                )
-            }
-        ) {
-            Surface(
-                shape = CalqShapes.default,
-                color = colors.surfaceContainerLow,
-                border = BorderStroke(CalqSpacing.divider, colors.outlineVariant),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                TypesetMathText(
-                    expression = "${entry.expression} = ${entry.result}",
-                    enableSubscripts = false,
-                    style = CalqMonoTypography.monoMedium,
-                    color = colors.onSurface,
-                    modifier = Modifier.padding(12.dp)
-                )
-            }
-            Spacer(modifier = Modifier.height(12.dp))
-            OutlinedTextField(
-                value = bookmarkTitle,
-                onValueChange = { bookmarkTitle = it },
-                label = { Text("Title (optional)") },
-                singleLine = true,
-                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
-                keyboardActions = KeyboardActions(
-                    onDone = {
-                        onSaveCalculation(entry.expression, entry.result, bookmarkTitle)
-                        itemToBookmark = null
-                    }
-                ),
-                shape = CalqShapes.default,
-                colors = calqChassisTextFieldColors(),
-                modifier = Modifier.fillMaxWidth()
-            )
-        }
+            typesetPreview = true
+        )
     }
 }
 

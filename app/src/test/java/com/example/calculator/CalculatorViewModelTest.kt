@@ -48,20 +48,20 @@ class CalculatorViewModelTest {
 
     @Test
     fun testInitialState() {
-        val state = viewModel.uiState.value
+        val state = viewModel.sessionState.value
         assertEquals("0", state.displayValue)
         assertEquals("", state.expression)
         assertEquals(CalculatorMode.STANDARD, state.mode)
         assertEquals(AngleUnit.DEG, state.angleUnit)
         assertFalse(state.isDarkTheme)
-        assertTrue(state.persistedHistory.isEmpty())
+        assertTrue(viewModel.historyEntries.value.isEmpty())
     }
 
     @Test
     fun testTypingDigits() {
         viewModel.onDigit("2")
         viewModel.onDigit("8")
-        val state = viewModel.uiState.value
+        val state = viewModel.sessionState.value
         assertEquals("28", state.displayValue)
         assertEquals("28", state.expression)
     }
@@ -76,15 +76,15 @@ class CalculatorViewModelTest {
         viewModel.onOperator("-")
         viewModel.onDigit("2")
         viewModel.onDigit("0")
-        assertEquals("75", viewModel.uiState.value.liveResultPreview)
+        assertEquals("75", viewModel.sessionState.value.liveResultPreview)
 
         viewModel.onEquals()
         testDispatcher.scheduler.advanceUntilIdle()
 
-        val state = viewModel.uiState.value
+        val state = viewModel.sessionState.value
         assertEquals("75", state.displayValue)
-        assertEquals(1, state.persistedHistory.size)
-        assertEquals("75", state.persistedHistory[0].result)
+        assertEquals(1, viewModel.historyEntries.value.size)
+        assertEquals("75", viewModel.historyEntries.value[0].result)
     }
 
     @Test
@@ -97,7 +97,7 @@ class CalculatorViewModelTest {
             viewModel.onEquals()
             testScheduler.advanceUntilIdle()
         }
-        assertEquals(15, viewModel.uiState.value.persistedHistory.size)
+        assertEquals(15, viewModel.historyEntries.value.size)
 
         // Configurable retention cap trims older entries properly
         val cappedDao = FakeCalculationDao()
@@ -111,27 +111,27 @@ class CalculatorViewModelTest {
             cappedVm.onEquals()
             testScheduler.advanceUntilIdle()
         }
-        assertEquals(10, cappedVm.uiState.value.persistedHistory.size)
+        assertEquals(10, cappedVm.historyEntries.value.size)
     }
 
     @Test
     fun testRecallCalculationAndSavedCalculation() {
         val entity = CalculationEntity(id = 1, expression = "15 × 3", result = "45")
         viewModel.recallCalculation(entity)
-        assertEquals("15 × 3", viewModel.uiState.value.expression)
-        assertEquals("45", viewModel.uiState.value.displayValue)
+        assertEquals("15 × 3", viewModel.sessionState.value.expression)
+        assertEquals("45", viewModel.sessionState.value.displayValue)
 
         val saved = SavedCalculationEntity(id = 2, title = "Hypotenuse", expression = "√(3^2+4^2)", result = "5")
         viewModel.recallSavedCalculation(saved)
-        assertEquals("√(3^2+4^2)", viewModel.uiState.value.expression)
-        assertEquals("5", viewModel.uiState.value.displayValue)
+        assertEquals("√(3^2+4^2)", viewModel.sessionState.value.expression)
+        assertEquals("5", viewModel.sessionState.value.displayValue)
     }
 
     @Test
     fun testClear() {
         viewModel.onDigit("9")
         viewModel.onClear()
-        val state = viewModel.uiState.value
+        val state = viewModel.sessionState.value
         assertEquals("0", state.displayValue)
         assertEquals("", state.expression)
     }
@@ -143,11 +143,11 @@ class CalculatorViewModelTest {
         viewModel.onDigit("5")
         viewModel.onEquals()
         testScheduler.advanceUntilIdle()
-        assertEquals(1, viewModel.uiState.value.persistedHistory.size)
+        assertEquals(1, viewModel.historyEntries.value.size)
 
         viewModel.clearHistory()
         testScheduler.advanceUntilIdle()
-        assertTrue(viewModel.uiState.value.persistedHistory.isEmpty())
+        assertTrue(viewModel.historyEntries.value.isEmpty())
     }
 
     @Test
@@ -156,30 +156,30 @@ class CalculatorViewModelTest {
         viewModel.onDigit("2")
         viewModel.onDigit("3")
         viewModel.onBackspace()
-        assertEquals("12", viewModel.uiState.value.displayValue)
+        assertEquals("12", viewModel.sessionState.value.displayValue)
     }
 
     @Test
     fun testTogglesPersistToPreferences() = runTest(testDispatcher) {
         viewModel.toggleTheme()
         testScheduler.advanceUntilIdle()
-        assertTrue(viewModel.uiState.value.isDarkTheme)
+        assertTrue(viewModel.sessionState.value.isDarkTheme)
 
         viewModel.toggleMode()
-        assertEquals(CalculatorMode.SCIENTIFIC, viewModel.uiState.value.mode)
+        assertEquals(CalculatorMode.SCIENTIFIC, viewModel.sessionState.value.mode)
 
         viewModel.toggleAngleUnit()
         testScheduler.advanceUntilIdle()
-        assertEquals(AngleUnit.RAD, viewModel.uiState.value.angleUnit)
+        assertEquals(AngleUnit.RAD, viewModel.sessionState.value.angleUnit)
 
-        assertFalse(viewModel.uiState.value.isSoundEnabled)
+        assertFalse(viewModel.sessionState.value.isSoundEnabled)
         viewModel.toggleSound()
         testScheduler.advanceUntilIdle()
-        assertTrue(viewModel.uiState.value.isSoundEnabled)
+        assertTrue(viewModel.sessionState.value.isSoundEnabled)
 
         viewModel.toggleHaptics()
         testScheduler.advanceUntilIdle()
-        assertFalse(viewModel.uiState.value.isHapticsEnabled)
+        assertFalse(viewModel.sessionState.value.isHapticsEnabled)
     }
 
     @Test
@@ -188,11 +188,11 @@ class CalculatorViewModelTest {
         viewModel.onDecimal()
         viewModel.onDigit("1")
         viewModel.onDigit("4")
-        assertEquals("3.14", viewModel.uiState.value.displayValue)
+        assertEquals("3.14", viewModel.sessionState.value.displayValue)
 
         // Prevent duplicate decimal
         viewModel.onDecimal()
-        assertEquals("3.14", viewModel.uiState.value.displayValue)
+        assertEquals("3.14", viewModel.sessionState.value.displayValue)
     }
 
     @Test
@@ -210,16 +210,16 @@ class CalculatorViewModelTest {
         testScheduler.advanceUntilIdle()
 
         // Internal displayValue remains raw unformatted "2000", formattedDisplayValue shows "2,000"
-        assertEquals("2000", viewModel.uiState.value.displayValue)
-        assertEquals("2,000", viewModel.uiState.value.formattedDisplayValue)
+        assertEquals("2000", viewModel.sessionState.value.displayValue)
+        assertEquals("2,000", viewModel.sessionState.value.formattedDisplayValue)
 
         // Chaining an operation after "=" must use the raw internal value safely
         viewModel.onOperator("+")
         viewModel.onDigit("500")
         viewModel.onEquals()
         testScheduler.advanceUntilIdle()
-        assertEquals("2500", viewModel.uiState.value.displayValue)
-        assertEquals("2,500", viewModel.uiState.value.formattedDisplayValue)
+        assertEquals("2500", viewModel.sessionState.value.displayValue)
+        assertEquals("2,500", viewModel.sessionState.value.formattedDisplayValue)
     }
 
     @Test
@@ -228,16 +228,16 @@ class CalculatorViewModelTest {
         viewModel.onDigit("0")
         viewModel.onOperator("+")
         viewModel.onDigit("5")
-        assertEquals("15", viewModel.uiState.value.liveResultPreview)
+        assertEquals("15", viewModel.sessionState.value.liveResultPreview)
 
         viewModel.onNegate()
-        assertEquals("10 + (-5)", viewModel.uiState.value.expression)
-        assertEquals("5", viewModel.uiState.value.liveResultPreview)
+        assertEquals("10 + (-5)", viewModel.sessionState.value.expression)
+        assertEquals("5", viewModel.sessionState.value.liveResultPreview)
 
         // Pressing +/- again unwraps (-5) back to 5
         viewModel.onNegate()
-        assertEquals("10 + 5", viewModel.uiState.value.expression)
-        assertEquals("15", viewModel.uiState.value.liveResultPreview)
+        assertEquals("10 + 5", viewModel.sessionState.value.expression)
+        assertEquals("15", viewModel.sessionState.value.liveResultPreview)
     }
 
     @Test
@@ -245,21 +245,21 @@ class CalculatorViewModelTest {
         viewModel.onDigit("5")
         viewModel.onOperator("+")
         viewModel.onDigit("2")
-        assertEquals("7", viewModel.uiState.value.liveResultPreview)
+        assertEquals("7", viewModel.sessionState.value.liveResultPreview)
 
         viewModel.onDecimal()
-        assertEquals("7", viewModel.uiState.value.liveResultPreview)
+        assertEquals("7", viewModel.sessionState.value.liveResultPreview)
 
         viewModel.onDigit("5")
-        assertEquals("7.5", viewModel.uiState.value.liveResultPreview)
+        assertEquals("7.5", viewModel.sessionState.value.liveResultPreview)
 
         // Decimal right after operator inserts "0." and keeps live preview consistent
         viewModel.onClear()
         viewModel.onDigit("5")
         viewModel.onOperator("+")
         viewModel.onDecimal()
-        assertEquals("5 + 0.", viewModel.uiState.value.expression)
-        assertEquals("5", viewModel.uiState.value.liveResultPreview)
+        assertEquals("5 + 0.", viewModel.sessionState.value.expression)
+        assertEquals("5", viewModel.sessionState.value.liveResultPreview)
     }
 
     @Test
@@ -269,14 +269,14 @@ class CalculatorViewModelTest {
         viewModel.onDigit("0")
         viewModel.onEquals()
         testDispatcher.scheduler.advanceUntilIdle()
-        assertTrue(viewModel.uiState.value.hasError)
-        assertFalse(viewModel.uiState.value.canSaveCalculation)
+        assertTrue(viewModel.sessionState.value.hasError)
+        assertFalse(viewModel.sessionState.value.canSaveCalculation)
 
         // Post-error scientific square must not produce "Error^2"
         viewModel.onScientificFunction("sqr")
-        assertFalse(viewModel.uiState.value.hasError)
-        assertFalse(viewModel.uiState.value.expression.contains("Error"))
-        assertEquals("0^2", viewModel.uiState.value.expression)
+        assertFalse(viewModel.sessionState.value.hasError)
+        assertFalse(viewModel.sessionState.value.expression.contains("Error"))
+        assertEquals("0^2", viewModel.sessionState.value.expression)
 
         // Trigger error again and verify backspace clears error state cleanly
         viewModel.onClear()
@@ -285,27 +285,27 @@ class CalculatorViewModelTest {
         viewModel.onDigit("0")
         viewModel.onEquals()
         testDispatcher.scheduler.advanceUntilIdle()
-        assertTrue(viewModel.uiState.value.hasError)
+        assertTrue(viewModel.sessionState.value.hasError)
 
         viewModel.onBackspace()
-        assertFalse(viewModel.uiState.value.hasError)
-        assertNull(viewModel.uiState.value.errorMessage)
-        assertEquals("0", viewModel.uiState.value.displayValue)
+        assertFalse(viewModel.sessionState.value.hasError)
+        assertNull(viewModel.sessionState.value.errorMessage)
+        assertEquals("0", viewModel.sessionState.value.displayValue)
     }
 
     @Test
     fun testAtomicBackspaceForMultiCharFunctions() {
         viewModel.toggleInverse() // isInverse = true
         viewModel.onScientificFunction("ln") // inserts "e^("
-        assertEquals("e^(", viewModel.uiState.value.expression)
+        assertEquals("e^(", viewModel.sessionState.value.expression)
         viewModel.onBackspace()
-        assertEquals("", viewModel.uiState.value.expression)
+        assertEquals("", viewModel.sessionState.value.expression)
 
         // isInverse is still true
         viewModel.onScientificFunction("log") // inserts "10^("
-        assertEquals("10^(", viewModel.uiState.value.expression)
+        assertEquals("10^(", viewModel.sessionState.value.expression)
         viewModel.onBackspace()
-        assertEquals("", viewModel.uiState.value.expression)
+        assertEquals("", viewModel.sessionState.value.expression)
     }
 
     @Test
@@ -313,13 +313,13 @@ class CalculatorViewModelTest {
         viewModel.onDigit("1")
         viewModel.onDigit("2")
         viewModel.onOperator("+")
-        assertFalse(viewModel.uiState.value.canSaveCalculation)
+        assertFalse(viewModel.sessionState.value.canSaveCalculation)
 
         viewModel.onDigit("3")
-        assertTrue(viewModel.uiState.value.canSaveCalculation)
+        assertTrue(viewModel.sessionState.value.canSaveCalculation)
 
         viewModel.onClear()
         viewModel.onScientificFunction("sin") // "sin("
-        assertFalse(viewModel.uiState.value.canSaveCalculation)
+        assertFalse(viewModel.sessionState.value.canSaveCalculation)
     }
 }

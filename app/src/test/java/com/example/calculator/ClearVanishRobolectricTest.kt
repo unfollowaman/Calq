@@ -93,17 +93,17 @@ class ClearVanishRobolectricTest {
             composeTestRule.mainClock.advanceTimeBy(220L)
             composeTestRule.waitForIdle()
             composeTestRule.onNodeWithTag("display_main_text").assertIsDisplayed().assertTextEquals("0")
-            assertTrue(vm.uiState.value.clearEventId >= 1L)
-            assertTrue(vm.uiState.value.lastClearHadContent)
-            assertEquals(1, vm.uiState.value.persistedHistory.size)
+            assertTrue(vm.sessionState.value.clearEventId >= 1L)
+            assertTrue(vm.sessionState.value.lastClearHadContent)
+            assertEquals(1, vm.historyEntries.value.size)
 
             // AC while already at "0" completes clean pulse with zero errors
             composeTestRule.onNodeWithTag("key_clear").performClick()
             composeTestRule.mainClock.advanceTimeBy(200L)
             composeTestRule.waitForIdle()
             composeTestRule.onNodeWithTag("display_main_text").assertIsDisplayed().assertTextEquals("0")
-            assertEquals(false, vm.uiState.value.lastClearHadContent)
-            assertEquals(1, vm.uiState.value.persistedHistory.size)
+            assertEquals(false, vm.sessionState.value.lastClearHadContent)
+            assertEquals(1, vm.historyEntries.value.size)
         } finally {
             tactile.release()
         }
@@ -143,7 +143,7 @@ class ClearVanishRobolectricTest {
 
             composeTestRule.onNodeWithTag("display_main_text").assertIsDisplayed().assertTextEquals("7")
             composeTestRule.onNodeWithTag("display_expression_text").assertTextEquals("7")
-            assertEquals("7", vm.uiState.value.displayValue)
+            assertEquals("7", vm.sessionState.value.displayValue)
         } finally {
             tactile.release()
         }

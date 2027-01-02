@@ -53,15 +53,15 @@ class ClearVanishUnitTest {
         val vm = CalculatorViewModel(CalculationRepository(dao))
         advanceUntilIdle()
 
-        assertEquals(0L, vm.uiState.value.clearEventId)
-        assertFalse(vm.uiState.value.lastClearHadContent)
+        assertEquals(0L, vm.sessionState.value.clearEventId)
+        assertFalse(vm.sessionState.value.lastClearHadContent)
 
         // AC at rest ("0") increments clearEventId with lastClearHadContent = false
         vm.onClear()
-        assertEquals(1L, vm.uiState.value.clearEventId)
-        assertFalse(vm.uiState.value.lastClearHadContent)
-        assertEquals(0L, vm.uiState.value.evaluationEventId)
-        assertEquals(0L, vm.uiState.value.errorEventId)
+        assertEquals(1L, vm.sessionState.value.clearEventId)
+        assertFalse(vm.sessionState.value.lastClearHadContent)
+        assertEquals(0L, vm.sessionState.value.evaluationEventId)
+        assertEquals(0L, vm.sessionState.value.errorEventId)
 
         // Typing expression and tapping C sets lastClearHadContent = true
         vm.onDigit("1")
@@ -71,14 +71,14 @@ class ClearVanishUnitTest {
         vm.onEquals()
         advanceUntilIdle()
         assertEquals(1, dao.getCount())
-        assertEquals("20", vm.uiState.value.displayValue)
+        assertEquals("20", vm.sessionState.value.displayValue)
 
         vm.onClear()
-        assertEquals(2L, vm.uiState.value.clearEventId)
-        assertTrue(vm.uiState.value.lastClearHadContent)
-        assertEquals("", vm.uiState.value.expression)
-        assertEquals("0", vm.uiState.value.displayValue)
-        assertEquals(1L, vm.uiState.value.evaluationEventId)
+        assertEquals(2L, vm.sessionState.value.clearEventId)
+        assertTrue(vm.sessionState.value.lastClearHadContent)
+        assertEquals("", vm.sessionState.value.expression)
+        assertEquals("0", vm.sessionState.value.displayValue)
+        assertEquals(1L, vm.sessionState.value.evaluationEventId)
         // Saved history entry must remain intact after C
         assertEquals(1, dao.getCount())
 
@@ -88,17 +88,17 @@ class ClearVanishUnitTest {
         vm.onDigit("0")
         vm.onEquals()
         advanceUntilIdle()
-        assertTrue(vm.uiState.value.hasError)
+        assertTrue(vm.sessionState.value.hasError)
 
         vm.onClear()
-        assertEquals(3L, vm.uiState.value.clearEventId)
-        assertTrue(vm.uiState.value.lastClearHadContent)
-        assertFalse(vm.uiState.value.hasError)
-        assertEquals("0", vm.uiState.value.displayValue)
+        assertEquals(3L, vm.sessionState.value.clearEventId)
+        assertTrue(vm.sessionState.value.lastClearHadContent)
+        assertFalse(vm.sessionState.value.hasError)
+        assertEquals("0", vm.sessionState.value.displayValue)
 
         // Subsequent AC at rest sets lastClearHadContent = false again
         vm.onClear()
-        assertEquals(4L, vm.uiState.value.clearEventId)
-        assertFalse(vm.uiState.value.lastClearHadContent)
+        assertEquals(4L, vm.sessionState.value.clearEventId)
+        assertFalse(vm.sessionState.value.lastClearHadContent)
     }
 }

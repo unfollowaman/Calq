@@ -35,7 +35,7 @@ import com.example.ui.screens.buildShareCalculationText
 import com.example.ui.screens.createShareCalculationIntent
 import com.example.ui.theme.CalqTheme
 import com.example.viewmodel.CalculatorMode
-import com.example.viewmodel.CalculatorUiState
+import com.example.viewmodel.CalculatorSessionState
 import com.example.viewmodel.CalculatorViewModel
 import com.example.viewmodel.FormulaLibraryViewModel
 import com.example.viewmodel.GraphingViewModel
@@ -70,23 +70,23 @@ class HomeScreenRedesignRobolectricTest {
 
     @Test
     fun shareHelpers_buildReadableTextAndNativeChooserIntent() {
-        assertEquals("", buildShareCalculationText(CalculatorUiState()))
+        assertEquals("", buildShareCalculationText(CalculatorSessionState()))
         assertEquals(
             "125 × 8 = 1000",
             buildShareCalculationText(
-                CalculatorUiState(expression = "125 × 8", displayValue = "1000", isNewCalculation = true)
+                CalculatorSessionState(expression = "125 × 8", displayValue = "1000", isNewCalculation = true)
             )
         )
         assertEquals(
             "42",
             buildShareCalculationText(
-                CalculatorUiState(expression = "42", displayValue = "42", isNewCalculation = true)
+                CalculatorSessionState(expression = "42", displayValue = "42", isNewCalculation = true)
             )
         )
         assertEquals(
             "",
             buildShareCalculationText(
-                CalculatorUiState(expression = "5 ÷ 0", displayValue = "Undefined", hasError = true)
+                CalculatorSessionState(expression = "5 ÷ 0", displayValue = "Undefined", hasError = true)
             )
         )
 
@@ -198,8 +198,8 @@ class HomeScreenRedesignRobolectricTest {
             composeTestRule.waitForIdle()
 
             // Initial state: collapsed, DEG preference preserved
-            assertEquals(CalculatorMode.STANDARD, calcVm.uiState.value.mode)
-            assertEquals(AngleUnit.DEG, calcVm.uiState.value.angleUnit)
+            assertEquals(CalculatorMode.STANDARD, calcVm.sessionState.value.mode)
+            assertEquals(AngleUnit.DEG, calcVm.sessionState.value.angleUnit)
             assertEquals(
                 "Collapsed",
                 composeTestRule.onNodeWithTag("toggle_mode_button")
@@ -215,16 +215,16 @@ class HomeScreenRedesignRobolectricTest {
             composeTestRule.onNodeWithTag("key_multiply").performClick()
             composeTestRule.onNodeWithTag("key_8").performClick()
             composeTestRule.waitForIdle()
-            assertEquals("1000", calcVm.uiState.value.primaryResultText)
+            assertEquals("1000", calcVm.sessionState.value.primaryResultText)
 
             // Expand scientific controls via custom scientific button
             composeTestRule.onNodeWithTag("toggle_mode_button").performClick()
             composeTestRule.waitForIdle()
             assertFalse(menuOpened)
-            assertEquals(CalculatorMode.SCIENTIFIC, calcVm.uiState.value.mode)
-            assertEquals(AngleUnit.DEG, calcVm.uiState.value.angleUnit)
-            assertEquals("125 × 8", calcVm.uiState.value.expression)
-            assertEquals("1000", calcVm.uiState.value.primaryResultText)
+            assertEquals(CalculatorMode.SCIENTIFIC, calcVm.sessionState.value.mode)
+            assertEquals(AngleUnit.DEG, calcVm.sessionState.value.angleUnit)
+            assertEquals("125 × 8", calcVm.sessionState.value.expression)
+            assertEquals("1000", calcVm.sessionState.value.primaryResultText)
             assertEquals(
                 "Expanded",
                 composeTestRule.onNodeWithTag("toggle_mode_button")
@@ -236,16 +236,16 @@ class HomeScreenRedesignRobolectricTest {
             // Second function toggle still works
             composeTestRule.onNodeWithTag("key_inverse").performClick()
             composeTestRule.waitForIdle()
-            assertTrue(calcVm.uiState.value.isInverse)
+            assertTrue(calcVm.sessionState.value.isInverse)
             composeTestRule.onNodeWithText("sin⁻¹").assertIsDisplayed()
 
             // Collapse scientific controls and verify calculation preserved
             composeTestRule.onNodeWithTag("toggle_mode_button").performClick()
             composeTestRule.waitForIdle()
-            assertEquals(CalculatorMode.STANDARD, calcVm.uiState.value.mode)
-            assertEquals(AngleUnit.DEG, calcVm.uiState.value.angleUnit)
-            assertEquals("125 × 8", calcVm.uiState.value.expression)
-            assertEquals("1000", calcVm.uiState.value.primaryResultText)
+            assertEquals(CalculatorMode.STANDARD, calcVm.sessionState.value.mode)
+            assertEquals(AngleUnit.DEG, calcVm.sessionState.value.angleUnit)
+            assertEquals("125 × 8", calcVm.sessionState.value.expression)
+            assertEquals("1000", calcVm.sessionState.value.primaryResultText)
             composeTestRule.onNodeWithTag("key_sin").assertDoesNotExist()
         } finally {
             tactile.release()
@@ -296,8 +296,8 @@ class HomeScreenRedesignRobolectricTest {
             composeTestRule.onNodeWithTag("key_equals").performClick()
             composeTestRule.waitForIdle()
 
-            assertEquals("12.5 + 7.5", calcVm.uiState.value.expression)
-            assertEquals("20", calcVm.uiState.value.primaryResultText)
+            assertEquals("12.5 + 7.5", calcVm.sessionState.value.expression)
+            assertEquals("20", calcVm.sessionState.value.primaryResultText)
 
             // Display expression sits in upper-right above lower-right main result
             val exprBounds = composeTestRule.onNodeWithTag("display_expression_text").getUnclippedBoundsInRoot()
@@ -310,7 +310,7 @@ class HomeScreenRedesignRobolectricTest {
 
             // Save button is enabled with validated payload
             composeTestRule.onNodeWithTag("save_calculation_button").assertIsEnabled()
-            val saveValidation = calcVm.uiState.value.saveValidation as? SaveValidationResult.Valid
+            val saveValidation = calcVm.sessionState.value.saveValidation as? SaveValidationResult.Valid
             assertNotNull(saveValidation)
             assertEquals("12.5 + 7.5", saveValidation?.expression)
             assertEquals("20", saveValidation?.canonicalResult)
@@ -318,8 +318,8 @@ class HomeScreenRedesignRobolectricTest {
             // Clear resets cleanly and disables Share/Save again
             composeTestRule.onNodeWithTag("key_clear").performClick()
             composeTestRule.waitForIdle()
-            assertEquals("", calcVm.uiState.value.expression)
-            assertEquals("0", calcVm.uiState.value.primaryResultText)
+            assertEquals("", calcVm.sessionState.value.expression)
+            assertEquals("0", calcVm.sessionState.value.primaryResultText)
             composeTestRule.onNodeWithTag("share_calculation_button").assertIsNotEnabled()
             composeTestRule.onNodeWithTag("save_calculation_button").assertIsNotEnabled()
         } finally {
@@ -353,7 +353,7 @@ class HomeScreenRedesignRobolectricTest {
             composeTestRule.onNodeWithTag("key_6").performClick()
             composeTestRule.onNodeWithTag("key_equals").performClick()
             composeTestRule.waitForIdle()
-            assertEquals("42", calcVm.uiState.value.primaryResultText)
+            assertEquals("42", calcVm.sessionState.value.primaryResultText)
         } finally {
             tactile.release()
         }

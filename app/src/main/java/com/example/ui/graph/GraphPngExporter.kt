@@ -1,31 +1,25 @@
 package com.example.ui.graph
 
-import android.content.ClipData
 import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
-import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.Path
-import android.graphics.Rect
 import android.graphics.RectF
 import android.graphics.Typeface
 import android.text.TextPaint
 import android.text.TextUtils
 import androidx.compose.ui.graphics.toArgb
-import androidx.core.content.ContextCompat
-import androidx.core.content.FileProvider
-import com.example.R
 import com.example.math.AngleUnit
 import com.example.math.GraphEvaluator
+import com.example.share.CalqPngShareUtil
 import com.example.ui.screens.formatTick
 import com.example.ui.screens.niceGridStep
 import com.example.ui.theme.CalqThemeColors
 import com.example.viewmodel.GraphViewport
 import com.example.viewmodel.PlottedFunction
 import java.io.File
-import java.io.FileOutputStream
 import java.text.DecimalFormat
 import kotlin.math.abs
 import kotlin.math.ceil
@@ -77,20 +71,7 @@ object GraphPngExporter {
         nowMs: Long = System.currentTimeMillis(),
         maxFiles: Int = MAX_CACHED_FILES,
         maxAgeMs: Long = MAX_CACHE_AGE_MS
-    ) {
-        val files = dir.listFiles()?.filter { it.isFile && it.name.endsWith(".png") } ?: return
-        val fresh = mutableListOf<File>()
-        for (file in files) {
-            if (nowMs - file.lastModified() > maxAgeMs) {
-                file.delete()
-            } else {
-                fresh += file
-            }
-        }
-        fresh.sortedByDescending { it.lastModified() }
-            .drop(maxFiles.coerceAtLeast(0))
-            .forEach { it.delete() }
-    }
+    ) = CalqPngShareUtil.pruneCache(dir, nowMs, maxFiles, maxAgeMs)
 
     /**
      * Returns only currently visible, compiled functions in their display order.
@@ -125,7 +106,7 @@ object GraphPngExporter {
         val headerTop = margin
         val logoSize = 72f
         val logoRect = RectF(margin, headerTop, margin + logoSize, headerTop + logoSize)
-        drawBrandLogo(context, canvas, logoRect)
+        CalqPngShareUtil.drawBrandLogo(context, canvas, logoRect)
 
         val titlePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = palette.primaryTextArgb
@@ -243,31 +224,6 @@ object GraphPngExporter {
         canvas.drawText(rightNote, margin + contentWidth - rightNoteW, footerY, footerPaint)
 
         return bitmap
-    }
-
-    private fun drawBrandLogo(context: Context, canvas: Canvas, dstRect: RectF) {
-        try {
-            val rawLogo = BitmapFactory.decodeResource(context.resources, R.drawable.ic_launcher_foreground)
-            if (rawLogo != null) {
-                canvas.save()
-                val radius = dstRect.width() * 0.22f
-                val rounded = Path().apply { addRoundRect(dstRect, radius, radius, Path.Direction.CW) }
-                canvas.clipPath(rounded)
-                val bgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                    color = ContextCompat.getColor(context, R.color.ic_launcher_background)
-                    style = Paint.Style.FILL
-                }
-                canvas.drawRect(dstRect, bgPaint)
-                val insetX = (rawLogo.width * 0.14f).toInt()
-                val insetY = (rawLogo.height * 0.14f).toInt()
-                val srcRect = Rect(insetX, insetY, rawLogo.width - insetX, rawLogo.height - insetY)
-                canvas.drawBitmap(rawLogo, srcRect, dstRect, Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG))
-                canvas.restore()
-                rawLogo.recycle()
-            }
-        } catch (_: Exception) {
-            // Fall back cleanly if resource cannot be decoded in a headless unit test environment
-        }
     }
 
     private fun drawPlotRegion(
@@ -487,10 +443,6 @@ object GraphPngExporter {
         angleUnit: AngleUnit,
         palette: GraphExportPalette
     ): Result<File> = runCatching {
-        val outDir = File(context.cacheDir, SHARED_GRAPHS_DIR).apply { mkdirs() }
-        pruneCache(outDir)
-
-        val outFile = File(outDir, "calq_graph_${System.currentTimeMillis()}.png")
         val bitmap = renderGraphBitmap(
             context = context,
             functions = functions,
@@ -498,33 +450,26 @@ object GraphPngExporter {
             angleUnit = angleUnit,
             palette = palette
         )
-        try {
-            FileOutputStream(outFile).use { stream ->
-                val ok = bitmap.compress(Bitmap.CompressFormat.PNG, 100, stream)
-                check(ok) { "Failed to encode graph PNG." }
-                stream.flush()
-            }
-        } finally {
-            bitmap.recycle()
-        }
-        outFile
+        CalqPngShareUtil.writeBitmapToCachePng(
+            context = context,
+            cacheSubDir = SHARED_GRAPHS_DIR,
+            fileStem = "calq_graph",
+            bitmap = bitmap,
+            recycleAfterWrite = true,
+            maxFiles = MAX_CACHED_FILES,
+            maxAgeMs = MAX_CACHE_AGE_MS,
+            errorMessage = "Failed to encode graph PNG."
+        )
     }
 
     /**
      * Builds the native Android share Intent for a cached graph PNG via FileProvider.
      */
-    fun createShareIntent(context: Context, pngFile: File): Intent {
-        val authority = "${context.packageName}.fileprovider"
-        val uri = FileProvider.getUriForFile(context, authority, pngFile)
-        val sendIntent = Intent(Intent.ACTION_SEND).apply {
-            type = "image/png"
-            putExtra(Intent.EXTRA_STREAM, uri)
-            putExtra(Intent.EXTRA_SUBJECT, "CALQ Graph")
-            clipData = ClipData.newRawUri("CALQ Graph", uri)
-            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-        }
-        return Intent.createChooser(sendIntent, "Share Graph").apply {
-            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-        }
-    }
+    fun createShareIntent(context: Context, pngFile: File): Intent =
+        CalqPngShareUtil.createImageShareIntent(
+            context = context,
+            pngFile = pngFile,
+            subject = "CALQ Graph",
+            chooserTitle = "Share Graph"
+        )
 }

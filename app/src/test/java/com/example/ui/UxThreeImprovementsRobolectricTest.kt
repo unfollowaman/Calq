@@ -125,7 +125,7 @@ class UxThreeImprovementsRobolectricTest {
             }
             composeTestRule.waitForIdle()
 
-            val firstId = calcVm.uiState.value.persistedHistory.first().id
+            val firstId = calcVm.historyEntries.value.first().id
             composeTestRule.onNodeWithTag("copy_history_item_$firstId").performClick()
             composeTestRule.waitForIdle()
 
@@ -171,12 +171,12 @@ class UxThreeImprovementsRobolectricTest {
             composeTestRule.waitForIdle()
             composeTestRule.onNodeWithTag("quick_history_sheet").assertIsDisplayed()
 
-            val firstId = calcVm.uiState.value.persistedHistory.first().id
+            val firstId = calcVm.historyEntries.value.first().id
             composeTestRule.onNodeWithTag("quick_history_item_$firstId").performClick()
             composeTestRule.waitForIdle()
 
-            assertEquals("9 × 9", calcVm.uiState.value.expression)
-            assertEquals("81", calcVm.uiState.value.displayValue)
+            assertEquals("9 × 9", calcVm.sessionState.value.expression)
+            assertEquals("81", calcVm.sessionState.value.displayValue)
 
             composeTestRule.onNodeWithTag("calculator_history_button").performClick()
             composeTestRule.waitForIdle()
@@ -288,21 +288,21 @@ class UxThreeImprovementsRobolectricTest {
         vm.onDigit("5")
         vm.onOperator("+")
         vm.onDigit("3")
-        assertEquals("25 + 3", vm.uiState.value.expression)
-        assertEquals(6, vm.uiState.value.cursorIndex)
+        assertEquals("25 + 3", vm.sessionState.value.expression)
+        assertEquals(6, vm.sessionState.value.cursorIndex)
 
         // Move cursor between '2' and '5' and insert '0' -> "205 + 3" = 208
         vm.setCursorIndex(1)
         vm.onDigit("0")
-        assertEquals("205 + 3", vm.uiState.value.expression)
-        assertEquals(2, vm.uiState.value.cursorIndex)
-        assertEquals("208", vm.uiState.value.liveResultPreview)
+        assertEquals("205 + 3", vm.sessionState.value.expression)
+        assertEquals(2, vm.sessionState.value.cursorIndex)
+        assertEquals("208", vm.sessionState.value.liveResultPreview)
 
         // Backspace at cursor index 2 deletes '0', leaving "25 + 3" and cursor at 1
         vm.onBackspace()
-        assertEquals("25 + 3", vm.uiState.value.expression)
-        assertEquals(1, vm.uiState.value.cursorIndex)
-        assertEquals("28", vm.uiState.value.liveResultPreview)
+        assertEquals("25 + 3", vm.sessionState.value.expression)
+        assertEquals(1, vm.sessionState.value.cursorIndex)
+        assertEquals("28", vm.sessionState.value.liveResultPreview)
 
         // Decimal guard prevents a second '.' inside an existing decimal number
         vm.onClear()
@@ -311,19 +311,19 @@ class UxThreeImprovementsRobolectricTest {
         vm.onDigit("2")
         vm.setCursorIndex(1)
         vm.onDecimal()
-        assertEquals("1.2", vm.uiState.value.expression)
+        assertEquals("1.2", vm.sessionState.value.expression)
 
         // Post-equals expression becomes editable cleanly without clearing on setCursorIndex
         vm.setCursorIndex(3)
         vm.onOperator("+")
         vm.onDigit("3")
         vm.onEquals()
-        assertTrue(vm.uiState.value.isNewCalculation)
+        assertTrue(vm.sessionState.value.isNewCalculation)
         vm.setCursorIndex(1)
-        assertFalse(vm.uiState.value.isNewCalculation)
+        assertFalse(vm.sessionState.value.isNewCalculation)
         vm.onDigit("0")
-        assertEquals("10.2 + 3", vm.uiState.value.expression)
-        assertEquals("13.2", vm.uiState.value.liveResultPreview)
+        assertEquals("10.2 + 3", vm.sessionState.value.expression)
+        assertEquals("13.2", vm.sessionState.value.liveResultPreview)
 
         // Multi-char token backspace mid-expression
         vm.onClear()
@@ -331,11 +331,11 @@ class UxThreeImprovementsRobolectricTest {
         vm.onDigit("3")
         vm.onDigit("0")
         vm.onParenthesis(false)
-        assertEquals("sin(30)", vm.uiState.value.expression)
+        assertEquals("sin(30)", vm.sessionState.value.expression)
         vm.setCursorIndex(4) // right after "sin("
         vm.onBackspace()
-        assertEquals("30)", vm.uiState.value.expression)
-        assertEquals(0, vm.uiState.value.cursorIndex)
+        assertEquals("30)", vm.sessionState.value.expression)
+        assertEquals(0, vm.sessionState.value.cursorIndex)
     }
 
     @Test
@@ -369,12 +369,12 @@ class UxThreeImprovementsRobolectricTest {
             }
             composeTestRule.waitForIdle()
 
-            val cursorAfterTap = calcVm.uiState.value.cursorIndex
-            assertTrue("Expected cursor before expression end after left tap, was $cursorAfterTap", cursorAfterTap < calcVm.uiState.value.expression.length)
+            val cursorAfterTap = calcVm.sessionState.value.cursorIndex
+            assertTrue("Expected cursor before expression end after left tap, was $cursorAfterTap", cursorAfterTap < calcVm.sessionState.value.expression.length)
 
             composeTestRule.onNodeWithTag("key_9").performClick()
             composeTestRule.waitForIdle()
-            assertEquals(cursorAfterTap + 1, calcVm.uiState.value.cursorIndex)
+            assertEquals(cursorAfterTap + 1, calcVm.sessionState.value.cursorIndex)
         } finally {
             tactile.release()
         }

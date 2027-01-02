@@ -136,7 +136,7 @@ class OptimizationRegressionRobolectricTest {
             assertEquals(CalculatorMode.SCIENTIFIC, vm.mode.value)
             assertEquals(NumberFormatStyle.THOUSANDS_SEPARATORS, vm.numberFormat.value)
             assertEquals(vm.mode.value, vm.sessionState.value.mode)
-            assertEquals(vm.numberFormat.value, vm.uiState.value.numberFormat)
+            assertEquals(vm.numberFormat.value, vm.sessionState.value.numberFormat)
 
             vm.onDigit("1")
             vm.onDigit("2")
@@ -145,14 +145,12 @@ class OptimizationRegressionRobolectricTest {
             vm.onOperator("+")
             vm.onDigit("5")
             assertEquals("1,205", vm.sessionState.value.primaryResultText)
-            assertEquals(vm.sessionState.value.primaryResultText, vm.uiState.value.primaryResultText)
 
             vm.onEquals()
             advanceUntilIdle()
 
             assertTrue(vm.hasHistory.value)
             assertEquals(1, vm.historyEntries.value.size)
-            assertEquals(vm.historyEntries.value, vm.uiState.value.persistedHistory)
 
             val savedId = vm.historyEntries.value.first().id
             vm.deleteHistoryItem(savedId)

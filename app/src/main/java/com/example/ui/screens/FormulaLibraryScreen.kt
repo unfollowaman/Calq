@@ -48,7 +48,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.MenuBook
 import androidx.compose.material.icons.filled.Bookmark
-import androidx.compose.material.icons.filled.Clear
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.outlined.BookmarkBorder
 import androidx.compose.material.icons.outlined.Check
@@ -60,7 +59,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -74,11 +72,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.foundation.text.KeyboardActions
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalClipboardManager
-import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
@@ -86,7 +81,6 @@ import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -98,6 +92,7 @@ import com.example.data.catalog.FormulaEntry
 import com.example.formula.FormulaSolverRegistry
 import com.example.ui.components.CalqChip
 import com.example.ui.components.CalqEmptyState
+import com.example.ui.components.CalqSearchField
 import com.example.ui.components.CalqSectionTopBar
 import com.example.ui.components.TypesetMathText
 import com.example.ui.components.elasticOverscroll
@@ -114,7 +109,6 @@ import com.example.formula.share.FormulaShareDataBuilder
 import com.example.ui.formula.FormulaSharePreviewDialog
 import com.example.ui.formula.WorkedExamplesSection
 import com.example.ui.theme.LocalCalqColors
-import com.example.ui.theme.calqChassisTextFieldColors
 import com.example.ui.theme.rememberReducedMotion
 import com.example.viewmodel.FormulaCalculatorState
 import com.example.viewmodel.FormulaLibraryViewModel
@@ -287,7 +281,6 @@ private fun FormulaListContent(
     onToggleBookmark: (String) -> Unit
 ) {
     val colors = LocalCalqColors.current
-    val focusManager = LocalFocusManager.current
     val filterTint by animateColorAsState(
         targetValue = if (uiState.showBookmarkedOnly) colors.primary else colors.onSurface,
         animationSpec = tween(durationMillis = if (reducedMotion) 0 else CalqMotion.exitDurationMs),
@@ -318,49 +311,14 @@ private fun FormulaListContent(
         )
 
         // Stitch Search Field (12dp rounded, surfaceContainerLowest, 1dp outlineVariant)
-        OutlinedTextField(
-            value = uiState.searchQuery,
-            onValueChange = onSearchQueryChanged,
-            placeholder = {
-                Text(
-                    text = "Search name, symbol, unit, or concept...",
-                    style = MaterialTheme.typography.bodyMedium,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-            },
-            leadingIcon = {
-                Icon(
-                    imageVector = Icons.Default.Search,
-                    contentDescription = "Search",
-                    tint = colors.onSurfaceVariant
-                )
-            },
-            trailingIcon = {
-                if (uiState.searchQuery.isNotEmpty()) {
-                    IconButton(
-                        onClick = onClearSearch,
-                        modifier = Modifier
-                            .size(CalqSpacing.touchTarget)
-                            .testTag("formula_search_clear_button")
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.Clear,
-                            contentDescription = "Clear search",
-                            tint = colors.onSurfaceVariant
-                        )
-                    }
-                }
-            },
-            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-            keyboardActions = KeyboardActions(onSearch = { focusManager.clearFocus() }),
-            singleLine = true,
-            shape = CalqShapes.md,
-            colors = calqChassisTextFieldColors(),
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = CalqSpacing.pageMargin, vertical = 10.dp)
-                .testTag("formula_search_input")
+        CalqSearchField(
+            query = uiState.searchQuery,
+            onQueryChange = onSearchQueryChanged,
+            placeholder = "Search name, symbol, unit, or concept...",
+            leadingIcon = Icons.Default.Search,
+            inputTestTag = "formula_search_input",
+            clearButtonTestTag = "formula_search_clear_button",
+            onClear = onClearSearch
         )
 
         // Calm, actionable "Did you mean...?" spelling suggestion (non-interruptive)

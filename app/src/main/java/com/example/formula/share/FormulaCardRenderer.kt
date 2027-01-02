@@ -2,19 +2,16 @@ package com.example.formula.share
 
 import android.content.Context
 import android.graphics.Bitmap
-import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.Path
-import android.graphics.Rect
 import android.graphics.RectF
 import android.graphics.Typeface
 import android.text.Layout
 import android.text.StaticLayout
 import android.text.TextPaint
-import androidx.core.content.ContextCompat
-import androidx.core.content.res.ResourcesCompat
 import com.example.R
+import com.example.share.CalqPngShareUtil
 import kotlin.math.ceil
 import kotlin.math.max
 import kotlin.math.min
@@ -138,26 +135,15 @@ object FormulaCardRenderer {
         return bitmap
     }
 
-    private fun loadFonts(context: Context): Fonts {
-        fun safeFont(resId: Int, fallback: Typeface, style: Int): Typeface {
-            return try {
-                val base = ResourcesCompat.getFont(context, resId) ?: fallback
-                Typeface.create(base, style)
-            } catch (_: Exception) {
-                Typeface.create(fallback, style)
-            }
-        }
-
-        return Fonts(
-            displayBold = safeFont(R.font.mulish_bold, Typeface.SANS_SERIF, Typeface.BOLD),
-            displaySemiBold = safeFont(R.font.mulish_semibold, Typeface.SANS_SERIF, Typeface.BOLD),
-            bodyRegular = safeFont(R.font.instrument_sans, Typeface.SANS_SERIF, Typeface.NORMAL),
-            bodyMedium = safeFont(R.font.instrument_sans_medium, Typeface.SANS_SERIF, Typeface.NORMAL),
-            bodyBold = safeFont(R.font.instrument_sans_bold, Typeface.SANS_SERIF, Typeface.BOLD),
-            monoRegular = safeFont(R.font.spline_sans_mono, Typeface.MONOSPACE, Typeface.NORMAL),
-            monoSemiBold = safeFont(R.font.spline_sans_mono_semibold, Typeface.MONOSPACE, Typeface.BOLD)
-        )
-    }
+    private fun loadFonts(context: Context): Fonts = Fonts(
+        displayBold = CalqPngShareUtil.safeFont(context, R.font.mulish_bold, Typeface.SANS_SERIF, Typeface.BOLD),
+        displaySemiBold = CalqPngShareUtil.safeFont(context, R.font.mulish_semibold, Typeface.SANS_SERIF, Typeface.BOLD),
+        bodyRegular = CalqPngShareUtil.safeFont(context, R.font.instrument_sans, Typeface.SANS_SERIF, Typeface.NORMAL),
+        bodyMedium = CalqPngShareUtil.safeFont(context, R.font.instrument_sans_medium, Typeface.SANS_SERIF, Typeface.NORMAL),
+        bodyBold = CalqPngShareUtil.safeFont(context, R.font.instrument_sans_bold, Typeface.SANS_SERIF, Typeface.BOLD),
+        monoRegular = CalqPngShareUtil.safeFont(context, R.font.spline_sans_mono, Typeface.MONOSPACE, Typeface.NORMAL),
+        monoSemiBold = CalqPngShareUtil.safeFont(context, R.font.spline_sans_mono_semibold, Typeface.MONOSPACE, Typeface.BOLD)
+    )
 
     private fun buildBlocks(
         context: Context,
@@ -975,43 +961,14 @@ object FormulaCardRenderer {
     }
 
     private fun drawBrandLogo(context: Context, canvas: Canvas, dstRect: RectF) {
-        try {
-            val rawLogo = BitmapFactory.decodeResource(context.resources, R.drawable.ic_launcher_foreground)
-            if (rawLogo != null) {
-                canvas.save()
-                val radius = dstRect.width() * 0.22f
-                val rounded = Path().apply { addRoundRect(dstRect, radius, radius, Path.Direction.CW) }
-                canvas.clipPath(rounded)
-                val bgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                    color = ContextCompat.getColor(context, R.color.ic_launcher_background)
-                    style = Paint.Style.FILL
-                }
-                canvas.drawRect(dstRect, bgPaint)
-                val insetX = (rawLogo.width * 0.14f).toInt()
-                val insetY = (rawLogo.height * 0.14f).toInt()
-                val srcRect = Rect(insetX, insetY, rawLogo.width - insetX, rawLogo.height - insetY)
-                canvas.drawBitmap(rawLogo, srcRect, dstRect, Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG))
-                canvas.restore()
-                rawLogo.recycle()
-                return
-            }
-        } catch (_: Exception) {
-            // Fall through to clean vector-style monogram fallback
-        }
-
-        val bgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = FormulaCardPalette.INK_PRIMARY
-            style = Paint.Style.FILL
-        }
-        canvas.drawRoundRect(dstRect, dstRect.width() * 0.22f, dstRect.width() * 0.22f, bgPaint)
-        val monoPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = FormulaCardPalette.SURFACE
-            textSize = dstRect.width() * 0.44f
-            typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
-            textAlign = Paint.Align.CENTER
-        }
-        val baseline = dstRect.centerY() - (monoPaint.descent() + monoPaint.ascent()) / 2f
-        canvas.drawText("Q", dstRect.centerX(), baseline, monoPaint)
+        CalqPngShareUtil.drawBrandLogo(
+            context = context,
+            canvas = canvas,
+            dstRect = dstRect,
+            drawMonogramFallback = true,
+            fallbackBgArgb = FormulaCardPalette.INK_PRIMARY,
+            fallbackFgArgb = FormulaCardPalette.SURFACE
+        )
     }
 
     private fun buildStaticLayout(

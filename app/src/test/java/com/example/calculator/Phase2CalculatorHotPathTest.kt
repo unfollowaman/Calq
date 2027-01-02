@@ -16,7 +16,6 @@ import com.example.viewmodel.CalculatorMode
 import com.example.viewmodel.CalculatorViewModel
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.advanceUntilIdle
@@ -84,26 +83,12 @@ class Phase2CalculatorHotPathTest {
         vm.onClear()
         advanceUntilIdle()
 
-        // Zero legacy CalculatorUiState mirror allocations occurred while updating session & history
-        assertEquals(0, vm.legacyUiStateProjectionCount)
         assertTrue(observedSessions.isNotEmpty())
         assertEquals(2, vm.historyEntries.value.size)
         assertTrue(vm.hasHistory.value)
         assertEquals(CalculatorMode.SCIENTIFIC, vm.mode.value)
         assertEquals("", vm.sessionState.value.expression)
         assertEquals("0", vm.sessionState.value.displayValue)
-
-        // When legacy compatibility uiState IS accessed synchronously or collected, it stays accurate & cached
-        val compat1 = vm.uiState.value
-        val compat2 = vm.uiState.value
-        assertEquals(1, vm.legacyUiStateProjectionCount)
-        assertSame(compat1, compat2)
-        assertEquals(2, compat1.persistedHistory.size)
-        assertEquals("0", compat1.displayValue)
-
-        val collectedCompat = vm.uiState.first()
-        assertEquals(compat1, collectedCompat)
-        assertEquals(1, vm.legacyUiStateProjectionCount)
 
         collectJob.cancel()
     }

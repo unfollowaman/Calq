@@ -89,28 +89,28 @@ class UxCriticalIssuesAuditRobolectricTest {
         vm.onOperator("+")
         "40".forEach { vm.onDigit(it.toString()) }
         vm.onEquals()
-        assertEquals("125 + 40", vm.uiState.value.expression)
-        assertEquals("165", vm.uiState.value.displayValue)
+        assertEquals("125 + 40", vm.sessionState.value.expression)
+        assertEquals("165", vm.sessionState.value.displayValue)
 
         // Tapping Backspace after `=` must remove only '0' -> "125 + 4", NOT wipe to "0"
         vm.onBackspace()
-        assertEquals("125 + 4", vm.uiState.value.expression)
-        assertFalse(vm.uiState.value.isNewCalculation)
-        assertEquals("129", vm.uiState.value.primaryResultText)
+        assertEquals("125 + 4", vm.sessionState.value.expression)
+        assertFalse(vm.sessionState.value.isNewCalculation)
+        assertEquals("129", vm.sessionState.value.primaryResultText)
 
         // Recall from History, then Backspace must edit expression cleanly
         vm.recallCalculation(CalculationEntity(id = 1L, expression = "15 × 32", result = "480"))
         vm.onBackspace()
-        assertEquals("15 × 3", vm.uiState.value.expression)
-        assertEquals("45", vm.uiState.value.primaryResultText)
+        assertEquals("15 × 3", vm.sessionState.value.expression)
+        assertEquals("45", vm.sessionState.value.primaryResultText)
 
         // Recall from Saved, then Backspace must edit expression cleanly
         vm.recallSavedCalculation(
             SavedCalculationEntity(id = 2L, title = "Sample", expression = "100 + 25", result = "125")
         )
         vm.onBackspace()
-        assertEquals("100 + 2", vm.uiState.value.expression)
-        assertEquals("102", vm.uiState.value.primaryResultText)
+        assertEquals("100 + 2", vm.sessionState.value.expression)
+        assertEquals("102", vm.sessionState.value.primaryResultText)
     }
 
     @Test
@@ -122,13 +122,13 @@ class UxCriticalIssuesAuditRobolectricTest {
         vm.onDigit("0")
         vm.onScientificFunction("pow") // "10^"
         vm.onDigit("2")
-        assertEquals("10^2", vm.uiState.value.expression)
+        assertEquals("10^2", vm.sessionState.value.expression)
         vm.onNegate()
-        assertEquals("10^(-2)", vm.uiState.value.expression)
-        assertEquals("0.01", vm.uiState.value.liveResultPreview)
+        assertEquals("10^(-2)", vm.sessionState.value.expression)
+        assertEquals("0.01", vm.sessionState.value.liveResultPreview)
         vm.onNegate()
-        assertEquals("10^2", vm.uiState.value.expression)
-        assertEquals("100", vm.uiState.value.liveResultPreview)
+        assertEquals("10^2", vm.sessionState.value.expression)
+        assertEquals("100", vm.sessionState.value.liveResultPreview)
 
         // Case B: Inside unclosed function/group: sin(30 -> sin(-30 -> sin(30
         vm.onClear()
@@ -136,20 +136,20 @@ class UxCriticalIssuesAuditRobolectricTest {
         vm.onDigit("3")
         vm.onDigit("0")
         vm.onNegate()
-        assertEquals("sin(-30", vm.uiState.value.expression)
-        assertEquals("-0.5", vm.uiState.value.liveResultPreview)
+        assertEquals("sin(-30", vm.sessionState.value.expression)
+        assertEquals("-0.5", vm.sessionState.value.liveResultPreview)
         vm.onNegate()
-        assertEquals("sin(30", vm.uiState.value.expression)
-        assertEquals("0.5", vm.uiState.value.liveResultPreview)
+        assertEquals("sin(30", vm.sessionState.value.expression)
+        assertEquals("0.5", vm.sessionState.value.liveResultPreview)
 
         // Case C: Trailing closed parenthesized group / function: sin(30) -> -sin(30) -> sin(30)
         vm.onParenthesis(false) // "sin(30)"
         vm.onNegate()
-        assertEquals("-sin(30)", vm.uiState.value.expression)
-        assertEquals("-0.5", vm.uiState.value.liveResultPreview)
+        assertEquals("-sin(30)", vm.sessionState.value.expression)
+        assertEquals("-0.5", vm.sessionState.value.liveResultPreview)
         vm.onNegate()
-        assertEquals("sin(30)", vm.uiState.value.expression)
-        assertEquals("0.5", vm.uiState.value.liveResultPreview)
+        assertEquals("sin(30)", vm.sessionState.value.expression)
+        assertEquals("0.5", vm.sessionState.value.liveResultPreview)
     }
 
     @Test
@@ -186,8 +186,8 @@ class UxCriticalIssuesAuditRobolectricTest {
                 doubleClick(center)
             }
             composeTestRule.waitForIdle()
-            assertEquals("42 + 8", vm.uiState.value.expression)
-            assertEquals("50", vm.uiState.value.primaryResultText)
+            assertEquals("42 + 8", vm.sessionState.value.expression)
+            assertEquals("50", vm.sessionState.value.primaryResultText)
 
             // Explicit copy button copies result cleanly to clipboard
             composeTestRule.onNodeWithTag("copy_result_button")
@@ -238,14 +238,14 @@ class UxCriticalIssuesAuditRobolectricTest {
             composeTestRule.onNodeWithTag("key_9").performClick()
             composeTestRule.onNodeWithTag("key_0").performClick()
             composeTestRule.waitForIdle()
-            assertEquals("1", vm.uiState.value.primaryResultText)
+            assertEquals("1", vm.sessionState.value.primaryResultText)
 
             // Toggle DEG -> RAD inline and verify immediate live re-evaluation
             composeTestRule.onNodeWithTag("toggle_angle_button").performClick()
             composeTestRule.waitForIdle()
-            assertEquals(AngleUnit.RAD, vm.uiState.value.angleUnit)
+            assertEquals(AngleUnit.RAD, vm.sessionState.value.angleUnit)
             composeTestRule.onNodeWithText("RAD").assertIsDisplayed()
-            assertTrue(vm.uiState.value.primaryResultText.startsWith("0.8939"))
+            assertTrue(vm.sessionState.value.primaryResultText.startsWith("0.8939"))
         } finally {
             tactile.release()
         }
@@ -284,7 +284,7 @@ class UxCriticalIssuesAuditRobolectricTest {
             // Verify 2nd toggles inverse trig labels in landscape
             composeTestRule.onNodeWithTag("key_inverse").performClick()
             composeTestRule.waitForIdle()
-            assertTrue(vm.uiState.value.isInverse)
+            assertTrue(vm.sessionState.value.isInverse)
             composeTestRule.onNodeWithText("sin⁻¹").assertIsDisplayed()
 
             // Menu and Share actually work in landscape

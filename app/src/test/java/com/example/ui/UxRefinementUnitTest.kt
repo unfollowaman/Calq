@@ -60,36 +60,36 @@ class UxRefinementUnitTest {
         // Enter: 25 × 4 + 60 ÷ 3 -> 100 + 20 = 120 (last operand is "3", must NOT be primaryResultText)
         vm.onDigit("2")
         vm.onDigit("5")
-        assertEquals("25", vm.uiState.value.expression)
-        assertEquals("25", vm.uiState.value.primaryResultText)
+        assertEquals("25", vm.sessionState.value.expression)
+        assertEquals("25", vm.sessionState.value.primaryResultText)
 
         vm.onOperator("×")
         // Incomplete trailing operator stays neutral, never falsely presenting operand as new answer
-        assertEquals("25 × ", vm.uiState.value.expression)
-        assertEquals("", vm.uiState.value.primaryResultText)
+        assertEquals("25 × ", vm.sessionState.value.expression)
+        assertEquals("", vm.sessionState.value.primaryResultText)
 
         vm.onDigit("4")
-        assertEquals("100", vm.uiState.value.primaryResultText)
+        assertEquals("100", vm.sessionState.value.primaryResultText)
 
         vm.onOperator("+")
-        assertEquals("", vm.uiState.value.primaryResultText)
+        assertEquals("", vm.sessionState.value.primaryResultText)
 
         vm.onDigit("6")
         vm.onDigit("0")
-        assertEquals("160", vm.uiState.value.primaryResultText)
+        assertEquals("160", vm.sessionState.value.primaryResultText)
 
         vm.onOperator("÷")
-        assertEquals("", vm.uiState.value.primaryResultText)
+        assertEquals("", vm.sessionState.value.primaryResultText)
 
         vm.onDigit("3")
-        assertEquals("25 × 4 + 60 ÷ 3", vm.uiState.value.expression)
-        assertEquals("120", vm.uiState.value.primaryResultText)
-        assertNotEquals("3", vm.uiState.value.primaryResultText)
+        assertEquals("25 × 4 + 60 ÷ 3", vm.sessionState.value.expression)
+        assertEquals("120", vm.sessionState.value.primaryResultText)
+        assertNotEquals("3", vm.sessionState.value.primaryResultText)
 
         vm.onEquals()
         advanceUntilIdle()
-        assertEquals("120", vm.uiState.value.primaryResultText)
-        assertFalse(vm.uiState.value.isResultErrorState)
+        assertEquals("120", vm.sessionState.value.primaryResultText)
+        assertFalse(vm.sessionState.value.isResultErrorState)
     }
 
     @Test
@@ -100,7 +100,7 @@ class UxRefinementUnitTest {
         vm.onDigit("0")
 
         // Live preview must show Undefined immediately (never "0")
-        val liveState = vm.uiState.value
+        val liveState = vm.sessionState.value
         assertEquals("5 ÷ 0", liveState.expression)
         assertEquals("Undefined", liveState.primaryResultText)
         assertEquals("Not defined in real arithmetic", liveState.primaryResultSupportingText)
@@ -110,7 +110,7 @@ class UxRefinementUnitTest {
         // Pressing equals preserves Undefined and fires error event
         vm.onEquals()
         advanceUntilIdle()
-        val committedState = vm.uiState.value
+        val committedState = vm.sessionState.value
         assertTrue(committedState.hasError)
         assertEquals("Undefined", committedState.primaryResultText)
         assertEquals("Not defined in real arithmetic", committedState.primaryResultSupportingText)
@@ -123,10 +123,10 @@ class UxRefinementUnitTest {
 
         // Clean recovery on next digit
         vm.onDigit("9")
-        assertFalse(vm.uiState.value.hasError)
-        assertFalse(vm.uiState.value.isResultErrorState)
-        assertEquals("9", vm.uiState.value.primaryResultText)
-        assertNull(vm.uiState.value.primaryResultSupportingText)
+        assertFalse(vm.sessionState.value.hasError)
+        assertFalse(vm.sessionState.value.isResultErrorState)
+        assertEquals("9", vm.sessionState.value.primaryResultText)
+        assertNull(vm.sessionState.value.primaryResultSupportingText)
     }
 
     @Test
@@ -140,8 +140,8 @@ class UxRefinementUnitTest {
         vm.onDigit("0")
         vm.onParenthesis(false)
 
-        assertEquals("Undefined", vm.uiState.value.primaryResultText)
-        assertTrue(vm.uiState.value.isResultErrorState)
+        assertEquals("Undefined", vm.sessionState.value.primaryResultText)
+        assertTrue(vm.sessionState.value.isResultErrorState)
 
         val sqrtNeg = MathEngine.evaluate("√(-4)", AngleUnit.DEG)
         assertTrue(sqrtNeg.isError)
@@ -339,7 +339,7 @@ class UxRefinementUnitTest {
 
         // Portrait mode preference in ViewModel is never altered by landscape check
         val vm = CalculatorViewModel()
-        assertEquals(CalculatorMode.STANDARD, vm.uiState.value.mode)
+        assertEquals(CalculatorMode.STANDARD, vm.sessionState.value.mode)
     }
 
     // -------------------------------------------------------------------------

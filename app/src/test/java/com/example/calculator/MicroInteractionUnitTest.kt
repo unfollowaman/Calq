@@ -132,27 +132,27 @@ class MicroInteractionUnitTest {
         val vm = CalculatorViewModel(repo)
         advanceUntilIdle()
 
-        assertEquals(0L, vm.uiState.value.evaluationEventId)
-        assertEquals(0L, vm.uiState.value.errorEventId)
+        assertEquals(0L, vm.sessionState.value.evaluationEventId)
+        assertEquals(0L, vm.sessionState.value.errorEventId)
 
         // No-op equals on default "0" should not fire evaluation or error events
         vm.onEquals()
-        assertEquals(0L, vm.uiState.value.evaluationEventId)
-        assertEquals(0L, vm.uiState.value.errorEventId)
+        assertEquals(0L, vm.sessionState.value.evaluationEventId)
+        assertEquals(0L, vm.sessionState.value.errorEventId)
 
         // Typing expression should not increment event counters
         vm.onDigit("7")
         vm.onOperator("+")
         vm.onDigit("8")
-        assertEquals(0L, vm.uiState.value.evaluationEventId)
-        assertEquals(0L, vm.uiState.value.errorEventId)
+        assertEquals(0L, vm.sessionState.value.evaluationEventId)
+        assertEquals(0L, vm.sessionState.value.errorEventId)
 
         // Valid evaluation increments evaluationEventId only
         vm.onEquals()
         advanceUntilIdle()
-        assertEquals("15", vm.uiState.value.displayValue)
-        assertEquals(1L, vm.uiState.value.evaluationEventId)
-        assertEquals(0L, vm.uiState.value.errorEventId)
+        assertEquals("15", vm.sessionState.value.displayValue)
+        assertEquals(1L, vm.sessionState.value.evaluationEventId)
+        assertEquals(0L, vm.sessionState.value.errorEventId)
 
         // Division by zero increments errorEventId only
         vm.onClear()
@@ -161,9 +161,9 @@ class MicroInteractionUnitTest {
         vm.onDigit("0")
         vm.onEquals()
         advanceUntilIdle()
-        assertTrue(vm.uiState.value.hasError)
-        assertEquals(1L, vm.uiState.value.evaluationEventId)
-        assertEquals(1L, vm.uiState.value.errorEventId)
+        assertTrue(vm.sessionState.value.hasError)
+        assertEquals(1L, vm.sessionState.value.evaluationEventId)
+        assertEquals(1L, vm.sessionState.value.errorEventId)
     }
 
     @Test

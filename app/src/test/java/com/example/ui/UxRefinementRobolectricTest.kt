@@ -185,7 +185,7 @@ class UxRefinementRobolectricTest {
             calcVm.onDigit("5")
             calcVm.onOperator("×")
             calcVm.onDigit("4")
-            assertEquals(CalculatorMode.STANDARD, calcVm.uiState.value.mode)
+            assertEquals(CalculatorMode.STANDARD, calcVm.sessionState.value.mode)
 
             composeTestRule.setContent {
                 CalqTheme {
@@ -247,8 +247,8 @@ class UxRefinementRobolectricTest {
             composeTestRule.onNodeWithTag("key_add").performClick()
             composeTestRule.onNodeWithTag("key_5").performClick()
             composeTestRule.waitForIdle()
-            assertEquals("25 × 4 + 5", calcVm.uiState.value.expression)
-            assertEquals("105", calcVm.uiState.value.primaryResultText)
+            assertEquals("25 × 4 + 5", calcVm.sessionState.value.expression)
+            assertEquals("105", calcVm.sessionState.value.primaryResultText)
 
             // --- Rotate back to Portrait and verify Portrait header is 100% intact & state preserved ---
             simulateLandscape = false
@@ -278,9 +278,9 @@ class UxRefinementRobolectricTest {
             composeTestRule.onNodeWithTag("toggle_angle_button").assertIsDisplayed()
 
             // Persisted mode and active calculation state must remain intact
-            assertEquals(CalculatorMode.STANDARD, calcVm.uiState.value.mode)
-            assertEquals("25 × 4 + 5", calcVm.uiState.value.expression)
-            assertEquals("105", calcVm.uiState.value.primaryResultText)
+            assertEquals(CalculatorMode.STANDARD, calcVm.sessionState.value.mode)
+            assertEquals("25 × 4 + 5", calcVm.sessionState.value.expression)
+            assertEquals("105", calcVm.sessionState.value.primaryResultText)
         } finally {
             tactile.release()
             db.close()
